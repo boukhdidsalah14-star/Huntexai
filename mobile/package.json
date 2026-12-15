@@ -17,5 +17,8 @@
   },
   "devDependencies": {
     "typescript": "~5.3.3"
+  },
+  "overrides": {
+    "@babel/helpers": "7.29.7"
   }
 }
