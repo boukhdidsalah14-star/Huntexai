@@ -16,7 +16,7 @@ function SpiderRadar(){
  <Text style={s.scan}>LIVE RADAR · SEARCH PATH ANIMATED</Text>
  </View>
 }
-export default function App(){
+function AppContent(){
  const [xQuery,setXQuery]=useState('$SOL meme coin');
  const [paid,setPaid]=useState(false),[trial,setTrial]=useState(true),[daysLeft,setDaysLeft]=useState(10);
  useEffect(()=>{let alive=true;(async()=>{try{let raw=await AsyncStorage.getItem("huntx_trial_started_at");let start=raw?Number(raw):Date.now();if(!raw)await AsyncStorage.setItem("huntx_trial_started_at",String(start));const remaining=Math.max(0,10-Math.floor((Date.now()-start)/86400000));if(alive){setDaysLeft(remaining);setTrial(remaining>0)}}catch(e){if(alive){setDaysLeft(10);setTrial(true)}}})();return()=>{alive=false}},[]);
@@ -34,4 +34,27 @@ export default function App(){
  <Text style={s.foot}>Trial start is stored locally for this prototype; production enforcement must use authenticated server entitlements. Paid preview toggle is for demonstration only. Billing, verified signal generation and secure live execution are not integrated. No live orders are sent.</Text>
  </ScrollView></SafeAreaView>
 }
-const s=StyleSheet.create({root:{flex:1,backgroundColor:"#050914"},pad:{padding:20,paddingBottom:40},logo:{fontSize:31,fontWeight:"900",color:"#f4fbff",letterSpacing:2},sub:{color:"#7891a9",fontSize:10,letterSpacing:2,marginBottom:20},hero:{backgroundColor:"#0b1627",borderColor:"#18364c",borderWidth:1,borderRadius:20,padding:18,marginBottom:22},h1:{fontSize:25,fontWeight:"800",color:"#fff",marginBottom:8},muted:{color:"#9bb0c4",lineHeight:20},radar:{height:225,backgroundColor:"#06101d",borderRadius:14,marginTop:18,overflow:"hidden",position:"relative"},edge:{position:"absolute",height:1,backgroundColor:"#17485b",transformOrigin:"left center"},node:{position:"absolute",width:7,height:7,borderRadius:5,backgroundColor:"#37d9f2",marginLeft:-3,marginTop:-3,shadowColor:"#37d9f2",shadowOpacity:.8,shadowRadius:7},spider:{position:"absolute",marginLeft:-13,marginTop:-13},scan:{position:"absolute",bottom:9,left:0,right:0,textAlign:"center",color:"#4ee7f6",fontSize:9,letterSpacing:1.3},section:{color:"#53e6f3",fontWeight:"800",letterSpacing:1.5,marginTop:18,marginBottom:10},row:{flexDirection:"row",alignItems:"center",paddingVertical:14,borderBottomColor:"#152333",borderBottomWidth:1},check:{color:"#5ae6f4",fontSize:18,width:28},input:{color:"#e8f1fa",borderColor:"#234156",borderWidth:1,borderRadius:10,padding:12,marginTop:12,marginBottom:10},feature:{color:"#e8f1fa",fontWeight:"600",flex:1},status:{color:"#6c91a9",fontSize:9,fontWeight:"800"},lock:{padding:16,backgroundColor:"#21141a",borderRadius:14,marginTop:12},h2:{color:"#fff",fontSize:19,fontWeight:"bold",marginBottom:5},button:{backgroundColor:"#31d9ee",padding:16,borderRadius:12,alignItems:"center",marginTop:24},secondary:{backgroundColor:"#152337",padding:14,borderRadius:12,alignItems:"center",marginTop:10},btnText:{color:"#06101b",fontWeight:"900"},secondaryText:{color:"#d2e5f1",fontWeight:"700"},foot:{color:"#637b91",fontSize:11,lineHeight:17,marginTop:20}})
+
+class StartupErrorBoundary extends React.Component {
+  constructor(props){super(props);this.state={error:null};}
+  static getDerivedStateFromError(error){return {error};}
+  componentDidCatch(error,info){console.error("HUNTX startup render error:",error,info?.componentStack);}
+  render(){
+    if(this.state.error){
+      return <SafeAreaView style={s.root}>
+        <View style={{flex:1,justifyContent:"center",padding:24}}>
+          <Text style={s.logo}>HUNTX <Text style={{color:"#50e8ff"}}>AI</Text></Text>
+          <Text style={[s.h2,{marginTop:24}]}>Startup error caught</Text>
+          <Text style={[s.muted,{marginTop:10}]}>The app opened, but a screen failed to load. This diagnostic screen keeps the app open so the error can be identified.</Text>
+          <Text selectable style={{color:"#ffb5b5",marginTop:18,fontSize:12}}>{String(this.state.error?.message||this.state.error)}</Text>
+        </View>
+      </SafeAreaView>;
+    }
+    return this.props.children;
+  }
+}
+export default function App(){
+  return <StartupErrorBoundary><AppContent/></StartupErrorBoundary>;
+}
+
+const s=StyleSheet.create({root:{flex:1,backgroundColor:"#050914"},pad:{padding:20,paddingBottom:40},logo:{fontSize:31,fontWeight:"900",color:"#f4fbff",letterSpacing:2},sub:{color:"#7891a9",fontSize:10,letterSpacing:2,marginBottom:20},hero:{backgroundColor:"#0b1627",borderColor:"#18364c",borderWidth:1,borderRadius:20,padding:18,marginBottom:22},h1:{fontSize:25,fontWeight:"800",color:"#fff",marginBottom:8},muted:{color:"#9bb0c4",lineHeight:20},radar:{height:225,backgroundColor:"#06101d",borderRadius:14,marginTop:18,overflow:"hidden",position:"relative"},edge:{position:"absolute",height:1,backgroundColor:"#17485b"},node:{position:"absolute",width:7,height:7,borderRadius:5,backgroundColor:"#37d9f2",marginLeft:-3,marginTop:-3,shadowColor:"#37d9f2",shadowOpacity:.8,shadowRadius:7},spider:{position:"absolute",marginLeft:-13,marginTop:-13},scan:{position:"absolute",bottom:9,left:0,right:0,textAlign:"center",color:"#4ee7f6",fontSize:9,letterSpacing:1.3},section:{color:"#53e6f3",fontWeight:"800",letterSpacing:1.5,marginTop:18,marginBottom:10},row:{flexDirection:"row",alignItems:"center",paddingVertical:14,borderBottomColor:"#152333",borderBottomWidth:1},check:{color:"#5ae6f4",fontSize:18,width:28},input:{color:"#e8f1fa",borderColor:"#234156",borderWidth:1,borderRadius:10,padding:12,marginTop:12,marginBottom:10},feature:{color:"#e8f1fa",fontWeight:"600",flex:1},status:{color:"#6c91a9",fontSize:9,fontWeight:"800"},lock:{padding:16,backgroundColor:"#21141a",borderRadius:14,marginTop:12},h2:{color:"#fff",fontSize:19,fontWeight:"bold",marginBottom:5},button:{backgroundColor:"#31d9ee",padding:16,borderRadius:12,alignItems:"center",marginTop:24},secondary:{backgroundColor:"#152337",padding:14,borderRadius:12,alignItems:"center",marginTop:10},btnText:{color:"#06101b",fontWeight:"900"},secondaryText:{color:"#d2e5f1",fontWeight:"700"},foot:{color:"#637b91",fontSize:11,lineHeight:17,marginTop:20}})
