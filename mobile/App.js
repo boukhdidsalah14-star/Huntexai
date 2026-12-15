@@ -1,5 +1,6 @@
 import React,{useState,useEffect,useRef} from "react";
-import {SafeAreaView,ScrollView,View,Text,Pressable,TextInput,Linking,StyleSheet,Animated,Easing} from "react-native";\nimport AsyncStorage from "@react-native-async-storage/async-storage";
+import {SafeAreaView,ScrollView,View,Text,Pressable,TextInput,Linking,StyleSheet,Animated,Easing} from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 const standard=["AI Spider Search Engine","Meme Coin Discovery","Wallet Analysis","Token Research","Market Intelligence","Portfolio Tools"];
 const premium=["Trading Signals","Automatic Trading","Advanced Trading","Premium Analytics"];
 const nodes=[{x:12,y:22},{x:44,y:8},{x:78,y:20},{x:25,y:62},{x:62,y:54},{x:88,y:75},{x:48,y:88}];
