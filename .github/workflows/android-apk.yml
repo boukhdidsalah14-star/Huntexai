@@ -25,6 +25,23 @@ jobs:
         env:
           CI: "1"
         run: npx expo prebuild --platform android
+      - name: Embed JavaScript bundle in standalone APK
+        working-directory: mobile/android
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/build.gradle")
+          s = p.read_text()
+          old = 'debuggableVariants = ["debug"]'
+          if old in s:
+              s = s.replace(old, 'debuggableVariants = []', 1)
+          elif "debuggableVariants = ['debug']" in s:
+              s = s.replace("debuggableVariants = ['debug']", 'debuggableVariants = []', 1)
+          else:
+              raise SystemExit("Could not locate React Native debuggableVariants; refusing to produce a Metro-dependent APK")
+          p.write_text(s)
+          print("Configured debug variant to embed JS bundle")
+          PY
       - name: Build installable debug APK
         working-directory: mobile/android
         run: chmod +x ./gradlew && ./gradlew assembleDebug --no-daemon
