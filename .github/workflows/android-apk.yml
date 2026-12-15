@@ -58,7 +58,7 @@ jobs:
                   break
           else:
               lines.append("    debuggableVariants = []")
-          s = s[:start] + "\\n".join(lines) + s[end:]
+          s = s[:start] + "\n".join(lines) + s[end:]
 
           bt_start, bt_brace, bt_end = block_bounds(s, "buildTypes {")
           bt = s[bt_start:bt_end]
@@ -66,9 +66,9 @@ jobs:
           rel = bt[rel_start:rel_end]
           if "signingConfig" in rel:
               import re
-              rel = re.sub(r"(?m)^\\s*signingConfig\\s+.*$", "            signingConfig signingConfigs.debug", rel, count=1)
+              rel = re.sub(r"(?m)^\s*signingConfig\s+.*$", "            signingConfig signingConfigs.debug", rel, count=1)
           else:
-              rel = rel[:rel_brace - rel_start + 1] + "\\n            signingConfig signingConfigs.debug" + rel[rel_brace - rel_start + 1:]
+              rel = rel[:rel_brace - rel_start + 1] + "\n            signingConfig signingConfigs.debug" + rel[rel_brace - rel_start + 1:]
           bt = bt[:rel_start] + rel + bt[rel_end:]
           s = s[:bt_start] + bt + s[bt_end:]
           p.write_text(s)
