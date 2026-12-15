@@ -16,7 +16,8 @@ function SpiderRadar(){
  </View>
 }
 export default function App(){
- const [paid,setPaid]=useState(false),[trial,setTrial]=useState(true);
+ const [paid,setPaid]=useState(false),[trial,setTrial]=useState(true),[daysLeft,setDaysLeft]=useState(10);
+ useEffect(()=>{let alive=true;(async()=>{try{let raw=await AsyncStorage.getItem("huntx_trial_started_at");let start=raw?Number(raw):Date.now();if(!raw)await AsyncStorage.setItem("huntx_trial_started_at",String(start));const remaining=Math.max(0,10-Math.floor((Date.now()-start)/86400000));if(alive){setDaysLeft(remaining);setTrial(remaining>0)}}catch(e){if(alive){setDaysLeft(10);setTrial(true)}}})();return()=>{alive=false}},[]);
  const allowed=paid||trial;
  return <SafeAreaView style={s.root}><ScrollView contentContainerStyle={s.pad}>
  <Text style={s.logo}>HUNTX <Text style={{color:"#50e8ff"}}>AI</Text></Text><Text style={s.sub}>SOLANA INTELLIGENCE · MOBILE</Text>
