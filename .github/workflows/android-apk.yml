@@ -25,25 +25,36 @@ jobs:
         env:
           CI: "1"
         run: npx expo prebuild --platform android
-      - name: Align generated Kotlin with Compose compiler
+      - name: Align Kotlin with Compose compiler in generated and Expo Gradle files
         working-directory: mobile
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          root = Path("android")
           changed = []
-          for p in root.rglob("*"):
-              if p.is_file() and p.suffix in {".gradle", ".kts", ".properties"}:
-                  try:
-                      text = p.read_text()
-                  except UnicodeDecodeError:
-                      continue
-                  if "1.9.24" in text:
-                      p.write_text(text.replace("1.9.24", "1.9.25"))
-                      changed.append(str(p))
+          for base in (Path("android"), Path("node_modules")):
+              for p in base.rglob("*"):
+                  if p.is_file() and p.suffix in {".gradle", ".kts", ".properties"}:
+                      try:
+                          text = p.read_text()
+                      except (UnicodeDecodeError, OSError):
+                          continue
+                      if "1.9.24" in text:
+                          p.write_text(text.replace("1.9.24", "1.9.25"))
+                          changed.append(str(p))
           if not changed:
-              raise SystemExit("Expected Kotlin 1.9.24 declaration not found in generated Gradle files")
-          print("Updated Kotlin version declaration(s):", *changed, sep="\\n")
+              print("No literal 1.9.24 found; diagnostic Kotlin declarations:")
+              for base in (Path("android"), Path("node_modules/expo-modules-core")):
+                  if base.exists():
+                      for p in base.rglob("*"):
+                          if p.is_file() and p.suffix in {".gradle", ".kts", ".properties"}:
+                              try:
+                                  for n, line in enumerate(p.read_text().splitlines(), 1):
+                                      if "kotlinVersion" in line or "kotlin-gradle-plugin" in line or "1.9.24" in line:
+                                          print(f"{p}:{n}:{line}")
+                              except (UnicodeDecodeError, OSError):
+                                  pass
+              raise SystemExit("Could not locate Kotlin 1.9.24 declaration to patch")
+          print("Patched Kotlin version declarations:", *changed, sep="\\n")
           PY
       - name: Build installable debug APK
         working-directory: mobile/android
