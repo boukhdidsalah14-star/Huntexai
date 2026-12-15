@@ -30,15 +30,23 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
           p = Path("app/build.gradle")
           s = p.read_text()
-          old = 'debuggableVariants = ["debug"]'
-          if old in s:
-              s = s.replace(old, 'debuggableVariants = []', 1)
-          elif "debuggableVariants = ['debug']" in s:
-              s = s.replace("debuggableVariants = ['debug']", 'debuggableVariants = []', 1)
+          # If Expo's template omitted this setting, add it inside the React Native plugin block.
+          m = re.search(r'(?m)^\\s*react\\s*\\{', s)
+          if not m:
+              raise SystemExit("Could not locate React Native react{} configuration")
+          block_start = m.end()
+          block_end = s.find("\\n}", block_start)
+          if block_end < 0:
+              raise SystemExit("Could not locate end of React Native react{} configuration")
+          block = s[block_start:block_end]
+          if re.search(r'(?m)^\\s*debuggableVariants\\s*=', block):
+              block = re.sub(r'(?m)^\\s*debuggableVariants\\s*=\\s*.*$', '    debuggableVariants = []', block, count=1)
           else:
-              raise SystemExit("Could not locate React Native debuggableVariants; refusing to produce a Metro-dependent APK")
+              block += "\\n    debuggableVariants = []"
+          s = s[:block_start] + block + s[block_end:]
           p.write_text(s)
           print("Configured debug variant to embed JS bundle")
           PY
