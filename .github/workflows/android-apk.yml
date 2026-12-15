@@ -25,6 +25,26 @@ jobs:
         env:
           CI: "1"
         run: npx expo prebuild --platform android
+      - name: Align generated Kotlin with Compose compiler
+        working-directory: mobile
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("android")
+          changed = []
+          for p in root.rglob("*"):
+              if p.is_file() and p.suffix in {".gradle", ".kts", ".properties"}:
+                  try:
+                      text = p.read_text()
+                  except UnicodeDecodeError:
+                      continue
+                  if "1.9.24" in text:
+                      p.write_text(text.replace("1.9.24", "1.9.25"))
+                      changed.append(str(p))
+          if not changed:
+              raise SystemExit("Expected Kotlin 1.9.24 declaration not found in generated Gradle files")
+          print("Updated Kotlin version declaration(s):", *changed, sep="\\n")
+          PY
       - name: Build installable debug APK
         working-directory: mobile/android
         run: chmod +x ./gradlew && ./gradlew assembleDebug --no-daemon
