@@ -1,1 +1,30 @@
-{"expo":{"name":"HUNTX AI","slug":"huntx-ai","scheme":"huntxai","version":"0.1.0","orientation":"portrait","userInterfaceStyle":"dark","ios":{"bundleIdentifier":"ai.huntx.mobile"},"android":{"package":"ai.huntx.mobile","permissions":[]},"extra":{"trialDays":10}}}
+{
+  "expo": {
+    "name": "HUNTX AI",
+    "slug": "huntx-ai",
+    "scheme": "huntxai",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "bundleIdentifier": "ai.huntx.mobile"
+    },
+    "android": {
+      "package": "ai.huntx.mobile",
+      "permissions": []
+    },
+    "plugins": [
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "kotlinVersion": "1.9.25"
+          }
+        }
+      ]
+    ],
+    "extra": {
+      "trialDays": 10
+    }
+  }
+}
