@@ -16,6 +16,7 @@ function SpiderRadar(){
  </View>
 }
 export default function App(){
+ const [xQuery,setXQuery]=useState('$SOL meme coin');
  const [paid,setPaid]=useState(false),[trial,setTrial]=useState(true),[daysLeft,setDaysLeft]=useState(10);
  useEffect(()=>{let alive=true;(async()=>{try{let raw=await AsyncStorage.getItem("huntx_trial_started_at");let start=raw?Number(raw):Date.now();if(!raw)await AsyncStorage.setItem("huntx_trial_started_at",String(start));const remaining=Math.max(0,10-Math.floor((Date.now()-start)/86400000));if(alive){setDaysLeft(remaining);setTrial(remaining>0)}}catch(e){if(alive){setDaysLeft(10);setTrial(true)}}})();return()=>{alive=false}},[]);
  const allowed=paid||trial;
