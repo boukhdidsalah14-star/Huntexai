@@ -16,7 +16,9 @@ class User(Base):
     paid_until=mapped_column(DateTime(timezone=True),nullable=True)
     trial_disabled=mapped_column(Boolean,default=False)
 Base.metadata.create_all(engine)
-app=FastAPI(title="HUNTX AI API",version="0.1.1")\n@app.get("/")\ndef root(): return {"name":"HUNTX AI API","status":"online","health":"/health","docs":"/docs","version":"0.1.1"}
+app=FastAPI(title="HUNTX AI API",version="0.1.1")
+@app.get("/")
+def root(): return {"name":"HUNTX AI API","status":"online","health":"/health","docs":"/docs","version":"0.1.1"}
 TRIAL_DAYS=10
 STANDARD={"spider_search","meme_discovery","wallet_analysis","token_research","market_intelligence","portfolio","standard"}
 PREMIUM={"signals","auto_trading","advanced_trading","premium_analytics"}
