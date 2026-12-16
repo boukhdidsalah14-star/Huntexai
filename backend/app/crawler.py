@@ -388,7 +388,9 @@ def research_search(q: str = Query(..., min_length=2, max_length=120), chain: st
         token.update({"change24h":changes.get("h24"),"volume24h":volume.get("h24"),
                       "liquidityUsd":liq.get("usd"),"buys1h":buys,"sells1h":sells,
                       "ageMinutes":age,"isNew":bool(age is not None and age<=1440)})
-        results_by_key[key] = token
+        old = results_by_key.get(key)
+        if not old or float(token.get("liquidityUsd") or 0) > float(old.get("liquidityUsd") or 0):
+            results_by_key[key] = token
 
     gecko_payload = payloads.get("geckoterminal") or {}
     included_tokens = {item.get("id"): (item.get("attributes") or {}) for item in gecko_payload.get("included", []) if item.get("type") == "token"}
