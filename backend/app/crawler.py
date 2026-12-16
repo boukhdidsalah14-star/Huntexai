@@ -469,16 +469,27 @@ def research_search(q: str = Query(..., min_length=2, max_length=120), chain: st
     }
 
 @router.get("/chart/{chain_id}/{pool_address}")
-def historical_chart(chain_id: str, pool_address: str, limit: int = Query(1000, ge=20, le=1000)):
-    # GeckoTerminal OHLCV is public market data; return raw monthly candles only.
+def historical_chart(
+    chain_id: str,
+    pool_address: str,
+    timeframe: str = Query("1h", pattern="^(5m|15m|1h|4h|1d|1w)$"),
+    limit: int = Query(240, ge=20, le=1000),
+):
+    """Return real GeckoTerminal OHLCV candles at a user-selected timeframe."""
     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,40}", chain_id) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,160}", pool_address):
         from fastapi import HTTPException
         raise HTTPException(400, "Invalid chain or pool identifier")
     network_aliases = {"ethereum": "eth", "polygon": "polygon_pos", "avalanche": "avax", "binance-smart-chain": "bsc"}
     network = network_aliases.get(chain_id.lower(), chain_id.lower())
+    frame = {
+        "5m": ("minute", 5), "15m": ("minute", 15),
+        "1h": ("hour", 1), "4h": ("hour", 4),
+        "1d": ("day", 1), "1w": ("day", 7),
+    }[timeframe]
     url = ("https://api.geckoterminal.com/api/v2/networks/" + quote(network, safe="") +
            "/pools/" + quote(pool_address, safe="") +
-           "/ohlcv/month?aggregate=1&limit=" + str(limit) + "&currency=usd")
+           "/ohlcv/" + frame[0] + "?aggregate=" + str(frame[1]) +
+           "&limit=" + str(limit) + "&currency=usd")
     try:
         payload = _get_url(url)
         data = payload.get("data") or {}
@@ -486,7 +497,7 @@ def historical_chart(chain_id: str, pool_address: str, limit: int = Query(1000, 
         rows = attrs.get("ohlcv_list") or []
         candles = [{"time": row[0], "open": row[1], "high": row[2], "low": row[3], "close": row[4], "volume": row[5]}
                    for row in reversed(rows) if isinstance(row, list) and len(row) >= 6]
-        return {"ok": True, "timeframe": "1M", "candles": candles, "count": len(candles)}
+        return {"ok": True, "timeframe": timeframe, "candles": candles, "count": len(candles)}
     except Exception as exc:
         from fastapi import HTTPException
         raise HTTPException(502, "Historical candle feed unavailable: " + str(exc)[:120])
