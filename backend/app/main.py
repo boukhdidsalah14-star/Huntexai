@@ -1,7 +1,8 @@
 from datetime import datetime, timezone, timedelta
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from app.crawler import router as crawler_router\nfrom app.wallet import router as wallet_router
+from app.crawler import router as crawler_router
+from app.wallet import router as wallet_router
 from sqlalchemy import create_engine, String, DateTime, Boolean
 from sqlalchemy.orm import DeclarativeBase, mapped_column, Session
 import os
