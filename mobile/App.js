@@ -70,12 +70,31 @@ function SpiderRadar(){
 
 function AppContent(){
  const [xQuery,setXQuery]=useState('$SOL meme coin');
+ const [spiderQuery,setSpiderQuery]=useState('');
+ const [crawlerTokens,setCrawlerTokens]=useState([]);
+ const [crawlerStatus,setCrawlerStatus]=useState("Spider crawler connecting…");
+ const [crawlerBusy,setCrawlerBusy]=useState(false);
  const [paid,setPaid]=useState(false),[trial,setTrial]=useState(true),[daysLeft,setDaysLeft]=useState(10);
  useEffect(()=>{let alive=true;(async()=>{try{let raw=await AsyncStorage.getItem("huntx_trial_started_at");let start=raw?Number(raw):Date.now();if(!raw)await AsyncStorage.setItem("huntx_trial_started_at",String(start));const remaining=Math.max(0,10-Math.floor((Date.now()-start)/86400000));if(alive){setDaysLeft(remaining);setTrial(remaining>0)}}catch(e){if(alive){setDaysLeft(10);setTrial(true)}}})();return()=>{alive=false}},[]);
  const allowed=paid||trial;
+ async function scanSpider(){
+   if(crawlerBusy)return;
+   setCrawlerBusy(true);setCrawlerStatus("Spider crawling public launch and DEX feeds…");
+   try{
+     const url="https://huntx-ai-api.onrender.com/crawler/scan?limit=80"+(spiderQuery.trim()?"&q="+encodeURIComponent(spiderQuery.trim()):"");
+     const response=await fetch(url,{headers:{Accept:"application/json"}});
+     if(!response.ok)throw new Error("Crawler API "+response.status);
+     const data=await response.json();
+     setCrawlerTokens(data.tokens||[]);
+     setCrawlerStatus("LIVE SCAN · "+(data.count||0)+" TOKENS · "+(data.sourceCount||0)+" SOURCES");
+   }catch(error){setCrawlerStatus("Crawler is waking up or a public feed is unavailable. Tap Scan to retry.");}
+   finally{setCrawlerBusy(false);}
+ }
+ useEffect(()=>{scanSpider();const timer=setInterval(()=>{if(!spiderQuery.trim())scanSpider()},90000);return()=>clearInterval(timer)},[]);
  return <SafeAreaView style={s.root}><ScrollView contentContainerStyle={s.pad}>
  <BrandLogo/><Text style={s.sub}>SOLANA INTELLIGENCE · MOBILE</Text>
  <View style={s.hero}><Text style={s.h1}>Your on-chain radar.</Text><Text style={s.muted}>A living AI scout crawls the network, tracing signals between discovery points.</Text><SpiderRadar/></View>
+ <View style={s.hero}><Text style={s.h2}>AI Spider Search Engine</Text><Text style={s.muted}>The crawler scans public DEX discovery feeds for meme tokens and newly tracked pairs, then enriches matches with market activity.</Text><View style={s.searchRow}><TextInput value={spiderQuery} onChangeText={setSpiderQuery} placeholder="Search ticker, token or contract" placeholderTextColor="#68839a" style={[s.input,{flex:1,marginBottom:0}]}/><Pressable style={[s.scanButton,crawlerBusy&&{opacity:.55}]} disabled={crawlerBusy} onPress={scanSpider}><Text style={s.btnText}>{crawlerBusy?"…":"SCAN"}</Text></Pressable></View><Text style={s.scanStatus}>{crawlerStatus}</Text>{crawlerTokens.slice(0,12).map((t,i)=><Pressable key={(t.chainId||"")+":"+(t.tokenAddress||i)} style={s.tokenRow} onPress={()=>t.url&&Linking.openURL(t.url)}><View style={s.tokenLogo}>{t.logo?<Image source={{uri:t.logo}} style={{width:34,height:34,borderRadius:17}}/>:<Text style={s.check}>✦</Text>}</View><View style={{flex:1}}><Text style={s.feature}>{t.symbol||t.name||"Unknown token"}</Text><Text style={s.mutedSmall}>{t.chainId||"Chain"} · {t.ageMinutes==null?"Age unknown":t.ageMinutes+"m old"}</Text></View><View style={{alignItems:"flex-end"}}><Text style={{color:Number(t.change24h)>=0?"#00e6a0":"#ff6680",fontWeight:"800"}}>{t.change24h==null?"NEW":(Number(t.change24h)>=0?"+":"")+Number(t.change24h).toFixed(1)+"%"}</Text><Text style={s.mutedSmall}>Liq {t.liquidityUsd?("$"+Number(t.liquidityUsd).toLocaleString()):"—"}</Text></View></Pressable>)}{!crawlerTokens.length&&!crawlerBusy&&<Text style={s.mutedSmall}>No tokens returned yet. Retry the scan.</Text>}<Text style={s.mutedSmall}>Public discovery feed only. Token listings are not safety certification or investment advice.</Text></View>
  <View style={s.hero}><Text style={s.h2}>X / Twitter Meme-Coin Scout</Text><Text style={s.muted}>Search live public X posts for a ticker, token name, or launch phrase. Results open on X for review; automatic post ingestion and sentiment scoring require a secured X API connection.</Text><TextInput value={xQuery} onChangeText={setXQuery} placeholder="$BONK launch, Solana meme coin" placeholderTextColor="#68839a" style={s.input}/><Pressable style={s.button} onPress={()=>{const q=encodeURIComponent(xQuery.trim()+" (meme coin OR token)");if(xQuery.trim())Linking.openURL("https://x.com/search?q="+q+"&src=typed_query&f=live")}}><Text style={s.btnText}>Search public posts on X</Text></Pressable></View>
  <Text style={s.section}>STANDARD ACCESS {trial&&!paid?"· "+daysLeft+" DAYS LEFT":""}</Text>
  {standard.map((x,i)=><View style={s.row} key={x}><Text style={s.check}>◈</Text><Text style={s.feature}>{x}</Text><Text style={s.status}>{allowed?"AVAILABLE":"LOCKED"}</Text></View>)}
@@ -135,5 +154,6 @@ const s=StyleSheet.create({
  edge:{position:"absolute",height:1,backgroundColor:"#17485b"},node:{position:"absolute",width:13,height:13,borderRadius:8,backgroundColor:"rgba(48,224,245,.12)",borderWidth:1,borderColor:"#31d9ee",marginLeft:-6,marginTop:-6,alignItems:"center",justifyContent:"center",shadowColor:"#37d9f2",shadowOpacity:.8,shadowRadius:8,elevation:3},nodeCore:{width:4,height:4,borderRadius:2,backgroundColor:"#c0fbff"},
  travel:{position:"absolute",left:0,top:0,width:100,height:94},
  scan:{position:"absolute",bottom:9,left:0,right:0,textAlign:"center",color:"#4ee7f6",fontSize:9,letterSpacing:1.3},
- section:{color:"#53e6f3",fontWeight:"800",letterSpacing:1.5,marginTop:18,marginBottom:10},row:{flexDirection:"row",alignItems:"center",paddingVertical:14,borderBottomColor:"#152333",borderBottomWidth:1},check:{color:"#5ae6f4",fontSize:18,width:28},input:{color:"#e8f1fa",borderColor:"#234156",borderWidth:1,borderRadius:10,padding:12,marginTop:12,marginBottom:10},feature:{color:"#e8f1fa",fontWeight:"600",flex:1},status:{color:"#6c91a9",fontSize:9,fontWeight:"800"},lock:{padding:16,backgroundColor:"#21141a",borderRadius:14,marginTop:12},h2:{color:"#fff",fontSize:19,fontWeight:"bold",marginBottom:5},button:{backgroundColor:"#31d9ee",padding:16,borderRadius:12,alignItems:"center",marginTop:24},btnText:{color:"#06101b",fontWeight:"900"},foot:{color:"#637b91",fontSize:11,lineHeight:17,marginTop:20}
+ section:{color:"#53e6f3",fontWeight:"800",letterSpacing:1.5,marginTop:18,marginBottom:10},row:{flexDirection:"row",alignItems:"center",paddingVertical:14,borderBottomColor:"#152333",borderBottomWidth:1},check:{color:"#5ae6f4",fontSize:18,width:28},input:{color:"#e8f1fa",borderColor:"#234156",borderWidth:1,borderRadius:10,padding:12,marginTop:12,marginBottom:10},
+ searchRow:{flexDirection:"row",alignItems:"center",gap:8,marginTop:12},scanButton:{backgroundColor:"#31d9ee",paddingHorizontal:15,paddingVertical:14,borderRadius:10},scanStatus:{color:"#55e6f4",fontSize:10,letterSpacing:1,marginTop:12,marginBottom:8},tokenRow:{flexDirection:"row",alignItems:"center",gap:10,paddingVertical:10,borderBottomColor:"#172d40",borderBottomWidth:1},tokenLogo:{width:38,height:38,borderRadius:19,backgroundColor:"#10283b",alignItems:"center",justifyContent:"center"},mutedSmall:{color:"#7894aa",fontSize:10,marginTop:3},feature:{color:"#e8f1fa",fontWeight:"600",flex:1},status:{color:"#6c91a9",fontSize:9,fontWeight:"800"},lock:{padding:16,backgroundColor:"#21141a",borderRadius:14,marginTop:12},h2:{color:"#fff",fontSize:19,fontWeight:"bold",marginBottom:5},button:{backgroundColor:"#31d9ee",padding:16,borderRadius:12,alignItems:"center",marginTop:24},btnText:{color:"#06101b",fontWeight:"900"},foot:{color:"#637b91",fontSize:11,lineHeight:17,marginTop:20}
 });
