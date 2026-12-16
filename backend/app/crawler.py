@@ -16,6 +16,9 @@ BASE = "https://api.dexscreener.com"
 HEADERS = {"User-Agent": "HUNTX-AI/0.2 (+public market discovery)", "Accept": "application/json"}
 TIMEOUT = 9
 _SCAN_CACHE = {"at": 0.0, "payload": None}
+_NETWORK_CACHE = {"at": 0.0, "ids": []}
+_NETWORK_CURSOR = 0
+_FALLBACK_NETWORKS = ["solana", "eth", "base", "bsc", "arbitrum", "polygon_pos", "optimism", "avax", "ton", "sui"]
 
 def _get_url(url: str):
     req = Request(url, headers=HEADERS)
@@ -26,6 +29,40 @@ def _get_url(url: str):
 
 def _get(path: str):
     return _get_url(BASE + path)
+
+def _discover_networks():
+    """Discover GeckoTerminal's supported networks; cache to avoid repeated directory calls."""
+    global _NETWORK_CURSOR
+    now = time.time()
+    if _NETWORK_CACHE["ids"] and now - _NETWORK_CACHE["at"] < 1800:
+        ids = _NETWORK_CACHE["ids"]
+    else:
+        discovered = []
+        try:
+            # Public network directory pagination; cap pages to keep discovery bounded.
+            for page in range(1, 6):
+                payload = _get_url("https://api.geckoterminal.com/api/v2/networks?page=" + str(page))
+                for item in payload.get("data", []):
+                    attrs = item.get("attributes") or {}
+                    network_id = attrs.get("id") or item.get("id")
+                    if network_id and network_id not in discovered:
+                        discovered.append(str(network_id))
+                if not payload.get("links", {}).get("next"):
+                    break
+        except Exception:
+            discovered = []
+        ids = discovered or list(_FALLBACK_NETWORKS)
+        _NETWORK_CACHE.update({"at": now, "ids": ids})
+    # Rotate a bounded slice on each cache miss. DEX Screener profile/search feeds
+    # remain cross-chain, while this samples newly-created pools across the full
+    # discovered GeckoTerminal directory without hammering its public API.
+    if not ids:
+        return list(_FALLBACK_NETWORKS), 0
+    width = min(15, len(ids))
+    start = _NETWORK_CURSOR % len(ids)
+    chosen = [ids[(start + i) % len(ids)] for i in range(width)]
+    _NETWORK_CURSOR = (start + width) % len(ids)
+    return chosen, len(ids)
 
 def _sources():
     # Independent public feeds. Failures are isolated so one provider endpoint
@@ -38,15 +75,15 @@ def _sources():
         "meme_search": "/latest/dex/search?q=meme",
         "solana_meme_search": "/latest/dex/search?q=solana%20meme",
     }
-    # Broad meme narratives catch launches whose names do not contain "meme".
     for keyword in ("doge", "inu", "pepe", "frog", "cat", "bonk", "wif", "wojak", "mog", "elon", "trump"):
         paths["meme_keyword_" + keyword] = "/latest/dex/search?q=" + quote(keyword)
     results, errors = {}, {}
-    gecko_networks = ["solana", "eth", "base", "bsc", "arbitrum", "polygon_pos", "optimism", "avax", "ton", "sui"]
-    with ThreadPoolExecutor(max_workers=len(paths) + len(gecko_networks)) as pool:
+    gecko_networks, total_networks = _discover_networks()
+    results["_network_directory"] = {"sampled": gecko_networks, "total": total_networks}
+    with ThreadPoolExecutor(max_workers=12) as pool:
         jobs = {pool.submit(_get, path): name for name, path in paths.items()}
         for network in gecko_networks:
-            url = "https://api.geckoterminal.com/api/v2/networks/" + network + "/new_pools?page=1"
+            url = "https://api.geckoterminal.com/api/v2/networks/" + quote(network, safe="") + "/new_pools?page=1"
             jobs[pool.submit(_get_url, url)] = "gecko_new_pools:" + network
         for future in as_completed(jobs):
             name = jobs[future]
@@ -294,7 +331,9 @@ def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: st
         "mode": "live_public_data",
         "scannedAt": datetime.now(timezone.utc).isoformat(),
         "durationMs": int((time.time() - started) * 1000),
-        "sourceCount": len(feeds),
+        "sourceCount": len([k for k in feeds if k != "_network_directory"]),
+        "networkCoverage": {"sampledNetworks": (feeds.get("_network_directory") or {}).get("sampled", []),
+                            "discoveredNetworks": (feeds.get("_network_directory") or {}).get("total", 0)},
         "sourceErrors": errors,
         "count": len(output),
         "tokens": output,
