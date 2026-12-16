@@ -19,7 +19,8 @@ function esc(s){return String(s||'').replace(/[&<>"]/g,x=>({'&':'&amp;','<':'&lt
 function money(v){const n=Number(v);if(!Number.isFinite(n))return 'Not reported';return n>=1e6?'$'+(n/1e6).toFixed(2)+'M':n>=1e3?'$'+(n/1e3).toFixed(1)+'K':'$'+n.toFixed(2)}
 function render(){
  cloud.innerHTML='';
- const searchActive=document.getElementById('spiderQuery').value.trim().length>0;\n let list=tokens.filter(t=>searchActive?true:mode==='gain'?Number.isFinite(t.change24h)&&t.change24h>0:mode==='loss'?Number.isFinite(t.change24h)&&t.change24h<0:t.isNew);
+ const searchActive=document.getElementById('spiderQuery').value.trim().length>0;
+ let list=tokens.filter(t=>searchActive?true:mode==='gain'?Number.isFinite(t.change24h)&&t.change24h>0:mode==='loss'?Number.isFinite(t.change24h)&&t.change24h<0:t.isNew);
  list.sort((a,b)=>searchActive?Number(b.volume24h||0)-Number(a.volume24h||0):mode==='gain'?Number(b.change24h)-Number(a.change24h):mode==='loss'?Number(a.change24h)-Number(b.change24h):Number(a.ageMinutes??999999)-Number(b.ageMinutes??999999));
  list=list.slice(0,36);
  const discoveries=document.getElementById('latestDiscoveries');
