@@ -9,44 +9,53 @@ const modules=[['♧','Spider Search','Explore connected source nodes and trace 
 document.getElementById('quick').innerHTML=modules.slice(0,4).map(m=>'<div class="panel" onclick="selectNav(\''+m[1]+'\')"><div class="qico">'+m[0]+'</div><h3>'+m[1]+'</h3><p>'+m[2]+'</p></div>').join('');
 function selectNav(name){if(window.innerWidth<=700){document.querySelector('.sidebar').style.display='none';}document.querySelectorAll('.nav').forEach(b=>b.classList.toggle('active',b.textContent.includes(name)));document.getElementById('sectionlabel').textContent=name.toUpperCase()+' · MODULE PREVIEW';document.getElementById('notice').textContent=name+' is represented in the design. Its production data provider, search workflow and persisted results will be implemented in the next development phases; this preview does not fabricate live results.';window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'})}
 </script><script>
+const API_BASE='https://huntx-ai-api.onrender.com';
 const bm=document.getElementById('bubbleMap');
-bm.innerHTML='<div style="position:absolute;top:0;left:0;right:0;display:flex;gap:6px;justify-content:center;z-index:5;padding:4px 2px"><button class="marketFilter" data-mode="gain" aria-pressed="true">Gainers</button><button class="marketFilter" data-mode="loss" aria-pressed="false">Losers</button><button class="marketFilter" data-mode="new" aria-pressed="false">New Launches</button></div><div id="bubbleCloud" class="bubbleCloud"><div class="bubbleLoading">Connecting to live token market…</div></div>';
-const cloud=document.getElementById('bubbleCloud');let mode='gain',tokens=[];
-document.querySelectorAll('.marketFilter').forEach(b=>{b.style.cssText='background:#071827;color:#bfefff;border:1px solid #176083;border-radius:18px;padding:7px 13px;font-size:10px;font-weight:750';b.onclick=()=>{mode=b.dataset.mode;document.querySelectorAll('.marketFilter').forEach(x=>{x.setAttribute('aria-pressed',String(x===b));x.style.background=x===b?'#07507a':'#071827'});render()}});
+bm.innerHTML='<div class="marketToolbar" style="position:absolute;top:0;left:0;right:0;display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;z-index:5;padding:5px 4px;background:#030a18e8"><button class="marketFilter" data-mode="gain" aria-pressed="true">Gainers</button><button class="marketFilter" data-mode="loss" aria-pressed="false">Losers</button><button class="marketFilter" data-mode="new" aria-pressed="false">New Launches</button><input id="spiderQuery" aria-label="Search tokens" placeholder="Search token / contract" style="min-width:0;width:130px;background:#061526;color:#e8faff;border:1px solid #176083;border-radius:18px;padding:7px 10px;font-size:10px"><button id="spiderScan" class="marketFilter" style="background:#07507a">⌕ Scan</button></div><div id="crawlerStatus" style="position:absolute;top:43px;left:8px;right:8px;text-align:center;color:#65dfff;font-size:9px;z-index:4;pointer-events:none">SPIDER CRAWLER · CONNECTING TO LIVE SOURCES</div><div id="bubbleCloud" class="bubbleCloud"><div class="bubbleLoading">Spider crawler connecting to public token feeds…</div></div>';
+const cloud=document.getElementById('bubbleCloud');let mode='gain',tokens=[],lastScan=null;
+document.querySelectorAll('.marketFilter[data-mode]').forEach(b=>{b.style.cssText='background:#071827;color:#bfefff;border:1px solid #176083;border-radius:18px;padding:7px 11px;font-size:10px;font-weight:750';b.onclick=()=>{mode=b.dataset.mode;document.querySelectorAll('.marketFilter[data-mode]').forEach(x=>{x.setAttribute('aria-pressed',String(x===b));x.style.background=x===b?'#07507a':'#071827'});render()}});
 function esc(s){return String(s||'').replace(/[&<>"]/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[x]))}
+function money(v){const n=Number(v);if(!Number.isFinite(n))return 'Not reported';return n>=1e6?'$'+(n/1e6).toFixed(2)+'M':n>=1e3?'$'+(n/1e3).toFixed(1)+'K':'$'+n.toFixed(2)}
 function render(){
  cloud.innerHTML='';
- let list=tokens.filter(t=>mode==='gain'?Number.isFinite(t.change)&&t.change>0:mode==='loss'?Number.isFinite(t.change)&&t.change<0:t.isNew);
- list.sort((a,b)=>mode==='gain'?b.change-a.change:mode==='loss'?a.change-b.change:0);
- list=list.slice(0,24);
- if(!list.length){cloud.innerHTML='<div class="bubbleLoading">No matching live tokens returned by the market feed yet.</div>';return}
+ let list=tokens.filter(t=>mode==='gain'?Number.isFinite(t.change24h)&&t.change24h>0:mode==='loss'?Number.isFinite(t.change24h)&&t.change24h<0:t.isNew);
+ list.sort((a,b)=>mode==='gain'?Number(b.change24h)-Number(a.change24h):mode==='loss'?Number(a.change24h)-Number(b.change24h):Number(a.ageMinutes??999999)-Number(b.ageMinutes??999999));
+ list=list.slice(0,36);
+ if(!list.length){cloud.innerHTML='<div class="bubbleLoading">No matching tokens in this live scan. Try another category or search term.</div>';return}
  list.forEach(t=>{
   const b=document.createElement('button'),col=mode==='loss'?'#ff4568':mode==='new'?'#49cfff':'#00e6a0';
   b.type='button';b.className='tokenbubble';b.style.setProperty('--bc',col);
   b.setAttribute('aria-label','Open '+(t.symbol||t.name)+' token details');
-  b.innerHTML=(t.icon?'<img loading="lazy" src="'+esc(t.icon)+'" onerror="this.style.display=\'none\'">':'<span style="font-size:18px;color:#bdefff">✦</span>')+'<span class="bs">'+esc(t.symbol||t.name)+'</span><span class="bp" style="color:'+col+'">'+(mode==='new'?'NEW':(t.change>=0?'+':'')+t.change.toFixed(1)+'%')+'</span>';
+  const icon=t.logo?'<img loading="lazy" src="'+esc(t.logo)+'" onerror="this.style.display=\'none\'">':'<span style="font-size:18px;color:#bdefff">✦</span>';
+  const change=Number(t.change24h);
+  b.innerHTML=icon+'<span class="bs">'+esc(t.symbol||t.name)+'</span><span class="bp" style="color:'+col+'">'+(mode==='new'?'NEW':(change>=0?'+':'')+change.toFixed(1)+'%')+'</span>';
   b.addEventListener('click',()=>{
    const old=bm.querySelector('.bubbleDetail');if(old)old.remove();
    const d=document.createElement('div');d.className='bubbleDetail';d.style.display='block';
-   d.innerHTML='<button type="button" aria-label="Close token details">Close ✕</button><h3>'+(t.icon?'<img src="'+esc(t.icon)+'" alt=""> ':'')+esc(t.symbol)+' · '+esc(t.name)+'</h3><p>Chain: '+esc(t.chain)+'</p><p>Price: '+(t.price?'$'+Number(t.price).toPrecision(7):'Not yet indexed')+'</p><p>24h: '+(Number.isFinite(t.change)?(t.change>=0?'+':'')+t.change.toFixed(2)+'%':'New launch / no 24h stats')+'</p><p>Liquidity: '+(t.liq?'$'+Number(t.liq).toLocaleString():'Not reported')+'</p><p><a target="_blank" rel="noopener" href="'+esc(t.url||('https://dexscreener.com/'+t.chain+'/'+t.address))+'">Open token on DexScreener ↗</a></p>';
+   const chain=esc(t.chainId),address=esc(t.tokenAddress);
+   d.innerHTML='<button type="button" aria-label="Close token details">Close ✕</button><h3>'+(t.logo?'<img src="'+esc(t.logo)+'" alt=""> ':'')+esc(t.symbol)+' · '+esc(t.name)+'</h3><p>Chain: '+chain+'</p><p>Contract: <code>'+address+'</code></p><p>Price: '+(t.priceUsd?'$'+Number(t.priceUsd).toPrecision(7):'Not yet indexed')+'</p><p>24h: '+(Number.isFinite(change)?(change>=0?'+':'')+change.toFixed(2)+'%':'No 24h stats')+'</p><p>Liquidity: '+money(t.liquidityUsd)+'</p><p>24h Volume: '+money(t.volume24h)+'</p><p>Pair age: '+(t.ageMinutes===null?'Not supplied':t.ageMinutes+' minutes')+'</p><p>1h buys / sells: '+(t.buys1h??'—')+' / '+(t.sells1h??'—')+'</p><p>Sources: '+esc((t.sources||[]).join(', '))+'</p><p style="color:#ffca7a;font-size:11px">Discovery data is not a contract audit or a guarantee of token safety.</p><p><a target="_blank" rel="noopener" href="'+esc(t.url||('https://dexscreener.com/'+t.chainId+'/'+t.tokenAddress))+'">Open pair on DexScreener ↗</a></p>';
    d.querySelector('button').addEventListener('click',()=>d.remove());bm.appendChild(d);
   });
   cloud.appendChild(b);
  });
 }
 async function refreshTokens(){
+ const status=document.getElementById('crawlerStatus'),q=document.getElementById('spiderQuery').value.trim();
+ status.textContent='SPIDER CRAWLER · SCANNING DEXSCREENER DISCOVERY FEEDS…';
+ document.getElementById('spiderScan').disabled=true;
  try{
-  const [profileRes,searchRes]=await Promise.all([fetch('https://api.dexscreener.com/token-profiles/latest/v1'),fetch('https://api.dexscreener.com/latest/dex/search?q=meme')]);
-  if(!profileRes.ok)throw Error('New token feed '+profileRes.status);
-  const profiles=await profileRes.json(),pairs=searchRes.ok?((await searchRes.json()).pairs||[]):[];
-  const map=new Map();
-  for(const p of pairs){if(!p.baseToken||!p.chainId)continue;const ch=Number(p.priceChange?.h24),key=p.chainId+':'+p.baseToken.address,t={chain:p.chainId,address:p.baseToken.address,name:p.baseToken.name,symbol:p.baseToken.symbol,price:p.priceUsd,change:Number.isFinite(ch)?ch:NaN,liq:p.liquidity?.usd,url:p.url,icon:p.info?.imageUrl||null,isNew:false};if(!map.has(key)||Number(map.get(key).liq||0)<Number(t.liq||0))map.set(key,t)}
-  for(const p of (profiles||[])){if(!p.chainId||!p.tokenAddress)continue;const key=p.chainId+':'+p.tokenAddress,old=map.get(key);if(old){old.icon=old.icon||p.icon||p.header||null;old.isNew=false}else map.set(key,{chain:p.chainId,address:p.tokenAddress,name:p.description||p.tokenAddress.slice(0,8),symbol:p.tokenAddress.slice(0,6).toUpperCase(),price:null,change:NaN,liq:null,url:p.url||'',icon:p.icon||p.header||null,isNew:true})}
-  tokens=[...map.values()];
-  const candidates=tokens.filter(t=>t.isNew).slice(0,24);
-  await Promise.all(candidates.map(async t=>{try{const r=await fetch('https://api.dexscreener.com/tokens/v1/'+encodeURIComponent(t.chain)+'/'+encodeURIComponent(t.address));if(!r.ok)return;const ps=await r.json();if(!ps.length)return;const p=ps.sort((a,b)=>Number(b.liquidity?.usd||0)-Number(a.liquidity?.usd||0))[0];t.name=p.baseToken?.name||t.name;t.symbol=p.baseToken?.symbol||t.symbol;t.price=p.priceUsd;t.liq=p.liquidity?.usd;t.url=p.url;t.icon=t.icon||p.info?.imageUrl||null;t.change=Number(p.priceChange?.h24);}catch(e){} }));
+  const url=API_BASE+'/crawler/scan?limit=120&'+(q?'q='+encodeURIComponent(q)+'&':'');
+  const response=await fetch(url,{cache:'no-store'});if(!response.ok)throw Error('Crawler API HTTP '+response.status);
+  const data=await response.json();if(!data.ok)throw Error('No live source response');
+  tokens=(data.tokens||[]).map(t=>({...t,change24h:typeof t.change24h==='number'?t.change24h:Number(t.change24h)}));
+  lastScan=data;
+  status.textContent='SPIDER CRAWLER · '+data.count+' TOKENS · '+data.sourceCount+' SOURCES · '+new Date(data.scannedAt).toLocaleTimeString();
+  if(data.sourceErrors&&Object.keys(data.sourceErrors).length)status.textContent+=' · SOME FEEDS UNAVAILABLE';
   render();
- }catch(e){console.warn('Live token market feed unavailable',e);cloud.innerHTML='<div class="bubbleLoading">Live token market temporarily unavailable. Refresh to retry.</div>'}
+ }catch(e){console.warn('HUNTX crawler scan failed',e);status.textContent='SPIDER CRAWLER · LIVE SCAN UNAVAILABLE · RETRY';cloud.innerHTML='<div class="bubbleLoading">Crawler API is waking up or a public feed is unavailable. Tap Scan to retry.</div>'}
+ finally{document.getElementById('spiderScan').disabled=false}
 }
-refreshTokens();setInterval(refreshTokens,60000);
+document.getElementById('spiderScan').addEventListener('click',refreshTokens);
+document.getElementById('spiderQuery').addEventListener('keydown',e=>{if(e.key==='Enter')refreshTokens()});
+refreshTokens();setInterval(()=>{if(!document.hidden&&!document.getElementById('spiderQuery').value.trim())refreshTokens()},90000);
 </script></body></html>
