@@ -316,6 +316,7 @@ def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: st
 def research_search(q: str = Query(..., min_length=2, max_length=120), chain: str = Query("all"), limit: int = Query(40, ge=1, le=100)):
     """Search the DEX market index for an arbitrary user query, not a fixed coin list."""
     query = q.strip()
+    started = time.time()
     if len(query) < 2:
         from fastapi import HTTPException
         raise HTTPException(400, "Enter at least two search characters.")
@@ -357,7 +358,8 @@ def research_search(q: str = Query(..., min_length=2, max_length=120), chain: st
             results=[t for t in results if str(t.get("chainId","")).lower()==chain.lower()]
         results.sort(key=lambda t:(t.get("opportunityScore",0),float(t.get("volume24h") or 0)),reverse=True)
         return {"ok":True,"query":query,"mode":"live_dex_market_search","count":len(results[:limit]),
-                "tokens":results[:limit],"notice":"Search covers matching indexed DEX pairs returned by the provider; it cannot guarantee every token or chain. Scores are heuristic market research, not investment advice or security audits."}
+                "sourceCount":1,"sourceErrors":{},"durationMs":int((time.time()-started)*1000),
+                "scannedAt":datetime.now(timezone.utc).isoformat(),"tokens":results[:limit],"notice":"Search covers matching indexed DEX pairs returned by the provider; it cannot guarantee every token or chain. Scores are heuristic market research, not investment advice or security audits."}
     except Exception as exc:
         from fastapi import HTTPException
         raise HTTPException(502, "Live token search unavailable: " + str(exc)[:140])
