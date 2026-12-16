@@ -476,6 +476,7 @@ def backtest_pair(
             "lossRatePct": round(losses/len(trades)*100, 2) if trades else None,
             "netReturnPct": round((equity-1)*100, 2),
             "maxDrawdownPct": round(max_drawdown*100, 2),
+            "drawdownMethod": "Hourly close-to-market equity; intrahour price swings are not captured.",
             "profitFactor": round(gross_profit/gross_loss, 3) if gross_loss else (None if not gross_profit else "infinite"),
             "estimatedCostBpsPerSide": cost_bps,
             "recentTrades": trades[-20:],
