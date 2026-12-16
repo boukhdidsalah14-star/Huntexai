@@ -433,6 +433,10 @@ def backtest_pair(
         max_drawdown = 0.0
         fee = cost_bps / 10000.0
         for i in range(slow_window, len(candles)-1):
+            if in_trade and entry_price:
+                marked_equity = equity * (closes[i] * (1-fee) / entry_price)
+                peak_equity = max(peak_equity, marked_equity)
+                max_drawdown = max(max_drawdown, (peak_equity-marked_equity)/peak_equity)
             fast_now, slow_now = average(i, fast_window), average(i, slow_window)
             fast_prev, slow_prev = average(i-1, fast_window), average(i-1, slow_window)
             cross_up = fast_prev <= slow_prev and fast_now > slow_now
