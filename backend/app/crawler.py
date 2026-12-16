@@ -193,8 +193,6 @@ def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: st
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     output = []
     for t in tokens.values():
-        if chain.lower() != "all" and str(t.get("chainId", "")).lower() != chain.lower():
-            continue
         created = t.get("pairCreatedAt")
         age_minutes = max(0, int((now_ms - created) / 60000)) if isinstance(created, (int, float)) else None
         changes = t.get("priceChange") or {}
