@@ -66,9 +66,9 @@ function SpiderRadar(){
  const x=progress.interpolate({inputRange,outputRange:stops.map(n=>n.x/100*size.width-50)});
  const y=progress.interpolate({inputRange,outputRange:stops.map(n=>n.y/100*size.height-47)});
  return <View style={s.radar} onLayout={e=>setSize({width:e.nativeEvent.layout.width,height:e.nativeEvent.layout.height})}>
-   {[[0,1],[1,2],[0,3],[3,4],[4,2],[4,5],[4,6],[3,6],[2,5]].map((e,i)=>{
+   {[[0,1],[1,2],[2,3],[3,4],[4,5],[5,0],[0,2],[2,4],[1,3],[3,5]].map((e,i)=>{
      const a=nodes[e[0]],b=nodes[e[1]];
-     return <View key={i} style={[s.edge,{left:a.x+"%",top:a.y+"%",width:Math.hypot(b.x-a.x,b.y-a.y)+"%",transform:[{rotate:Math.atan2(b.y-a.y,b.x-a.x)+"rad"}]}]}/>;
+     return <View key={i} style={[s.edge,{left:a.x+"%",top:a.y+"%",width:Math.hypot(b.x-a.x,b.y-a.y)+"%",transform:[{rotate:Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI+"deg"}]}]}/>;
    })}
    {nodes.map((n,i)=><View key={featuredCoins[i].symbol} style={[s.node,{left:n.x+"%",top:n.y+"%"}]}><Image source={{uri:featuredCoins[i].logo}} style={s.coinImage} resizeMode="contain"/><Text style={s.coinLabel}>{featuredCoins[i].symbol}</Text></View>)}
    <Animated.View style={[spider.travel,{transform:[{translateX:x},{translateY:y}]}]}><Spider3D/></Animated.View>
