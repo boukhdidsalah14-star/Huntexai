@@ -21,7 +21,8 @@ class User(Base):
 Base.metadata.create_all(engine)
 app=FastAPI(title="HUNTX AI API",version="0.2.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["GET","POST","OPTIONS"], allow_headers=["*"])
-app.include_router(crawler_router)\napp.include_router(wallet_router)
+app.include_router(crawler_router)
+app.include_router(wallet_router)
 @app.get("/")
 def root(): return {"name":"HUNTX AI API","status":"online","health":"/health","docs":"/docs","version":"0.2.0"}
 TRIAL_DAYS=10
