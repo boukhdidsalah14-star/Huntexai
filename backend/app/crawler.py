@@ -384,3 +384,100 @@ def historical_chart(chain_id: str, pool_address: str, limit: int = Query(1000, 
     except Exception as exc:
         from fastapi import HTTPException
         raise HTTPException(502, "Historical candle feed unavailable: " + str(exc)[:120])
+
+
+@router.get("/backtest/{chain_id}/{pool_address}")
+def backtest_pair(
+    chain_id: str,
+    pool_address: str,
+    limit: int = Query(1000, ge=100, le=1000),
+    fast_window: int = Query(9, ge=2, le=50),
+    slow_window: int = Query(21, ge=5, le=100),
+    cost_bps: float = Query(15, ge=0, le=100),
+):
+    """Historical hourly SMA crossover test. Executes signals on the next candle open."""
+    from math import isfinite
+    if fast_window >= slow_window:
+        from fastapi import HTTPException
+        raise HTTPException(400, "fast_window must be smaller than slow_window")
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,40}", chain_id) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,160}", pool_address):
+        from fastapi import HTTPException
+        raise HTTPException(400, "Invalid chain or pool identifier")
+    aliases = {"ethereum": "eth", "polygon": "polygon_pos", "avalanche": "avax", "binance-smart-chain": "bsc"}
+    network = aliases.get(chain_id.lower(), chain_id.lower())
+    url = ("https://api.geckoterminal.com/api/v2/networks/" + quote(network, safe="") +
+           "/pools/" + quote(pool_address, safe="") +
+           "/ohlcv/hour?aggregate=1&limit=" + str(limit) + "&currency=usd")
+    try:
+        payload = _get_url(url)
+        attrs = ((payload.get("data") or {}).get("attributes") or {})
+        rows = attrs.get("ohlcv_list") or []
+        candles = [row for row in reversed(rows) if isinstance(row, list) and len(row) >= 6]
+        if len(candles) < slow_window + 3:
+            return {"ok": True, "available": False, "reason": "Not enough hourly candle history for this test.",
+                    "candleCount": len(candles), "requiredCandles": slow_window + 3}
+        closes = [float(row[4]) for row in candles]
+        opens = [float(row[1]) for row in candles]
+        if any(not isfinite(x) or x <= 0 for x in closes + opens):
+            raise ValueError("Invalid candle price returned by provider")
+        def average(end, window):
+            return sum(closes[end-window+1:end+1]) / window
+        trades = []
+        in_trade = False
+        entry_price = None
+        entry_time = None
+        equity = 1.0
+        equity_curve = [equity]
+        fee = cost_bps / 10000.0
+        for i in range(slow_window, len(candles)-1):
+            fast_now, slow_now = average(i, fast_window), average(i, slow_window)
+            fast_prev, slow_prev = average(i-1, fast_window), average(i-1, slow_window)
+            cross_up = fast_prev <= slow_prev and fast_now > slow_now
+            cross_down = fast_prev >= slow_prev and fast_now < slow_now
+            execution_open = opens[i+1]
+            if not in_trade and cross_up:
+                entry_price = execution_open * (1 + fee)
+                entry_time = candles[i+1][0]
+                in_trade = True
+            elif in_trade and cross_down:
+                exit_price = execution_open * (1 - fee)
+                ret = exit_price / entry_price - 1
+                equity *= (1 + ret)
+                trades.append({"entryTime": entry_time, "exitTime": candles[i+1][0],
+                               "netReturnPct": round(ret * 100, 4), "win": ret > 0})
+                equity_curve.append(equity)
+                in_trade = False
+                entry_price = None
+        if in_trade:
+            exit_price = closes[-1] * (1 - fee)
+            ret = exit_price / entry_price - 1
+            equity *= (1 + ret)
+            trades.append({"entryTime": entry_time, "exitTime": candles[-1][0],
+                           "netReturnPct": round(ret * 100, 4), "win": ret > 0, "openAtEnd": True})
+            equity_curve.append(equity)
+        wins = sum(1 for t in trades if t["win"])
+        losses = len(trades) - wins
+        gross_profit = sum(t["netReturnPct"] for t in trades if t["netReturnPct"] > 0)
+        gross_loss = abs(sum(t["netReturnPct"] for t in trades if t["netReturnPct"] < 0))
+        peak = 1.0
+        max_drawdown = 0.0
+        for value in equity_curve:
+            peak = max(peak, value)
+            if peak > 0:
+                max_drawdown = max(max_drawdown, (peak-value)/peak)
+        return {
+            "ok": True, "available": bool(trades), "strategy": "SMA crossover (long-only)",
+            "timeframe": "1h", "fastWindow": fast_window, "slowWindow": slow_window,
+            "candleCount": len(candles), "trades": len(trades), "wins": wins, "losses": losses,
+            "winRatePct": round(wins/len(trades)*100, 2) if trades else None,
+            "lossRatePct": round(losses/len(trades)*100, 2) if trades else None,
+            "netReturnPct": round((equity-1)*100, 2),
+            "maxDrawdownPct": round(max_drawdown*100, 2),
+            "profitFactor": round(gross_profit/gross_loss, 3) if gross_loss else (None if not gross_profit else "infinite"),
+            "estimatedCostBpsPerSide": cost_bps,
+            "recentTrades": trades[-20:],
+            "disclaimer": "Historical simulation only, not a prediction or recommendation. Uses available hourly candles, next-candle-open execution and an assumed per-side cost. Does not model liquidity, spread, failed fills, taxes, MEV, survivorship bias or future market conditions. Results can be misleading on thin or manipulated tokens."
+        }
+    except Exception as exc:
+        from fastapi import HTTPException
+        raise HTTPException(502, "Hourly backtest feed unavailable: " + str(exc)[:140])
