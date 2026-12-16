@@ -213,6 +213,19 @@ def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: st
             "buySellRatio1h": round(buys / max(sells, 1), 2),
             "scannedAt": datetime.now(timezone.utc).isoformat(),
         })
+        risk_flags = []
+        liquidity_value = float(t.get("liquidityUsd") or 0)
+        volume_value = float(t.get("volume24h") or 0)
+        if liquidity_value and liquidity_value < 10000:
+            risk_flags.append("Low reported liquidity")
+        if age_minutes is not None and age_minutes < 60:
+            risk_flags.append("Very new pool")
+        if liquidity_value and volume_value > liquidity_value * 8:
+            risk_flags.append("Unusually high volume-to-liquidity ratio")
+        if buys + sells < 5:
+            risk_flags.append("Limited recent trading activity")
+        t["riskFlags"] = risk_flags
+        t["marketRiskLevel"] = "elevated" if len(risk_flags) >= 2 else ("watch" if risk_flags else "market-data-only")
         output.append(t)
     output.sort(key=lambda t: (t.get("isNew", False), float(t.get("volume24h") or 0)), reverse=True)
     payload = {
