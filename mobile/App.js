@@ -4,7 +4,15 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const standard=["AI Spider Search Engine","Meme Coin Discovery","Wallet Analysis","Token Research","Market Intelligence","Portfolio Tools"];
 const premium=["Trading Signals","Automatic Trading","Advanced Trading","Premium Analytics"];
-const nodes=[{x:12,y:22},{x:44,y:8},{x:78,y:20},{x:25,y:62},{x:62,y:54},{x:88,y:75},{x:48,y:88}];
+const nodes=[{x:9,y:24},{x:25,y:70},{x:42,y:24},{x:59,y:70},{x:76,y:24},{x:92,y:70}];
+const featuredCoins=[
+ {symbol:"SHIB",logo:"https://assets.coingecko.com/coins/images/11939/large/shiba.png"},
+ {symbol:"DOGE",logo:"https://assets.coingecko.com/coins/images/5/large/dogecoin.png"},
+ {symbol:"FLOKI",logo:"https://assets.coingecko.com/coins/images/16746/large/PNG_image.png"},
+ {symbol:"PEPE",logo:"https://assets.coingecko.com/coins/images/29850/large/pepe-token.jpeg"},
+ {symbol:"BONK",logo:"https://assets.coingecko.com/coins/images/28600/large/bonk.jpg"},
+ {symbol:"WIF",logo:"https://assets.coingecko.com/coins/images/33566/large/dogwifhat.jpg"}
+];
 
 function BrandLogo(){return <View style={s.brandRow}><Image source={require("./assets/huntx-icon.png")} style={s.appMark} resizeMode="contain"/><Text style={s.logo}>HUNTX <Text style={{color:"#50e8ff"}}>AI</Text></Text></View>;}
 
@@ -62,7 +70,7 @@ function SpiderRadar(){
      const a=nodes[e[0]],b=nodes[e[1]];
      return <View key={i} style={[s.edge,{left:a.x+"%",top:a.y+"%",width:Math.hypot(b.x-a.x,b.y-a.y)+"%",transform:[{rotate:Math.atan2(b.y-a.y,b.x-a.x)+"rad"}]}]}/>;
    })}
-   {nodes.map((n,i)=><View key={i} style={[s.node,{left:n.x+"%",top:n.y+"%"}]}><View style={s.nodeCore}/></View>)}
+   {nodes.map((n,i)=><View key={featuredCoins[i].symbol} style={[s.node,{left:n.x+"%",top:n.y+"%"}]}><Image source={{uri:featuredCoins[i].logo}} style={s.coinImage} resizeMode="contain"/><Text style={s.coinLabel}>{featuredCoins[i].symbol}</Text></View>)}
    <Animated.View style={[spider.travel,{transform:[{translateX:x},{translateY:y}]}]}><Spider3D/></Animated.View>
    <Text style={s.scan}>HUNTX NEURAL SCAN · LIVE NETWORK TRACE</Text>
  </View>;
@@ -151,7 +159,7 @@ const s=StyleSheet.create({
  root:{flex:1,backgroundColor:"#050914"},pad:{padding:20,paddingBottom:40},brandRow:{flexDirection:"row",alignItems:"center",gap:12,marginBottom:4},appMark:{width:46,height:46,borderRadius:12},logo:{fontSize:31,fontWeight:"900",color:"#f4fbff",letterSpacing:2},sub:{color:"#7891a9",fontSize:10,letterSpacing:2,marginBottom:20},
  hero:{backgroundColor:"#0b1627",borderColor:"#18364c",borderWidth:1,borderRadius:20,padding:18,marginBottom:22},h1:{fontSize:25,fontWeight:"800",color:"#fff",marginBottom:8},muted:{color:"#9bb0c4",lineHeight:20},
  radar:{height:250,backgroundColor:"#06101d",borderRadius:14,marginTop:18,overflow:"hidden",position:"relative",borderWidth:1,borderColor:"#102b40"},
- edge:{position:"absolute",height:1,backgroundColor:"#17485b"},node:{position:"absolute",width:13,height:13,borderRadius:8,backgroundColor:"rgba(48,224,245,.12)",borderWidth:1,borderColor:"#31d9ee",marginLeft:-6,marginTop:-6,alignItems:"center",justifyContent:"center",shadowColor:"#37d9f2",shadowOpacity:.8,shadowRadius:8,elevation:3},nodeCore:{width:4,height:4,borderRadius:2,backgroundColor:"#c0fbff"},
+ edge:{position:"absolute",height:1,backgroundColor:"#17485b"},node:{position:"absolute",width:58,height:58,borderRadius:30,backgroundColor:"#071728",borderWidth:1.5,borderColor:"#31d9ee",marginLeft:-29,marginTop:-29,alignItems:"center",justifyContent:"center",shadowColor:"#37d9f2",shadowOpacity:.8,shadowRadius:10,elevation:5},coinImage:{width:31,height:31,borderRadius:16,marginTop:2},coinLabel:{color:"#c9f8ff",fontSize:8,fontWeight:"900",letterSpacing:.5,marginTop:1},
  travel:{position:"absolute",left:0,top:0,width:100,height:94},
  scan:{position:"absolute",bottom:9,left:0,right:0,textAlign:"center",color:"#4ee7f6",fontSize:9,letterSpacing:1.3},
  section:{color:"#53e6f3",fontWeight:"800",letterSpacing:1.5,marginTop:18,marginBottom:10},row:{flexDirection:"row",alignItems:"center",paddingVertical:14,borderBottomColor:"#152333",borderBottomWidth:1},check:{color:"#5ae6f4",fontSize:18,width:28},input:{color:"#e8f1fa",borderColor:"#234156",borderWidth:1,borderRadius:10,padding:12,marginTop:12,marginBottom:10},
