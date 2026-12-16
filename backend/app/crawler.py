@@ -39,9 +39,12 @@ def _sources():
         "solana_meme_search": "/latest/dex/search?q=solana%20meme",
     }
     results, errors = {}, {}
-    with ThreadPoolExecutor(max_workers=len(paths) + 1) as pool:
+    gecko_networks = ["solana", "eth", "base", "bsc", "arbitrum", "polygon_pos", "optimism", "avax", "ton", "sui"]
+    with ThreadPoolExecutor(max_workers=len(paths) + len(gecko_networks)) as pool:
         jobs = {pool.submit(_get, path): name for name, path in paths.items()}
-        jobs[pool.submit(_get_url, "https://api.geckoterminal.com/api/v2/networks/solana/new_pools?page=1")] = "gecko_new_pools"
+        for network in gecko_networks:
+            url = "https://api.geckoterminal.com/api/v2/networks/" + network + "/new_pools?page=1"
+            jobs[pool.submit(_get_url, url)] = "gecko_new_pools:" + network
         for future in as_completed(jobs):
             name = jobs[future]
             try:
@@ -136,7 +139,7 @@ def _score_token(t):
 def crawler_status():
     return {"ok": True, "crawler": "on-demand-public-source-crawler", "sources": [
         "DexScreener latest token profiles", "DexScreener latest boosts",
-        "DexScreener top boosts", "DexScreener pair search (pump.fun, meme, Solana meme)", "GeckoTerminal Solana newest pools"
+        "DexScreener top boosts", "DexScreener pair search (pump.fun, meme, Solana meme)", "GeckoTerminal newest pools across supported networks"
     ], "mode": "live scan on request", "lastScan": None}
 
 @router.get("/scan")
@@ -176,41 +179,47 @@ def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: st
         for pair in (data.get("pairs") or []) if isinstance(data, dict) else []:
             merge(_pair_token(pair), name)
 
-    gecko = feeds.get("gecko_new_pools") or {}
-    included = {item.get("id"): item.get("attributes", {}) for item in gecko.get("included", []) if item.get("type") == "token"}
-    for pool in gecko.get("data", []) if isinstance(gecko, dict) else []:
-        attrs = pool.get("attributes") or {}
-        rel = (pool.get("relationships") or {}).get("base_token", {}).get("data") or {}
-        token = included.get(rel.get("id"), {})
-        created = attrs.get("pool_created_at")
-        created_ms = None
-        if created:
-            try:
-                created_ms = int(datetime.fromisoformat(created.replace("Z", "+00:00")).timestamp() * 1000)
-            except Exception:
-                pass
-        tx = attrs.get("transactions") or {}
-        h1 = tx.get("h1") or {}
-        h24 = tx.get("h24") or {}
-        merge({
-            "chainId": "solana",
-            "tokenAddress": token.get("address"),
-            "name": token.get("name") or attrs.get("name"),
-            "symbol": token.get("symbol") or "",
-            "logo": token.get("image_url"),
-            "priceUsd": attrs.get("base_token_price_usd"),
-            "priceChange": {"h24": (attrs.get("price_change_percentage") or {}).get("h24")},
-            "volume": attrs.get("volume_usd") or {},
-            "liquidity": {"usd": attrs.get("reserve_in_usd")},
-            "marketCap": attrs.get("market_cap_usd") or attrs.get("fdv_usd"),
-            "fdv": attrs.get("fdv_usd"),
-            "pairAddress": attrs.get("address"),
-            "dexId": "geckoterminal",
-            "url": "https://www.geckoterminal.com/solana/pools/" + str(attrs.get("address") or ""),
-            "pairCreatedAt": created_ms,
-            "txns": {"h1": h1, "h24": h24},
-            "source": "geckoterminal_new_pools",
-        }, "geckoterminal_new_pools")
+    # Merge newest pools from every supported GeckoTerminal network feed.
+    gecko_aliases = {"polygon_pos": "polygon", "eth": "ethereum", "avax": "avalanche"}
+    for feed_name, gecko in feeds.items():
+        if not feed_name.startswith("gecko_new_pools:") or not isinstance(gecko, dict):
+            continue
+        network = feed_name.split(":", 1)[1]
+        chain_id = gecko_aliases.get(network, network)
+        included = {item.get("id"): item.get("attributes", {}) for item in gecko.get("included", []) if item.get("type") == "token"}
+        for pool in gecko.get("data", []):
+            attrs = pool.get("attributes") or {}
+            rel = (pool.get("relationships") or {}).get("base_token", {}).get("data") or {}
+            token = included.get(rel.get("id"), {})
+            created = attrs.get("pool_created_at")
+            created_ms = None
+            if created:
+                try:
+                    created_ms = int(datetime.fromisoformat(created.replace("Z", "+00:00")).timestamp() * 1000)
+                except Exception:
+                    pass
+            tx = attrs.get("transactions") or {}
+            h1 = tx.get("h1") or {}
+            h24 = tx.get("h24") or {}
+            merge({
+                "chainId": chain_id,
+                "tokenAddress": token.get("address"),
+                "name": token.get("name") or attrs.get("name"),
+                "symbol": token.get("symbol") or "",
+                "logo": token.get("image_url"),
+                "priceUsd": attrs.get("base_token_price_usd"),
+                "priceChange": {"h24": (attrs.get("price_change_percentage") or {}).get("h24")},
+                "volume": attrs.get("volume_usd") or {},
+                "liquidity": {"usd": attrs.get("reserve_in_usd")},
+                "marketCap": attrs.get("market_cap_usd") or attrs.get("fdv_usd"),
+                "fdv": attrs.get("fdv_usd"),
+                "pairAddress": attrs.get("address"),
+                "dexId": "geckoterminal",
+                "url": "https://www.geckoterminal.com/" + network + "/pools/" + str(attrs.get("address") or ""),
+                "pairCreatedAt": created_ms,
+                "txns": {"h1": h1, "h24": h24},
+                "source": feed_name,
+            }, feed_name)
 
     # Enrich discovered profiles by exact token address, grouped in bounded batches.
     candidates = list(tokens.values())
