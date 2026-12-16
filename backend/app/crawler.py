@@ -663,7 +663,7 @@ def pool_wallet_activity(network: str, pool_address: str, limit: int = Query(100
 @router.get("/wallet-history/{address}")
 def wallet_history(address: str, network: str = Query("")):
     """Return persistent HUNTX-observed public trade history for one wallet address."""
-    if not re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{20,100}", address):
+    if not (re.fullmatch(r"0x[a-fA-F0-9]{40}", address) or re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{20,100}", address)):
         from fastapi import HTTPException
         raise HTTPException(400, "Enter a valid public wallet address.")
     if network and not re.fullmatch(r"[a-zA-Z0-9_-]{1,40}", network):
