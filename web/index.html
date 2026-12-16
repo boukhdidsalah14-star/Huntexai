@@ -16,18 +16,22 @@ function selectNav(name){
  notice.textContent='Live multi-chain discovery and token research are connected. Wallet snapshots use public Solana data; cross-pool wallet history records public trades when token details are opened. Official X search is implemented but requires X_BEARER_TOKEN. Secure accounts, billing and live trading remain unconnected.';
  if(name==='Home'||name==='Spider Search'||name==='Memecoin Discovery'){window.scrollTo({top:0,behavior:'smooth'});return;}
  panel.style.display='block';
- if(name==='Wallet Finder'||name==='Portfolio Tools'){
-  panel.innerHTML='<div class="panel"><div class="panelhead">'+name+' <span class="view">PUBLIC SOLANA DATA</span></div><p class="sub">Enter a public wallet address only. Never enter a seed phrase or private key.</p><div class="moduleForm"><input id="moduleWallet" class="moduleInput" placeholder="Solana public wallet address" autocomplete="off"><button id="moduleRun" class="moduleBtn">Analyse wallet</button></div><div id="moduleResults" class="sub"></div></div>';
+ if(name==='Wallet Finder'){
+  panel.innerHTML='<div class="panel"><div class="panelhead">Multi-chain Wallet Finder <span class="view">HUNTX OBSERVED HISTORY</span></div><p class="sub">Look up a public Solana or EVM address. HUNTX history contains only public trades collected after tracking began; never enter a seed phrase or private key.</p><div class="moduleForm"><input id="moduleWallet" class="moduleInput" placeholder="Public wallet address" autocomplete="off"><select id="walletNetwork" class="moduleInput" style="max-width:180px;flex:0 1 180px"><option value="">All tracked chains</option><option value="solana">Solana</option><option value="eth">Ethereum</option><option value="base">Base</option><option value="bsc">BNB Chain</option><option value="arbitrum">Arbitrum</option><option value="polygon_pos">Polygon</option><option value="optimism">Optimism</option><option value="avax">Avalanche</option></select><button id="moduleRun" class="moduleBtn">Find wallet</button></div><div id="moduleResults" class="sub"></div></div>';
   document.getElementById('moduleRun').onclick=async()=>{
-   const address=document.getElementById('moduleWallet').value.trim(),out=document.getElementById('moduleResults');
-   if(!address){out.textContent='Enter a public address.';return}
-   out.textContent='Reading public on-chain data…';
+   const address=document.getElementById('moduleWallet').value.trim(),network=document.getElementById('walletNetwork').value,out=document.getElementById('moduleResults');
+   if(!address){out.textContent='Enter a public wallet address.';return}
+   out.textContent='Searching HUNTX persistent wallet observations…';
    try{
-    const r=await fetch(API_BASE+'/wallet/solana/'+encodeURIComponent(address)),d=await r.json();
-    if(!r.ok)throw Error(d.detail||'Wallet lookup failed');
-    out.innerHTML='<div class="moduleMetric"><b>'+Number(d.solBalance).toFixed(4)+'</b><span>SOL balance</span></div><div class="moduleMetric"><b>'+d.tokenCount+'</b><span>Token holdings</span></div><div class="moduleMetric"><b>$'+Number(d.tokenPortfolioValueUsd||0).toFixed(2)+'</b><span>Estimated token value</span></div><div class="moduleMetric"><b>'+d.recentTransactionCount+'</b><span>Recent transactions</span></div>'+d.tokenHoldings.slice(0,15).map(t=>'<div class="moduleResult"><b>'+esc(t.symbol||t.mint)+'</b><span class="gain">'+(t.estimatedValueUsd==null?'Not priced':'$'+Number(t.estimatedValueUsd).toFixed(2))+'</span><div class="sub">'+esc(t.mint)+' · '+Number(t.amount).toLocaleString()+'</div></div>').join('')+'<p class="moduleRisk">'+esc(d.notice)+'</p>';
+    const url=API_BASE+'/crawler/wallet-history/'+encodeURIComponent(address)+(network?'?network='+encodeURIComponent(network):'');
+    const r=await fetch(url,{cache:'no-store'}),d=await r.json();
+    if(!r.ok)throw Error(d.detail||'Wallet history lookup failed');
+    const h=d.history||{};
+    out.innerHTML='<div class="moduleMetric"><b>'+Number(h.totalTrades||0)+'</b><span>Trades observed</span></div><div class="moduleMetric"><b>'+Number(h.poolsObserved||0)+'</b><span>Pools observed</span></div><div class="moduleMetric"><b>'+Number(h.buys||0)+' / '+Number(h.sells||0)+'</b><span>Buys / sells</span></div><div class="moduleMetric"><b>$'+Number(h.buyVolumeUsd||0).toFixed(2)+'</b><span>Observed buy volume</span></div><div class="moduleMetric"><b>$'+Number(h.sellVolumeUsd||0).toFixed(2)+'</b><span>Observed sell volume</span></div><div class="moduleMetric"><b>$'+Number(h.netBuyVolumeUsd||0).toFixed(2)+'</b><span>Observed net buy volume</span></div><p class="moduleRisk">'+esc(d.notice||'HUNTX-collected public activity only; not a profitability record.')+'</p>';
    }catch(e){out.textContent=String(e.message||e)}
   };
+ }else if(name==='Portfolio Tools'){
+  panel.innerHTML='<div class="panel"><div class="panelhead">Portfolio Tools <span class="view">NOT CONNECTED</span></div><p class="sub">Portfolio balances and performance need a read-only wallet connection or imported public addresses. HUNTX does not request signing access or private keys.</p></div>';
  }else if(name==='Token Research'){
   panel.innerHTML='<div class="panel"><div class="panelhead">Token Research <span class="view">LIVE MULTI-CHAIN SEARCH</span></div><p class="sub">Search any ticker, token name or contract address across indexed DEX pairs.</p><div class="moduleForm"><input id="moduleQuery" class="moduleInput" placeholder="Token name, ticker or contract"><button id="moduleRun" class="moduleBtn">Research</button></div><div id="moduleResults"></div></div>';
   document.getElementById('moduleRun').onclick=async()=>{
