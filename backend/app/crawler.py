@@ -1,0 +1,178 @@
+"""Live public-source crawler for HUNTX AI.
+Fetches public DEX Screener discovery feeds on demand; never asks for wallet secrets.
+"""
+from __future__ import annotations
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timezone
+from urllib.request import Request, urlopen
+from urllib.error import URLError, HTTPError
+from fastapi import APIRouter, Query
+import json, time
+
+router = APIRouter(prefix="/crawler", tags=["crawler"])
+BASE = "https://api.dexscreener.com"
+HEADERS = {"User-Agent": "HUNTX-AI/0.2 (+public market discovery)", "Accept": "application/json"}
+TIMEOUT = 9
+
+def _get(path: str):
+    req = Request(BASE + path, headers=HEADERS)
+    with urlopen(req, timeout=TIMEOUT) as response:
+        if response.status != 200:
+            raise RuntimeError(f"upstream HTTP {response.status}")
+        return json.loads(response.read().decode("utf-8"))
+
+def _sources():
+    # Independent public feeds. Failures are isolated so one provider endpoint
+    # cannot prevent the rest of the scan from returning.
+    paths = {
+        "latest_profiles": "/token-profiles/latest/v1",
+        "latest_boosts": "/token-boosts/latest/v1",
+        "top_boosts": "/token-boosts/top/v1",
+        "pump_fun_search": "/latest/dex/search?q=pump.fun",
+        "meme_search": "/latest/dex/search?q=meme",
+        "solana_meme_search": "/latest/dex/search?q=solana%20meme",
+    }
+    results, errors = {}, {}
+    with ThreadPoolExecutor(max_workers=len(paths)) as pool:
+        jobs = {pool.submit(_get, path): name for name, path in paths.items()}
+        for future in as_completed(jobs):
+            name = jobs[future]
+            try:
+                results[name] = future.result()
+            except Exception as exc:
+                errors[name] = str(exc)[:180]
+    return results, errors
+
+def _token_key(token):
+    return (str(token.get("chainId", "")).lower(), str(token.get("tokenAddress", "")).lower())
+
+def _pair_token(pair):
+    base = pair.get("baseToken") or {}
+    quote = pair.get("quoteToken") or {}
+    return {
+        "chainId": pair.get("chainId"),
+        "tokenAddress": base.get("address"),
+        "name": base.get("name"),
+        "symbol": base.get("symbol"),
+        "logo": base.get("logoURI") or base.get("icon"),
+        "priceUsd": pair.get("priceUsd"),
+        "priceChange": pair.get("priceChange") or {},
+        "volume": pair.get("volume") or {},
+        "liquidity": pair.get("liquidity") or {},
+        "marketCap": pair.get("marketCap") or pair.get("fdv"),
+        "fdv": pair.get("fdv"),
+        "pairAddress": pair.get("pairAddress"),
+        "dexId": pair.get("dexId"),
+        "url": pair.get("url"),
+        "pairCreatedAt": pair.get("pairCreatedAt"),
+        "txns": pair.get("txns") or {},
+        "source": "dexscreener_pairs",
+    }
+
+def _normalise_profile(p, source):
+    return {
+        "chainId": p.get("chainId"),
+        "tokenAddress": p.get("tokenAddress"),
+        "name": p.get("description") or p.get("name") or p.get("symbol") or "Unknown token",
+        "symbol": p.get("symbol") or "",
+        "logo": p.get("icon") or p.get("header"),
+        "url": p.get("url"),
+        "source": source,
+    }
+
+@router.get("/status")
+def crawler_status():
+    return {"ok": True, "crawler": "on-demand-public-source-crawler", "sources": [
+        "DexScreener latest token profiles", "DexScreener latest boosts",
+        "DexScreener top boosts", "DexScreener pair search (pump.fun, meme, Solana meme)"
+    ], "mode": "live scan on request", "lastScan": None}
+
+@router.get("/scan")
+def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all")):
+    started = time.time()
+    feeds, errors = _sources()
+    tokens = {}
+    def merge(token, source):
+        address = token.get("tokenAddress")
+        chain_id = token.get("chainId")
+        if not address or not chain_id:
+            return
+        key = (str(chain_id).lower(), str(address).lower())
+        existing = tokens.get(key, {})
+        # Prefer actual pair market data, but retain profile image/source metadata.
+        merged = {**existing, **{k:v for k,v in token.items() if v not in (None, "", {})}}
+        merged["sources"] = sorted(set(existing.get("sources", []) + [source]))
+        tokens[key] = merged
+
+    for name in ("latest_profiles", "latest_boosts", "top_boosts"):
+        data = feeds.get(name) or []
+        if isinstance(data, list):
+            for p in data:
+                merge(_normalise_profile(p, name), name)
+
+    for name in ("pump_fun_search", "meme_search", "solana_meme_search"):
+        data = feeds.get(name) or {}
+        for pair in (data.get("pairs") or []) if isinstance(data, dict) else []:
+            merge(_pair_token(pair), name)
+
+    # Enrich discovered profiles by exact token address, grouped in bounded batches.
+    candidates = list(tokens.values())
+    addresses_by_chain = {}
+    for t in candidates:
+        addresses_by_chain.setdefault(t.get("chainId"), []).append(t.get("tokenAddress"))
+    enrich_jobs = []
+    for chain_id, addresses in addresses_by_chain.items():
+        for i in range(0, min(len(addresses), 120), 30):
+            batch = addresses[i:i+30]
+            if batch:
+                enrich_jobs.append((chain_id, batch))
+    def enrich(job):
+        chain_id, addresses = job
+        return _get(f"/tokens/v1/{chain_id}/" + ",".join(addresses))
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        jobs = [pool.submit(enrich, job) for job in enrich_jobs]
+        for future in as_completed(jobs):
+            try:
+                for pair in future.result():
+                    merge(_pair_token(pair), "token_pair_enrichment")
+            except Exception as exc:
+                errors["token_enrichment"] = str(exc)[:180]
+
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    output = []
+    for t in tokens.values():
+        if chain.lower() != "all" and str(t.get("chainId", "")).lower() != chain.lower():
+            continue
+        created = t.get("pairCreatedAt")
+        age_minutes = max(0, int((now_ms - created) / 60000)) if isinstance(created, (int, float)) else None
+        changes = t.get("priceChange") or {}
+        h24 = changes.get("h24")
+        volume = t.get("volume") or {}
+        liq = t.get("liquidity") or {}
+        txns = t.get("txns") or {}
+        h1 = txns.get("h1") or {}
+        buys, sells = h1.get("buys", 0) or 0, h1.get("sells", 0) or 0
+        t.update({
+            "ageMinutes": age_minutes,
+            "isNew": bool(age_minutes is not None and age_minutes <= 1440),
+            "change24h": h24,
+            "volume24h": volume.get("h24"),
+            "liquidityUsd": liq.get("usd"),
+            "buys1h": buys, "sells1h": sells,
+            "txns1h": buys + sells,
+            "buySellRatio1h": round(buys / max(sells, 1), 2),
+            "scannedAt": datetime.now(timezone.utc).isoformat(),
+        })
+        output.append(t)
+    output.sort(key=lambda t: (t.get("isNew", False), float(t.get("volume24h") or 0)), reverse=True)
+    return {
+        "ok": bool(output) or not errors,
+        "mode": "live_public_data",
+        "scannedAt": datetime.now(timezone.utc).isoformat(),
+        "durationMs": int((time.time() - started) * 1000),
+        "sourceCount": len(feeds),
+        "sourceErrors": errors,
+        "count": len(output[:limit]),
+        "tokens": output[:limit],
+        "notice": "Public market discovery only. New-launch status uses pair creation timestamps when supplied; contract safety is not certified by this feed."
+    }
