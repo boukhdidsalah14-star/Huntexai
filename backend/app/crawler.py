@@ -225,7 +225,9 @@ def historical_chart(chain_id: str, pool_address: str, limit: int = Query(1000, 
     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,40}", chain_id) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,160}", pool_address):
         from fastapi import HTTPException
         raise HTTPException(400, "Invalid chain or pool identifier")
-    url = ("https://api.geckoterminal.com/api/v2/networks/" + quote(chain_id, safe="") +
+    network_aliases = {"ethereum": "eth", "polygon": "polygon_pos", "avalanche": "avax", "binance-smart-chain": "bsc"}
+    network = network_aliases.get(chain_id.lower(), chain_id.lower())
+    url = ("https://api.geckoterminal.com/api/v2/networks/" + quote(network, safe="") +
            "/pools/" + quote(pool_address, safe="") +
            "/ohlcv/month?aggregate=1&limit=" + str(limit) + "&currency=usd")
     try:
