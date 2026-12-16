@@ -88,7 +88,7 @@ def crawler_status():
     ], "mode": "live scan on request", "lastScan": None}
 
 @router.get("/scan")
-def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all")):
+def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: str = Query("")):
     started = time.time()
     feeds, errors = _sources()
     tokens = {}
