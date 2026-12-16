@@ -10,6 +10,9 @@ from urllib.parse import quote
 import re
 from fastapi import APIRouter, Query
 import json, time
+import os
+from sqlalchemy import create_engine, Column, Integer, String, Float, DateTime, UniqueConstraint, func, case
+from sqlalchemy.orm import declarative_base, sessionmaker
 
 router = APIRouter(prefix="/crawler", tags=["crawler"])
 BASE = "https://api.dexscreener.com"
@@ -470,6 +473,102 @@ def research_search(q: str = Query(..., min_length=2, max_length=120), chain: st
         "notice": "Search combines indexed DexScreener pairs and GeckoTerminal pool search across supported networks. It cannot guarantee every token or chain. Scores are heuristic market research, not forecasts or contract security audits."
     }
 
+
+# Persistent cross-pool wallet observation store. The database URL is supplied by
+# the deployment environment; no private keys or seed phrases are ever requested.
+_DB_URL = os.getenv("DATABASE_URL", "sqlite:///./huntx.db")
+if _DB_URL.startswith("postgres://"):
+    _DB_URL = _DB_URL.replace("postgres://", "postgresql://", 1)
+_DB_ENGINE = create_engine(
+    _DB_URL,
+    connect_args={"check_same_thread": False} if _DB_URL.startswith("sqlite") else {},
+    pool_pre_ping=True,
+)
+_DB_BASE = declarative_base()
+_DB_SESSION = sessionmaker(bind=_DB_ENGINE, expire_on_commit=False)
+_DB_READY = False
+
+class _WalletObservation(_DB_BASE):
+    __tablename__ = "wallet_observations"
+    __table_args__ = (UniqueConstraint("network", "tx_hash", "wallet", name="uq_wallet_observation_tx"),)
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    network = Column(String(40), nullable=False, index=True)
+    pool_address = Column(String(160), nullable=False, index=True)
+    wallet = Column(String(160), nullable=False, index=True)
+    side = Column(String(12), nullable=False)
+    volume_usd = Column(Float, nullable=False, default=0)
+    tx_hash = Column(String(180), nullable=False)
+    traded_at = Column(String(64), nullable=True)
+    observed_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+
+def _ensure_wallet_db():
+    global _DB_READY
+    if not _DB_READY:
+        _DB_BASE.metadata.create_all(_DB_ENGINE)
+        _DB_READY = True
+
+def _wallet_history_rows(wallet_addresses, network=None):
+    if not wallet_addresses:
+        return {}
+    _ensure_wallet_db()
+    with _DB_SESSION() as db:
+        query = db.query(
+            _WalletObservation.wallet.label("address"),
+            func.count(_WalletObservation.id).label("totalTrades"),
+            func.count(func.distinct(_WalletObservation.pool_address)).label("poolsObserved"),
+            func.sum(case((_WalletObservation.side == "buy", 1), else_=0)).label("buys"),
+            func.sum(case((_WalletObservation.side == "sell", 1), else_=0)).label("sells"),
+            func.sum(case((_WalletObservation.side == "buy", _WalletObservation.volume_usd), else_=0.0)).label("buyVolumeUsd"),
+            func.sum(case((_WalletObservation.side == "sell", _WalletObservation.volume_usd), else_=0.0)).label("sellVolumeUsd"),
+            func.min(_WalletObservation.traded_at).label("firstSeen"),
+            func.max(_WalletObservation.traded_at).label("lastSeen"),
+        ).filter(_WalletObservation.wallet.in_(wallet_addresses))
+        if network:
+            query = query.filter(_WalletObservation.network == network)
+        result = {}
+        for row in query.group_by(_WalletObservation.wallet).all():
+            buy_volume = float(row.buyVolumeUsd or 0)
+            sell_volume = float(row.sellVolumeUsd or 0)
+            result[row.address] = {
+                "totalTrades": int(row.totalTrades or 0),
+                "poolsObserved": int(row.poolsObserved or 0),
+                "buys": int(row.buys or 0),
+                "sells": int(row.sells or 0),
+                "buyVolumeUsd": round(buy_volume, 2),
+                "sellVolumeUsd": round(sell_volume, 2),
+                "netBuyVolumeUsd": round(buy_volume - sell_volume, 2),
+                "firstSeen": row.firstSeen,
+                "lastSeen": row.lastSeen,
+                "trackingBasis": "observed by HUNTX since persistent tracking was enabled",
+            }
+        return result
+
+def _save_wallet_observations(network, pool_address, trades):
+    _ensure_wallet_db()
+    valid = [t for t in trades if t.get("wallet") and t.get("txHash")]
+    if not valid:
+        return 0
+    with _DB_SESSION() as db:
+        hashes = list({str(t["txHash"]) for t in valid})
+        existing = set(db.query(_WalletObservation.tx_hash, _WalletObservation.wallet)
+                       .filter(_WalletObservation.network == network,
+                               _WalletObservation.tx_hash.in_(hashes)).all())
+        inserted = 0
+        for trade in valid:
+            key = (str(trade["txHash"]), str(trade["wallet"]))
+            if key in existing:
+                continue
+            db.add(_WalletObservation(
+                network=network, pool_address=pool_address, wallet=str(trade["wallet"]),
+                side=trade.get("side") if trade.get("side") in ("buy", "sell") else "unknown",
+                volume_usd=float(trade.get("volumeUsd") or 0),
+                tx_hash=str(trade["txHash"]), traded_at=trade.get("timestamp"),
+            ))
+            existing.add(key)
+            inserted += 1
+        db.commit()
+        return inserted
+
 _TRADER_CACHE = {}
 
 @router.get("/new-launches")
@@ -527,7 +626,22 @@ def pool_wallet_activity(network: str, pool_address: str, limit: int = Query(100
                 entry["sells"] += 1; entry["sellVolumeUsd"] += usd
             if stamp and (not entry["lastSeen"] or stamp > entry["lastSeen"]):
                 entry["lastSeen"] = stamp
-        ranked = sorted(wallets.values(), key=lambda x: (x["tradeCount"], x["buyVolumeUsd"] + x["sellVolumeUsd"]), reverse=True)
+        history_tracking = "active"
+        try:
+            _save_wallet_observations(gecko_network, pool_address, trades)
+            history = _wallet_history_rows(list(wallets.keys()))
+            for wallet in wallets.values():
+                wallet["allTimeObserved"] = history.get(wallet["address"], {
+                    "totalTrades": 0, "poolsObserved": 0, "buys": 0, "sells": 0,
+                    "buyVolumeUsd": 0, "sellVolumeUsd": 0, "netBuyVolumeUsd": 0,
+                    "firstSeen": None, "lastSeen": None,
+                    "trackingBasis": "No prior HUNTX observations yet",
+                })
+        except Exception:
+            history_tracking = "unavailable"
+        ranked = sorted(wallets.values(), key=lambda x: (x.get("allTimeObserved", {}).get("poolsObserved", 0),
+                                                          x.get("allTimeObserved", {}).get("totalTrades", 0),
+                                                          x["tradeCount"]), reverse=True)
         for item in ranked:
             item["buyVolumeUsd"] = round(item["buyVolumeUsd"], 2)
             item["sellVolumeUsd"] = round(item["sellVolumeUsd"], 2)
@@ -537,13 +651,35 @@ def pool_wallet_activity(network: str, pool_address: str, limit: int = Query(100
                   "tradeCount": len(trades), "walletCount": len(wallets),
                   "wallets": ranked[:40], "recentTrades": trades[:30],
                   "source": "GeckoTerminal public pool trades",
-                  "notice": "Wallets are transaction senders observed in this pool only. Activity is not a smart-money label, profitability record, identity, or recommendation."}
+                  "historyTracking": history_tracking,
+                  "notice": "Recent activity is pool-level. allTimeObserved aggregates only trades HUNTX has actually collected since persistent tracking was enabled; it is not complete wallet history, PnL, a smart-money label, identity, or recommendation."}
         _TRADER_CACHE[cache_key] = {"at": time.time(), "data": result}
         return {**result, "cacheHit": False}
     except Exception as exc:
         from fastapi import HTTPException
         raise HTTPException(502, "Public pool trade feed unavailable: " + str(exc)[:140])
 
+
+@router.get("/wallet-history/{address}")
+def wallet_history(address: str, network: str = Query("")):
+    """Return persistent HUNTX-observed public trade history for one wallet address."""
+    if not re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{20,100}", address):
+        from fastapi import HTTPException
+        raise HTTPException(400, "Enter a valid public wallet address.")
+    if network and not re.fullmatch(r"[a-zA-Z0-9_-]{1,40}", network):
+        from fastapi import HTTPException
+        raise HTTPException(400, "Invalid network.")
+    try:
+        history = _wallet_history_rows([address], network.lower() or None).get(address)
+        return {
+            "ok": True, "address": address, "network": network or "all",
+            "history": history or {"totalTrades": 0, "poolsObserved": 0, "buys": 0, "sells": 0,
+                                    "buyVolumeUsd": 0, "sellVolumeUsd": 0, "netBuyVolumeUsd": 0,
+                                    "firstSeen": None, "lastSeen": None},
+            "notice": "This is only HUNTX-collected public trade data since tracking was enabled. It is not complete historical wallet activity, profitability or smart-money attribution."
+        }
+    except Exception:
+        raise HTTPException(503, "Persistent wallet history is not available. Check database configuration.")
 
 @router.get("/chart/{chain_id}/{pool_address}")
 def historical_chart(
