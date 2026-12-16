@@ -11,7 +11,11 @@
     },
     "android": {
       "package": "ai.huntx.mobile",
-      "permissions": []
+      "permissions": [],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/huntx-icon.png",
+        "backgroundColor": "#020610"
+      }
     },
     "plugins": [
       [
@@ -25,6 +29,7 @@
     ],
     "extra": {
       "trialDays": 10
-    }
+    },
+    "icon": "./assets/huntx-icon.png"
   }
 }
