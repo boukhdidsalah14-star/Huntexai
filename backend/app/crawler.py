@@ -15,6 +15,7 @@ router = APIRouter(prefix="/crawler", tags=["crawler"])
 BASE = "https://api.dexscreener.com"
 HEADERS = {"User-Agent": "HUNTX-AI/0.2 (+public market discovery)", "Accept": "application/json"}
 TIMEOUT = 9
+_SCAN_CACHE = {"at": 0.0, "payload": None}
 
 def _get_url(url: str):
     req = Request(url, headers=HEADERS)
@@ -96,6 +97,15 @@ def crawler_status():
 @router.get("/scan")
 def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: str = Query("")):
     started = time.time()
+    cached = _SCAN_CACHE.get("payload")
+    if cached and time.time() - _SCAN_CACHE.get("at", 0.0) < 45:
+        cached_tokens = cached.get("tokens", [])
+        if chain.lower() != "all":
+            cached_tokens = [t for t in cached_tokens if str(t.get("chainId", "")).lower() == chain.lower()]
+        if q.strip():
+            term = q.strip().lower()
+            cached_tokens = [t for t in cached_tokens if term in (str(t.get("name", "")) + " " + str(t.get("symbol", "")) + " " + str(t.get("tokenAddress", ""))).lower()]
+        return {**cached, "count": len(cached_tokens[:limit]), "tokens": cached_tokens[:limit], "cacheHit": True}
     feeds, errors = _sources()
     tokens = {}
     def merge(token, source):
@@ -207,17 +217,27 @@ def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: st
         })
         output.append(t)
     output.sort(key=lambda t: (t.get("isNew", False), float(t.get("volume24h") or 0)), reverse=True)
-    return {
+    payload = {
         "ok": bool(output) or not errors,
         "mode": "live_public_data",
         "scannedAt": datetime.now(timezone.utc).isoformat(),
         "durationMs": int((time.time() - started) * 1000),
         "sourceCount": len(feeds),
         "sourceErrors": errors,
-        "count": len(output[:limit]),
-        "tokens": output[:limit],
-        "notice": "Public market discovery only. New-launch status uses pair creation timestamps when supplied; contract safety is not certified by this feed."
+        "count": len(output),
+        "tokens": output,
+        "notice": "Public market discovery only. New-launch status uses pair creation timestamps when supplied; contract safety is not certified by this feed.",
+        "cacheHit": False
     }
+    _SCAN_CACHE["at"] = time.time()
+    _SCAN_CACHE["payload"] = payload
+    selected = output
+    if chain.lower() != "all":
+        selected = [t for t in selected if str(t.get("chainId", "")).lower() == chain.lower()]
+    if q.strip():
+        term = q.strip().lower()
+        selected = [t for t in selected if term in (str(t.get("name", "")) + " " + str(t.get("symbol", "")) + " " + str(t.get("tokenAddress", ""))).lower()]
+    return {**payload, "count": len(selected[:limit]), "tokens": selected[:limit]}
 
 @router.get("/chart/{chain_id}/{pool_address}")
 def historical_chart(chain_id: str, pool_address: str, limit: int = Query(1000, ge=20, le=1000)):
