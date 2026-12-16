@@ -86,8 +86,46 @@ function AppContent(){
  const [walletData,setWalletData]=useState(null);
  const [walletStatus,setWalletStatus]=useState('');
  const [walletBusy,setWalletBusy]=useState(false);
+ const [portfolio,setPortfolio]=useState([]);
+ const [portfolioSymbol,setPortfolioSymbol]=useState("");
+ const [portfolioAmount,setPortfolioAmount]=useState("");
+ const [portfolioStatus,setPortfolioStatus]=useState("");
+ const [portfolioBusy,setPortfolioBusy]=useState(false);
  const [paid,setPaid]=useState(false),[trial,setTrial]=useState(true),[daysLeft,setDaysLeft]=useState(10);
  useEffect(()=>{let alive=true;(async()=>{try{let raw=await AsyncStorage.getItem("huntx_trial_started_at");let start=raw?Number(raw):Date.now();if(!raw)await AsyncStorage.setItem("huntx_trial_started_at",String(start));const remaining=Math.max(0,10-Math.floor((Date.now()-start)/86400000));if(alive){setDaysLeft(remaining);setTrial(remaining>0)}}catch(e){if(alive){setDaysLeft(10);setTrial(true)}}})();return()=>{alive=false}},[]);
+ useEffect(()=>{AsyncStorage.getItem("huntx_portfolio_v1").then(raw=>{if(raw){const parsed=JSON.parse(raw);if(Array.isArray(parsed))setPortfolio(parsed)}}).catch(()=>{});},[]);
+ async function savePortfolio(next){setPortfolio(next);try{await AsyncStorage.setItem("huntx_portfolio_v1",JSON.stringify(next));setPortfolioStatus("PORTFOLIO SAVED ON THIS DEVICE");}catch(e){setPortfolioStatus("Could not save portfolio on this device.");}}
+ async function addPortfolioAsset(){
+   const query=portfolioSymbol.trim(),amount=Number(portfolioAmount);
+   if(!query||!Number.isFinite(amount)||amount<=0){setPortfolioStatus("Enter a token name or contract and a positive holding amount.");return}
+   setPortfolioBusy(true);setPortfolioStatus("Finding the token's live market pair…");
+   try{
+     const response=await fetch("https://huntx-ai-api.onrender.com/crawler/search?q="+encodeURIComponent(query)+"&chain=all&limit=20");
+     const data=await response.json();if(!response.ok)throw new Error(data.detail||"Token lookup unavailable");
+     const token=(data.tokens||[]).find(t=>t.priceUsd&&t.tokenAddress);
+     if(!token)throw new Error("No priced market pair found. Try its contract address.");
+     const key=String(token.chainId)+":"+String(token.tokenAddress).toLowerCase();
+     const existing=portfolio.find(x=>x.key===key);
+     const next=existing?portfolio.map(x=>x.key===key?{...x,amount:Number(x.amount)+amount,priceUsd:Number(token.priceUsd),logo:token.logo||x.logo}:x):[...portfolio,{key,chainId:token.chainId,tokenAddress:token.tokenAddress,symbol:token.symbol||token.name,name:token.name||token.symbol,logo:token.logo||null,amount,priceUsd:Number(token.priceUsd),addedAt:Date.now()}];
+     await savePortfolio(next);setPortfolioSymbol("");setPortfolioAmount("");
+   }catch(error){setPortfolioStatus(String(error.message||"Could not add holding."))}
+   finally{setPortfolioBusy(false)}
+ }
+ async function refreshPortfolio(){
+   if(!portfolio.length)return;
+   setPortfolioBusy(true);setPortfolioStatus("Refreshing market prices…");
+   try{
+     const next=await Promise.all(portfolio.map(async item=>{
+       try{
+         const r=await fetch("https://huntx-ai-api.onrender.com/crawler/search?q="+encodeURIComponent(item.tokenAddress)+"&chain=all&limit=20");
+         const d=await r.json();const match=(d.tokens||[]).find(t=>String(t.tokenAddress).toLowerCase()===String(item.tokenAddress).toLowerCase()&&t.priceUsd);
+         return match?{...item,priceUsd:Number(match.priceUsd),logo:match.logo||item.logo,change24h:match.change24h}:item;
+       }catch(e){return item}
+     }));
+     await savePortfolio(next);setPortfolioStatus("Prices refreshed where live market data was available.");
+   }finally{setPortfolioBusy(false)}
+ }
+ const portfolioValue=portfolio.reduce((sum,item)=>sum+(Number(item.amount)||0)*(Number(item.priceUsd)||0),0);
  const allowed=paid||trial;
  async function analyzeWallet(){
    const address=walletAddress.trim();
@@ -120,14 +158,15 @@ function AppContent(){
  <View style={s.hero}><Text style={s.h1}>Your on-chain radar.</Text><Text style={s.muted}>A living AI scout crawls the network, tracing signals between discovery points.</Text><SpiderRadar/></View>
  <View style={s.hero}><Text style={s.h2}>AI Spider Search Engine</Text><Text style={s.muted}>The crawler searches live indexed DEX pairs for any token query across supported chains, and scans new listings and market feeds. Scores are evidence-based snapshots, not guaranteed predictions.</Text><View style={s.searchRow}><TextInput value={spiderQuery} onChangeText={setSpiderQuery} placeholder="Search ticker, token or contract" placeholderTextColor="#68839a" style={[s.input,{flex:1,marginBottom:0}]}/><Pressable style={[s.scanButton,crawlerBusy&&{opacity:.55}]} disabled={crawlerBusy} onPress={scanSpider}><Text style={s.btnText}>{crawlerBusy?"…":"SCAN"}</Text></Pressable></View><Text style={s.scanStatus}>{crawlerStatus}</Text>{crawlerTokens.slice(0,12).map((t,i)=><Pressable key={(t.chainId||"")+":"+(t.tokenAddress||i)} style={s.tokenRow} onPress={()=>t.url&&Linking.openURL(t.url)}><View style={s.tokenLogo}>{t.logo?<Image source={{uri:t.logo}} style={{width:34,height:34,borderRadius:17}}/>:<Text style={s.check}>✦</Text>}</View><View style={{flex:1}}><Text style={s.feature}>{t.symbol||t.name||"Unknown token"}</Text><Text style={s.mutedSmall}>{t.chainId||"Chain"} · {t.ageMinutes==null?"Age unknown":t.ageMinutes+"m old"} · {t.marketRiskLevel||"unrated"} · score {t.opportunityScore??"—"}/100</Text></View><View style={{alignItems:"flex-end"}}><Text style={{color:Number(t.change24h)>=0?"#00e6a0":"#ff6680",fontWeight:"800"}}>{t.change24h==null?"NEW":(Number(t.change24h)>=0?"+":"")+Number(t.change24h).toFixed(1)+"%"}</Text><Text style={s.mutedSmall}>Liq {t.liquidityUsd?("$"+Number(t.liquidityUsd).toLocaleString()):"—"}</Text></View></Pressable>)}{!crawlerTokens.length&&!crawlerBusy&&<Text style={s.mutedSmall}>No tokens returned yet. Retry the scan.</Text>}<Text style={s.mutedSmall}>Public discovery feed only. Token listings are not safety certification or investment advice.</Text></View>
  <View style={s.hero}><Text style={s.h2}>Wallet Analysis · Solana</Text><Text style={s.muted}>Inspect a public wallet address, SOL balance, SPL token holdings and recent on-chain activity. Never enter a seed phrase or private key.</Text><TextInput value={walletAddress} onChangeText={setWalletAddress} autoCapitalize="none" placeholder="Public Solana wallet address" placeholderTextColor="#68839a" style={s.input}/><Pressable style={[s.button,walletBusy&&{opacity:.55}]} disabled={walletBusy} onPress={analyzeWallet}><Text style={s.btnText}>{walletBusy?"ANALYSING…":"ANALYSE WALLET"}</Text></Pressable><Text style={s.scanStatus}>{walletStatus}</Text>{walletData&&<><View style={s.walletStats}><View style={s.walletStat}><Text style={s.walletStatValue}>{Number(walletData.solBalance).toFixed(4)}</Text><Text style={s.mutedSmall}>SOL balance</Text></View><View style={s.walletStat}><Text style={s.walletStatValue}>{walletData.tokenCount}</Text><Text style={s.mutedSmall}>Token holdings</Text></View><View style={s.walletStat}><Text style={s.walletStatValue}>{"$"+Number(walletData.tokenPortfolioValueUsd||0).toFixed(0)}</Text><Text style={s.mutedSmall}>Token value</Text></View></View><Text style={s.section}>TOKEN HOLDINGS</Text>{walletData.tokenHoldings.slice(0,8).map(t=><View key={t.mint} style={s.row}><Text style={s.feature}>{t.symbol||t.mint.slice(0,6)+"…"+t.mint.slice(-4)}</Text><Text style={s.status}>{t.estimatedValueUsd!=null?"$"+Number(t.estimatedValueUsd).toFixed(2):Number(t.amount).toLocaleString()}</Text></View>)}<Text style={s.mutedSmall}>Last activity: {walletData.lastActivity||"Not reported"}</Text><Text style={s.mutedSmall}>{walletData.notice}</Text></>}</View>
+ <View style={s.hero}><Text style={s.h2}>Portfolio Intelligence</Text><Text style={s.muted}>Track your token quantities and estimated value using available live DEX prices. Holdings are stored locally on this device; this is not connected to an exchange or wallet.</Text><Text style={s.section}>ESTIMATED PORTFOLIO VALUE</Text><Text style={{color:"#dffaff",fontSize:28,fontWeight:"900"}}>{"$"+portfolioValue.toLocaleString(undefined,{maximumFractionDigits:2})}</Text><TextInput value={portfolioSymbol} onChangeText={setPortfolioSymbol} autoCapitalize="none" placeholder="Token name, ticker or contract address" placeholderTextColor="#68839a" style={s.input}/><TextInput value={portfolioAmount} onChangeText={setPortfolioAmount} keyboardType="decimal-pad" placeholder="Quantity held" placeholderTextColor="#68839a" style={s.input}/><Pressable style={[s.button,portfolioBusy&&{opacity:.55}]} disabled={portfolioBusy} onPress={addPortfolioAsset}><Text style={s.btnText}>{portfolioBusy?"WORKING…":"ADD HOLDING"}</Text></Pressable><Pressable style={[s.button,{backgroundColor:"#15354b",marginTop:10}]} disabled={portfolioBusy||!portfolio.length} onPress={refreshPortfolio}><Text style={[s.btnText,{color:"#bcefff"}]}>REFRESH MARKET PRICES</Text></Pressable><Text style={s.scanStatus}>{portfolioStatus}</Text>{portfolio.map(item=><View key={item.key} style={s.tokenRow}>{item.logo?<Image source={{uri:item.logo}} style={{width:34,height:34,borderRadius:17}}/>:<View style={s.tokenLogo}><Text style={s.check}>✦</Text></View>}<View style={{flex:1}}><Text style={s.feature}>{item.symbol}</Text><Text style={s.mutedSmall}>{item.chainId} · {Number(item.amount).toLocaleString()} units</Text></View><View style={{alignItems:"flex-end"}}><Text style={s.status}>{"$"+(Number(item.amount)*Number(item.priceUsd)).toLocaleString(undefined,{maximumFractionDigits:2})}</Text><Pressable onPress={()=>savePortfolio(portfolio.filter(x=>x.key!==item.key))}><Text style={{color:"#ff7890",fontSize:10,marginTop:5}}>REMOVE</Text></Pressable></View></View>)}{!portfolio.length&&<Text style={s.mutedSmall}>No holdings yet. Add a token to start tracking it.</Text>}<Text style={s.mutedSmall}>Values are estimates from indexed DEX prices and may be stale, incomplete or unavailable. No cost basis or profit/loss history is calculated yet.</Text></View>
  <View style={s.hero}><Text style={s.h2}>X / Twitter Meme-Coin Scout</Text><Text style={s.muted}>Search live public X posts for a ticker, token name, or launch phrase. Results open on X for review; automatic post ingestion and sentiment scoring require a secured X API connection.</Text><TextInput value={xQuery} onChangeText={setXQuery} placeholder="$BONK launch, Solana meme coin" placeholderTextColor="#68839a" style={s.input}/><Pressable style={s.button} onPress={()=>{const q=encodeURIComponent(xQuery.trim()+" (meme coin OR token)");if(xQuery.trim())Linking.openURL("https://x.com/search?q="+q+"&src=typed_query&f=live")}}><Text style={s.btnText}>Search public posts on X</Text></Pressable></View>
  <Text style={s.section}>STANDARD ACCESS {trial&&!paid?"· "+daysLeft+" DAYS LEFT":""}</Text>
  {standard.map((x,i)=><View style={s.row} key={x}><Text style={s.check}>◈</Text><Text style={s.feature}>{x}</Text><Text style={s.status}>{allowed?"AVAILABLE":"LOCKED"}</Text></View>)}
  {!allowed&&<View style={s.lock}><Text style={s.h2}>Trial ended</Text><Text style={s.muted}>Subscribe to restore standard access and unlock premium trading tools.</Text></View>}
  <Text style={s.section}>TRADING PREMIUM</Text>
  {premium.map(x=><View style={s.row} key={x}><Text style={s.check}>✦</Text><Text style={s.feature}>{x}</Text><Text style={s.status}>{paid?"ACTIVE":"PAID"}</Text></View>)}
- <Pressable style={s.button} onPress={()=>setPaid(!paid)}><Text style={s.btnText}>{paid?"Preview free tier":"Preview paid entitlement"}</Text></Pressable>
- <Text style={s.foot}>Trial start is stored locally for this prototype; production enforcement must use authenticated server entitlements. Paid preview toggle is for demonstration only. Billing, verified signal generation and secure live execution are not integrated. No live orders are sent.</Text>
+ <Text style={s.mutedSmall}>Premium access is granted only after verified subscription confirmation. Billing is not connected in this build.</Text>
+ <Text style={s.foot}>The 10-day trial timer is currently stored on this device and is not tamper-resistant. Production account authentication and subscription billing still need integration. No live orders are sent.</Text>
  </ScrollView></SafeAreaView>
 }
 
