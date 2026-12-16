@@ -150,6 +150,7 @@ async function refreshTokens(){
   const data=await response.json();if(!data.ok)throw Error('No live source response');
   tokens=(data.tokens||[]).map(t=>({...t,change24h:typeof t.change24h==='number'?t.change24h:Number(t.change24h)}));
   lastScan=data;
+  renderTrace(tokens);
   status.textContent='SPIDER CRAWLER · '+data.count+' TOKENS · '+(q?'LIVE QUERY':'MULTI-CHAIN FEEDS')+' · '+new Date(data.scannedAt||Date.now()).toLocaleTimeString();
   if(data.sourceErrors&&Object.keys(data.sourceErrors).length)status.textContent+=' · SOME FEEDS UNAVAILABLE';
   render();
