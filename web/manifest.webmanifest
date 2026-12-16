@@ -1,0 +1,16 @@
+{
+  "name": "HUNTX AI",
+  "short_name": "HUNTX AI",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#020610",
+  "theme_color": "#020610",
+  "icons": [
+    {
+      "src": "/spider-mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
