@@ -107,7 +107,7 @@ function render(){
    const old=bm.querySelector('.bubbleDetail');if(old)old.remove();
    const d=document.createElement('div');d.className='bubbleDetail';d.style.display='block';
    const chain=esc(t.chainId),address=esc(t.tokenAddress);
-   d.innerHTML='<button type="button" aria-label="Close token details">Close ✕</button><h3>'+(t.logo?'<img src="'+esc(t.logo)+'" alt=""> ':'')+esc(t.symbol)+' · '+esc(t.name)+'</h3><div class="chartToolbar" style="display:flex;gap:5px;flex-wrap:wrap;margin:8px 0"><button type="button" class="chartFrame" data-frame="5m">5m</button><button type="button" class="chartFrame" data-frame="15m">15m</button><button type="button" class="chartFrame" data-frame="1h">1h</button><button type="button" class="chartFrame" data-frame="4h">4h</button><button type="button" class="chartFrame" data-frame="1d">1D</button><button type="button" class="chartFrame" data-frame="1w">1W</button></div><div class="tokenChart" id="tokenChart" aria-label="Live historical candlestick chart"></div><p>Chain: '+chain+'</p><p>Contract: <code>'+address+'</code></p><p>Price: '+(t.priceUsd?'$'+Number(t.priceUsd).toPrecision(7):'Not yet indexed')+'</p><p>24h: '+(Number.isFinite(change)?(change>=0?'+':'')+change.toFixed(2)+'%':'No 24h stats')+'</p><p>Market cap: '+money(t.marketCap)+' · FDV: '+money(t.fdv)+'</p><p>Liquidity: '+money(t.liquidityUsd)+'</p><p>Volume: 1h '+money(t.volume1h)+' · 24h '+money(t.volume24h)+'</p><p>Pair age: '+(t.ageMinutes===null?'Not supplied':t.ageMinutes+' minutes')+'</p><p>1h buys / sells: '+(t.buys1h??'—')+' / '+(t.sells1h??'—')+'</p><p>Sources: '+esc((t.sources||[]).join(', '))+'</p><p>Research score: '+(t.opportunityScore??'—')+'/100 · Risk score: '+(t.riskScore??'—')+'/100</p><p>Research stance: '+esc(t.researchStance||'unrated')+' · Confidence: '+esc(t.analysisConfidence||'low')+'</p><p>Evidence: '+esc((t.positiveEvidence||[]).join(' · ')||'Insufficient supporting data')+'</p><p>Market risk: '+esc(t.marketRiskLevel||'unknown')+'</p><p>Market flags: '+esc((t.riskFlags||[]).join(' · ')||'No flags from available market data')+'</p><p style="color:#ffca7a;font-size:11px">Market indicators only; this is not a contract audit or a guarantee of token safety.</p><button type="button" id="runBacktest" class="moduleBtn">Run 1-hour historical backtest</button><div id="backtestResult" class="sub" style="margin-top:10px"></div><p><a target="_blank" rel="noopener" href="'+esc(t.url||('https://dexscreener.com/'+t.chainId+'/'+t.tokenAddress))+'">Open pair on DexScreener ↗</a></p>';
+   d.innerHTML='<button type="button" aria-label="Close token details">Close ✕</button><h3>'+(t.logo?'<img src="'+esc(t.logo)+'" alt=""> ':'')+esc(t.symbol)+' · '+esc(t.name)+'</h3><div class="chartToolbar" style="display:flex;gap:5px;flex-wrap:wrap;margin:8px 0"><button type="button" class="chartFrame" data-frame="5m">5m</button><button type="button" class="chartFrame" data-frame="15m">15m</button><button type="button" class="chartFrame" data-frame="1h">1h</button><button type="button" class="chartFrame" data-frame="4h">4h</button><button type="button" class="chartFrame" data-frame="1d">1D</button><button type="button" class="chartFrame" data-frame="1w">1W</button></div><div class="tokenChart" id="tokenChart" aria-label="Live historical candlestick chart"></div><p>Chain: '+chain+'</p><p>Contract: <code>'+address+'</code></p><p>Price: '+(t.priceUsd?'$'+Number(t.priceUsd).toPrecision(7):'Not yet indexed')+'</p><p>24h: '+(Number.isFinite(change)?(change>=0?'+':'')+change.toFixed(2)+'%':'No 24h stats')+'</p><p>Market cap: '+money(t.marketCap)+' · FDV: '+money(t.fdv)+'</p><p>Liquidity: '+money(t.liquidityUsd)+'</p><p>Volume: 1h '+money(t.volume1h)+' · 24h '+money(t.volume24h)+'</p><p>Pair age: '+(t.ageMinutes===null?'Not supplied':t.ageMinutes+' minutes')+'</p><p>1h buys / sells: '+(t.buys1h??'—')+' / '+(t.sells1h??'—')+'</p><p>Sources: '+esc((t.sources||[]).join(', '))+'</p><p>Research score: '+(t.opportunityScore??'—')+'/100 · Risk score: '+(t.riskScore??'—')+'/100</p><p>Research stance: '+esc(t.researchStance||'unrated')+' · Confidence: '+esc(t.analysisConfidence||'low')+'</p><p>Evidence: '+esc((t.positiveEvidence||[]).join(' · ')||'Insufficient supporting data')+'</p><p>Market risk: '+esc(t.marketRiskLevel||'unknown')+'</p><p>Market flags: '+esc((t.riskFlags||[]).join(' · ')||'No flags from available market data')+'</p><p style="color:#ffca7a;font-size:11px">Market indicators only; this is not a contract audit or a guarantee of token safety.</p><section style="margin:12px 0;padding:10px;border:1px solid #16435d;border-radius:10px;background:#061321"><b style="color:#75ddff;font-size:12px">ON-CHAIN WALLET ACTIVITY</b><div id="walletActivity" class="sub" style="margin-top:8px">Loading recent public pool traders…</div></section><button type="button" id="runBacktest" class="moduleBtn">Run 1-hour historical backtest</button><div id="backtestResult" class="sub" style="margin-top:10px"></div><p><a target="_blank" rel="noopener" href="'+esc(t.url||('https://dexscreener.com/'+t.chainId+'/'+t.tokenAddress))+'">Open pair on DexScreener ↗</a></p>';
    d.querySelector('button[aria-label="Close token details"]').addEventListener('click',()=>d.remove());
    d.querySelector('#runBacktest').addEventListener('click',async()=>{
     const out=d.querySelector('#backtestResult'),btn=d.querySelector('#runBacktest');
@@ -119,7 +119,7 @@ function render(){
      out.innerHTML='<b>Historical result · '+result.timeframe+'</b><p>Trades: '+result.trades+' · Wins: '+result.wins+' · Losses: '+result.losses+'</p><p>Historical win rate: '+result.winRatePct+'% · Historical loss rate: '+result.lossRatePct+'%</p><p>Net return: '+result.netReturnPct+'% · Max drawdown: '+result.maxDrawdownPct+'%</p><p>Profit factor: '+result.profitFactor+'</p><p>'+esc(result.disclaimer)+'</p>';
     }catch(e){out.textContent=String(e.message||e)}finally{btn.disabled=false}
    });
-   bm.appendChild(d);loadTokenChart(t,d);
+   bm.appendChild(d);loadTokenChart(t,d);loadWalletActivity(t,d);
   });
   cloud.appendChild(b);
  });
@@ -155,6 +155,55 @@ async function loadTokenChart(token,detail,timeframe='1h'){
   }).join('');
   target.innerHTML='<svg viewBox="0 0 '+width+' '+height+'" preserveAspectRatio="none" role="img" aria-label="'+timeframe+' historical candlesticks">'+grid+shapes+'</svg><div style="padding:0 8px 5px;color:#75a6c4;font-size:9px">REAL '+timeframe.toUpperCase()+' OHLCV · '+candles.length+' CANDLES · GREEN UP / RED DOWN</div>';
  }catch(error){target.textContent=String(error.message||'Historical chart feed unavailable for this timeframe.')}
+}
+async function loadWalletActivity(token,detail){
+ const target=detail.querySelector('#walletActivity');
+ if(!token.pairAddress){target.textContent='Wallet activity is unavailable because this token has no indexed pool yet.';return}
+ target.textContent='Fetching recent public pool trades…';
+ const aliases={ethereum:'eth',polygon:'polygon_pos',avalanche:'avax','binance-smart-chain':'bsc'};
+ const network=aliases[String(token.chainId||'').toLowerCase()]||token.chainId;
+ try{
+  const response=await fetch(API_BASE+'/crawler/wallet-activity/'+encodeURIComponent(network)+'/'+encodeURIComponent(token.pairAddress)+'?limit=100',{cache:'no-store'});
+  const data=await response.json();
+  if(!response.ok)throw Error(data.detail||'Wallet activity feed unavailable');
+  if(!data.wallets||!data.wallets.length){target.textContent='No sender addresses were supplied by the public trade feed for this pool.';return}
+  const summary=document.createElement('p');
+  summary.textContent=data.walletCount+' wallets · '+data.tradeCount+' recent trades · GeckoTerminal public data';
+  target.appendChild(summary);
+  data.wallets.slice(0,8).forEach(w=>{
+   const row=document.createElement('div');
+   row.style.cssText='display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid #173247;font-size:10px';
+   const left=document.createElement('div');
+   const short=w.address.slice(0,6)+'…'+w.address.slice(-5);
+   const link=document.createElement('a');link.href='https://solscan.io/account/'+encodeURIComponent(w.address);link.target='_blank';link.rel='noopener';link.textContent=short;link.style.color='#7bdfff';
+   left.appendChild(link);
+   const tag=document.createElement('span');tag.textContent=' · '+w.activityTag+' · '+w.tradeCount+' trades';tag.style.color='#9bb8c9';left.appendChild(tag);
+   const right=document.createElement('span');right.textContent='Net buy 
+ const status=document.getElementById('crawlerStatus'),q=document.getElementById('spiderQuery').value.trim();
+ status.textContent=q?'SPIDER CRAWLER · SEARCHING LIVE DEX PAIRS…':'SPIDER CRAWLER · SCANNING MULTI-CHAIN DISCOVERY FEEDS…';
+ document.getElementById('spiderScan').disabled=true;
+ try{
+  const url=q?API_BASE+'/crawler/search?q='+encodeURIComponent(q)+'&chain=all&limit=100':mode==='new'?API_BASE+'/crawler/new-launches?limit=120&chain=all&max_age_hours=24':API_BASE+'/crawler/scan?limit=120&chain=all';
+  const response=await fetch(url,{cache:'no-store'});if(!response.ok)throw Error('Crawler API HTTP '+response.status);
+  const data=await response.json();if(!data.ok)throw Error('No live source response');
+  tokens=(data.tokens||[]).map(t=>({...t,change24h:typeof t.change24h==='number'?t.change24h:Number(t.change24h)}));
+  lastScan=data;
+  renderTrace(tokens);
+  status.textContent='SPIDER CRAWLER · '+data.count+' TOKENS · '+(q?'LIVE QUERY':'MULTI-CHAIN FEEDS')+' · '+new Date(data.scannedAt||Date.now()).toLocaleTimeString();
+  if(data.sourceErrors&&Object.keys(data.sourceErrors).length)status.textContent+=' · SOME FEEDS UNAVAILABLE';
+  render();
+ }catch(e){console.warn('HUNTX crawler scan failed',e);status.textContent='SPIDER CRAWLER · LIVE SCAN UNAVAILABLE · RETRY';cloud.innerHTML='<div class="bubbleLoading">Crawler API is waking up or a public feed is unavailable. Tap Scan to retry.</div>'}
+ finally{document.getElementById('spiderScan').disabled=false}
+}
+document.getElementById('spiderScan').addEventListener('click',refreshTokens);
+document.getElementById('spiderQuery').addEventListener('keydown',e=>{if(e.key==='Enter')refreshTokens()});
+refreshTokens();setInterval(()=>{if(!document.hidden&&!document.getElementById('spiderQuery').value.trim())refreshTokens()},90000);
+
+</script></body></html>+Number(w.netBuyVolumeUsd||0).toFixed(2);right.style.color=Number(w.netBuyVolumeUsd)>=0?'#00e6a0':'#ff7089';
+   row.append(left,right);target.appendChild(row);
+  });
+  const note=document.createElement('p');note.style.cssText='font-size:9px;color:#8ba6b8;margin-top:8px';note.textContent=data.notice||'Pool-level public wallet activity only; not a profitability record or smart-money rating.';target.appendChild(note);
+ }catch(error){target.textContent=String(error.message||'Public wallet activity feed unavailable.')}
 }
 async function refreshTokens(){
  const status=document.getElementById('crawlerStatus'),q=document.getElementById('spiderQuery').value.trim();
