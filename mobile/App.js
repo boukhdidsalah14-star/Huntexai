@@ -6,7 +6,7 @@ const standard=["AI Spider Search Engine","Meme Coin Discovery","Wallet Analysis
 const premium=["Trading Signals","Automatic Trading","Advanced Trading","Premium Analytics"];
 const nodes=[{x:12,y:22},{x:44,y:8},{x:78,y:20},{x:25,y:62},{x:62,y:54},{x:88,y:75},{x:48,y:88}];
 
-function BrandLogo(){return <View style={s.brandRow}><Image source={require("./assets/huntx-icon.png")} style={s.appMark} resizeMode="contain"/><BrandLogo/></View>;}
+function BrandLogo(){return <View style={s.brandRow}><Image source={require("./assets/huntx-icon.png")} style={s.appMark} resizeMode="contain"/><Text style={s.logo}>HUNTX <Text style={{color:"#50e8ff"}}>AI</Text></Text></View>;}
 
 function Spider3D(){
   const gait=useRef(new Animated.Value(0)).current;
