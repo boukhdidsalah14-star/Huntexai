@@ -353,55 +353,118 @@ def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: st
 
 @router.get("/search")
 def research_search(q: str = Query(..., min_length=2, max_length=120), chain: str = Query("all"), limit: int = Query(40, ge=1, le=100)):
-    """Search the DEX market index for an arbitrary user query, not a fixed coin list."""
+    """Cross-provider search over indexed DEX pools; not limited to featured coins."""
     query = q.strip()
     started = time.time()
     if len(query) < 2:
         from fastapi import HTTPException
         raise HTTPException(400, "Enter at least two search characters.")
-    try:
-        payload = _get("/latest/dex/search?q=" + quote(query, safe=""))
-        pairs = payload.get("pairs") or []
-        best = {}
-        for pair in pairs:
-            token = _pair_token(pair)
-            if not token.get("tokenAddress") or not token.get("chainId"):
-                continue
-            key = _token_key(token)
-            old = best.get(key)
-            if not old or float((pair.get("liquidity") or {}).get("usd") or 0) > float(old.get("liquidityUsd") or 0):
-                t = token
-                changes = t.get("priceChange") or {}
-                volume = t.get("volume") or {}
-                liq = t.get("liquidity") or {}
-                txns = t.get("txns") or {}
-                h1 = txns.get("h1") or {}
-                buys, sells = int(h1.get("buys") or 0), int(h1.get("sells") or 0)
-                created = t.get("pairCreatedAt")
-                age = max(0, int((datetime.now(timezone.utc).timestamp()*1000-created)/60000)) if isinstance(created,(int,float)) else None
-                t.update({"change24h":changes.get("h24"),"volume24h":volume.get("h24"),
-                          "liquidityUsd":liq.get("usd"),"buys1h":buys,"sells1h":sells,
-                          "ageMinutes":age,"isNew":bool(age is not None and age<=1440)})
-                flags=[]
-                lv=float(t.get("liquidityUsd") or 0); vv=float(t.get("volume24h") or 0)
-                if lv and lv<10000: flags.append("Low reported liquidity")
-                if age is not None and age<60: flags.append("Very new pool")
-                if lv and vv>lv*8: flags.append("Unusually high volume-to-liquidity ratio")
-                if buys+sells<5: flags.append("Limited recent trading activity")
-                t["riskFlags"]=flags
-                t["marketRiskLevel"]="elevated" if len(flags)>=2 else ("watch" if flags else "market-data-only")
-                t.update(_score_token(t))
-                best[key]=t
-        results=list(best.values())
-        if chain.lower()!="all":
-            results=[t for t in results if str(t.get("chainId","")).lower()==chain.lower()]
-        results.sort(key=lambda t:(t.get("opportunityScore",0),float(t.get("volume24h") or 0)),reverse=True)
-        return {"ok":True,"query":query,"mode":"live_dex_market_search","count":len(results[:limit]),
-                "sourceCount":1,"sourceErrors":{},"durationMs":int((time.time()-started)*1000),
-                "scannedAt":datetime.now(timezone.utc).isoformat(),"tokens":results[:limit],"notice":"Search covers matching indexed DEX pairs returned by the provider; it cannot guarantee every token or chain. Scores are heuristic market research, not investment advice or security audits."}
-    except Exception as exc:
-        from fastapi import HTTPException
-        raise HTTPException(502, "Live token search unavailable: " + str(exc)[:140])
+    results_by_key, errors = {}, {}
+    urls = {
+        "dexscreener": BASE + "/latest/dex/search?q=" + quote(query, safe=""),
+        "geckoterminal": "https://api.geckoterminal.com/api/v2/search/pools?query=" + quote(query, safe="") + "&page=1",
+    }
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        jobs = {pool.submit(_get_url, url): name for name, url in urls.items()}
+        payloads = {}
+        for future in as_completed(jobs):
+            name = jobs[future]
+            try:
+                payloads[name] = future.result()
+            except Exception as exc:
+                errors[name] = str(exc)[:160]
+
+    dex_payload = payloads.get("dexscreener") or {}
+    for pair in dex_payload.get("pairs") or []:
+        token = _pair_token(pair)
+        if not token.get("tokenAddress") or not token.get("chainId"):
+            continue
+        key = _token_key(token)
+        changes, volume, liq, txns = token.get("priceChange") or {}, token.get("volume") or {}, token.get("liquidity") or {}, token.get("txns") or {}
+        h1 = txns.get("h1") or {}
+        buys, sells = int(h1.get("buys") or 0), int(h1.get("sells") or 0)
+        created = token.get("pairCreatedAt")
+        age = max(0, int((datetime.now(timezone.utc).timestamp()*1000-created)/60000)) if isinstance(created,(int,float)) else None
+        token.update({"change24h":changes.get("h24"),"volume24h":volume.get("h24"),
+                      "liquidityUsd":liq.get("usd"),"buys1h":buys,"sells1h":sells,
+                      "ageMinutes":age,"isNew":bool(age is not None and age<=1440)})
+        results_by_key[key] = token
+
+    gecko_payload = payloads.get("geckoterminal") or {}
+    included_tokens = {item.get("id"): (item.get("attributes") or {}) for item in gecko_payload.get("included", []) if item.get("type") == "token"}
+    for pool in gecko_payload.get("data") or []:
+        attrs = pool.get("attributes") or {}
+        rels = pool.get("relationships") or {}
+        base_ref = (rels.get("base_token") or {}).get("data") or {}
+        network_ref = (rels.get("network") or {}).get("data") or {}
+        token_attrs = included_tokens.get(base_ref.get("id"), {})
+        chain_id = network_ref.get("id") or str(pool.get("id") or "").split("_", 1)[0]
+        address = token_attrs.get("address")
+        if not chain_id or not address:
+            continue
+        changes = attrs.get("price_change_percentage") or {}
+        volume = attrs.get("volume_usd") or {}
+        txns = attrs.get("transactions") or {}
+        h1 = txns.get("h1") or {}
+        h24 = txns.get("h24") or {}
+        created_ms = None
+        created = attrs.get("pool_created_at")
+        if created:
+            try:
+                created_ms = int(datetime.fromisoformat(created.replace("Z", "+00:00")).timestamp()*1000)
+            except Exception:
+                pass
+        age = max(0, int((datetime.now(timezone.utc).timestamp()*1000-created_ms)/60000)) if created_ms else None
+        token = {
+            "chainId": chain_id, "tokenAddress": address,
+            "name": token_attrs.get("name") or attrs.get("name") or "Unknown token",
+            "symbol": token_attrs.get("symbol") or "",
+            "logo": token_attrs.get("image_url"),
+            "priceUsd": attrs.get("base_token_price_usd"),
+            "priceChange": changes, "change24h": changes.get("h24"),
+            "volume": volume, "volume24h": volume.get("h24"),
+            "liquidity": {"usd": attrs.get("reserve_in_usd")},
+            "liquidityUsd": attrs.get("reserve_in_usd"),
+            "marketCap": attrs.get("market_cap_usd") or attrs.get("fdv_usd"),
+            "fdv": attrs.get("fdv_usd"),
+            "pairAddress": attrs.get("address"),
+            "dexId": "geckoterminal", "url": "https://www.geckoterminal.com/" + str(chain_id) + "/pools/" + str(attrs.get("address") or ""),
+            "pairCreatedAt": created_ms, "ageMinutes": age,
+            "isNew": bool(age is not None and age <= 1440),
+            "txns": txns, "buys1h": int(h1.get("buys") or 0), "sells1h": int(h1.get("sells") or 0),
+            "source": "geckoterminal_search",
+        }
+        key = _token_key(token)
+        old = results_by_key.get(key)
+        if not old or float(token.get("liquidityUsd") or 0) > float((old.get("liquidity") or {}).get("usd") or old.get("liquidityUsd") or 0):
+            results_by_key[key] = token
+
+    results = list(results_by_key.values())
+    for token in results:
+        buys, sells = int(token.get("buys1h") or 0), int(token.get("sells1h") or 0)
+        age = token.get("ageMinutes")
+        liquidity = float(token.get("liquidityUsd") or 0)
+        volume = float(token.get("volume24h") or 0)
+        flags = []
+        if liquidity and liquidity < 10000: flags.append("Low reported liquidity")
+        if age is not None and age < 60: flags.append("Very new pool")
+        if liquidity and volume > liquidity * 8: flags.append("Unusually high volume-to-liquidity ratio")
+        if buys + sells < 5: flags.append("Limited recent trading activity")
+        token["riskFlags"] = flags
+        token["marketRiskLevel"] = "elevated" if len(flags) >= 2 else ("watch" if flags else "market-data-only")
+        token["txns1h"] = buys + sells
+        token["buySellRatio1h"] = round(buys / max(sells, 1), 2)
+        token.update(_score_token(token))
+    if chain.lower() != "all":
+        results = [t for t in results if str(t.get("chainId", "")).lower() == chain.lower()]
+    results.sort(key=lambda t: (t.get("opportunityScore", 0), float(t.get("volume24h") or 0)), reverse=True)
+    return {
+        "ok": bool(results) or not errors, "query": query, "mode": "multi_provider_live_dex_search",
+        "count": len(results[:limit]), "sourceCount": len(payloads), "sourceErrors": errors,
+        "durationMs": int((time.time()-started)*1000), "scannedAt": datetime.now(timezone.utc).isoformat(),
+        "tokens": results[:limit],
+        "notice": "Search combines indexed DexScreener pairs and GeckoTerminal pool search across supported networks. It cannot guarantee every token or chain. Scores are heuristic market research, not forecasts or contract security audits."
+    }
 
 @router.get("/chart/{chain_id}/{pool_address}")
 def historical_chart(chain_id: str, pool_address: str, limit: int = Query(1000, ge=20, le=1000)):
