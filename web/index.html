@@ -107,7 +107,7 @@ function render(){
    const old=bm.querySelector('.bubbleDetail');if(old)old.remove();
    const d=document.createElement('div');d.className='bubbleDetail';d.style.display='block';
    const chain=esc(t.chainId),address=esc(t.tokenAddress);
-   d.innerHTML='<button type="button" aria-label="Close token details">Close ✕</button><h3>'+(t.logo?'<img src="'+esc(t.logo)+'" alt=""> ':'')+esc(t.symbol)+' · '+esc(t.name)+'</h3><div class="chartToolbar" style="display:flex;gap:5px;flex-wrap:wrap;margin:8px 0"><button type="button" class="chartFrame" data-frame="5m">5m</button><button type="button" class="chartFrame" data-frame="15m">15m</button><button type="button" class="chartFrame" data-frame="1h">1h</button><button type="button" class="chartFrame" data-frame="4h">4h</button><button type="button" class="chartFrame" data-frame="1d">1D</button><button type="button" class="chartFrame" data-frame="1w">1W</button></div><div class="tokenChart" id="tokenChart" aria-label="Live historical candlestick chart"></div><p>Chain: '+chain+'</p><p>Contract: <code>'+address+'</code></p><p>Price: '+(t.priceUsd?'$'+Number(t.priceUsd).toPrecision(7):'Not yet indexed')+'</p><p>24h: '+(Number.isFinite(change)?(change>=0?'+':'')+change.toFixed(2)+'%':'No 24h stats')+'</p><p>Market cap: '+money(t.marketCap)+' · FDV: '+money(t.fdv)+'</p><p>Liquidity: '+money(t.liquidityUsd)+'</p><p>Volume: 1h '+money(t.volume1h)+' · 24h '+money(t.volume24h)+'</p><p>Pair age: '+(t.ageMinutes===null?'Not supplied':t.ageMinutes+' minutes')+'</p><p>1h buys / sells: '+(t.buys1h??'—')+' / '+(t.sells1h??'—')+'</p><p>Sources: '+esc((t.sources||[]).join(', '))+'</p><p>Research score: '+(t.opportunityScore??'—')+'/100 · Risk score: '+(t.riskScore??'—')+'/100</p><p>Research stance: '+esc(t.researchStance||'unrated')+' · Confidence: '+esc(t.analysisConfidence||'low')+'</p><p>Evidence: '+esc((t.positiveEvidence||[]).join(' · ')||'Insufficient supporting data')+'</p><p>Market risk: '+esc(t.marketRiskLevel||'unknown')+'</p><p>Market flags: '+esc((t.riskFlags||[]).join(' · ')||'No flags from available market data')+'</p><p style="color:#ffca7a;font-size:11px">Market indicators only; this is not a contract audit or a guarantee of token safety.</p><section style="margin:12px 0;padding:10px;border:1px solid #16435d;border-radius:10px;background:#061321"><b style="color:#75ddff;font-size:12px">ON-CHAIN WALLET ACTIVITY</b><div id="walletActivity" class="sub" style="margin-top:8px">Loading recent public pool traders…</div></section><button type="button" id="runBacktest" class="moduleBtn">Run 1-hour historical backtest</button><div id="backtestResult" class="sub" style="margin-top:10px"></div><p><a target="_blank" rel="noopener" href="'+esc(t.url||('https://dexscreener.com/'+t.chainId+'/'+t.tokenAddress))+'">Open pair on DexScreener ↗</a></p>';
+   d.innerHTML='<button type="button" aria-label="Close token details">Close ✕</button><h3>'+(t.logo?'<img src="'+esc(t.logo)+'" alt=""> ':'')+esc(t.symbol)+' · '+esc(t.name)+'</h3><div class="chartToolbar" style="display:flex;gap:5px;flex-wrap:wrap;margin:8px 0"><button type="button" class="chartFrame" data-frame="1m">1m</button><button type="button" class="chartFrame" data-frame="5m">5m</button><button type="button" class="chartFrame" data-frame="15m">15m</button><button type="button" class="chartFrame" data-frame="30m">30m</button><button type="button" class="chartFrame" data-frame="1h">1h</button><button type="button" class="chartFrame" data-frame="4h">4h</button><button type="button" class="chartFrame" data-frame="12h">12h</button><button type="button" class="chartFrame" data-frame="1d">1D</button></div><div class="tokenChart" id="tokenChart" aria-label="Live historical candlestick chart"></div><p>Chain: '+chain+'</p><p>Contract: <code>'+address+'</code></p><p>Price: '+(t.priceUsd?'$'+Number(t.priceUsd).toPrecision(7):'Not yet indexed')+'</p><p>24h: '+(Number.isFinite(change)?(change>=0?'+':'')+change.toFixed(2)+'%':'No 24h stats')+'</p><p>Market cap: '+money(t.marketCap)+' · FDV: '+money(t.fdv)+'</p><p>Liquidity: '+money(t.liquidityUsd)+'</p><p>Volume: 1h '+money(t.volume1h)+' · 24h '+money(t.volume24h)+'</p><p>Pair age: '+(t.ageMinutes===null?'Not supplied':t.ageMinutes+' minutes')+'</p><p>1h buys / sells: '+(t.buys1h??'—')+' / '+(t.sells1h??'—')+'</p><p>Sources: '+esc((t.sources||[]).join(', '))+'</p><p>Research score: '+(t.opportunityScore??'—')+'/100 · Risk score: '+(t.riskScore??'—')+'/100</p><p>Research stance: '+esc(t.researchStance||'unrated')+' · Confidence: '+esc(t.analysisConfidence||'low')+'</p><p>Evidence: '+esc((t.positiveEvidence||[]).join(' · ')||'Insufficient supporting data')+'</p><p>Market risk: '+esc(t.marketRiskLevel||'unknown')+'</p><p>Market flags: '+esc((t.riskFlags||[]).join(' · ')||'No flags from available market data')+'</p><p style="color:#ffca7a;font-size:11px">Market indicators only; this is not a contract audit or a guarantee of token safety.</p><section style="margin:12px 0;padding:10px;border:1px solid #16435d;border-radius:10px;background:#061321"><b style="color:#75ddff;font-size:12px">ON-CHAIN WALLET ACTIVITY</b><div id="walletActivity" class="sub" style="margin-top:8px">Loading recent public pool traders…</div></section><button type="button" id="runBacktest" class="moduleBtn">Run 1-hour historical backtest</button><div id="backtestResult" class="sub" style="margin-top:10px"></div><p><a target="_blank" rel="noopener" href="'+esc(t.url||('https://dexscreener.com/'+t.chainId+'/'+t.tokenAddress))+'">Open pair on DexScreener ↗</a></p>';
    d.querySelector('button[aria-label="Close token details"]').addEventListener('click',()=>d.remove());
    d.querySelector('#runBacktest').addEventListener('click',async()=>{
     const out=d.querySelector('#backtestResult'),btn=d.querySelector('#runBacktest');
@@ -128,33 +128,37 @@ function render(){
 async function loadTokenChart(token,detail,timeframe='1h'){
  const target=detail.querySelector('#tokenChart');
  const buttons=[...detail.querySelectorAll('.chartFrame')];
+ const requestId=(detail._chartRequestId||0)+1;detail._chartRequestId=requestId;
  buttons.forEach(b=>{
-  b.style.cssText='background:#071827;color:#bfefff;border:1px solid #176083;border-radius:7px;padding:6px 10px;font-size:10px;font-weight:800';
+  b.style.cssText='background:#071827;color:#bfefff;border:1px solid #176083;border-radius:7px;padding:7px 10px;font-size:10px;font-weight:800;float:none';
   b.setAttribute('aria-pressed',String(b.dataset.frame===timeframe));
   if(b.dataset.frame===timeframe)b.style.background='#07507a';
   b.onclick=()=>loadTokenChart(token,detail,b.dataset.frame);
  });
- if(!token.pairAddress){target.textContent='Historical chart unavailable: this token has no indexed pool address yet.';return}
- target.textContent='Loading real '+timeframe+' candles…';
+ target.style.cssText='width:100%;height:190px;min-height:190px;margin:12px 0;border:1px solid #1b526d;border-radius:10px;background:#061524;overflow:hidden;display:block';
+ if(!token.pairAddress){target.textContent='Chart unavailable: no indexed liquidity pool was returned for this token.';return}
+ target.textContent='Loading real '+timeframe+' candles from market data…';
  try{
   const url=API_BASE+'/crawler/chart/'+encodeURIComponent(token.chainId)+'/'+encodeURIComponent(token.pairAddress)+'?timeframe='+encodeURIComponent(timeframe)+'&limit=240';
-  const response=await fetch(url,{cache:'no-store'});const data=await response.json();
-  if(!response.ok)throw Error(data.detail||'Chart feed '+response.status);
-  const candles=data.candles||[];
-  if(!candles.length){target.textContent='No '+timeframe+' candle history returned by the market-data provider.';return}
+  const response=await fetch(url,{cache:'no-store'});
+  const data=await response.json();
+  if(requestId!==detail._chartRequestId)return;
+  if(!response.ok)throw Error(data.detail||'Chart feed HTTP '+response.status);
+  const candles=(data.candles||[]).filter(x=>[x.open,x.high,x.low,x.close].every(v=>Number.isFinite(Number(v))));
+  if(!candles.length){target.textContent='The market-data provider returned no '+timeframe+' candle history for this pool yet. Try another timeframe.';return}
   const high=Math.max(...candles.map(x=>Number(x.high))),low=Math.min(...candles.map(x=>Number(x.low))),span=high-low||Math.max(Math.abs(high)*.01,1e-12);
-  const width=800,height=180,plotTop=10,plotBottom=142,step=width/candles.length,body=Math.max(.8,step*.58);
+  const width=900,height=180,plotTop=10,plotBottom=142,step=width/candles.length,body=Math.max(1,step*.62);
   const y=v=>plotBottom-((Number(v)-low)/span)*(plotBottom-plotTop);
   const grid=[.25,.5,.75].map(p=>'<line x1="0" y1="'+(plotTop+(plotBottom-plotTop)*p).toFixed(2)+'" x2="'+width+'" y2="'+(plotTop+(plotBottom-plotTop)*p).toFixed(2)+'" stroke="#1a3449" stroke-width="1"/>').join('');
   const maxVol=Math.max(1,...candles.map(x=>Number(x.volume)||0));
   const shapes=candles.map((x,i)=>{
    const xx=i*step+step/2,up=Number(x.close)>=Number(x.open),color=up?'#00e6a0':'#ff4d70';
-   const top=Math.min(y(x.open),y(x.close)),bh=Math.max(.8,Math.abs(y(x.open)-y(x.close)));
+   const top=Math.min(y(x.open),y(x.close)),bh=Math.max(1,Math.abs(y(x.open)-y(x.close)));
    const volH=Math.max(1,((Number(x.volume)||0)/maxVol)*25);
-   return '<line x1="'+xx.toFixed(2)+'" y1="'+y(x.high).toFixed(2)+'" x2="'+xx.toFixed(2)+'" y2="'+y(x.low).toFixed(2)+'" stroke="'+color+'" stroke-width="1.1"/><rect x="'+(xx-body/2).toFixed(2)+'" y="'+top.toFixed(2)+'" width="'+Math.max(.7,body).toFixed(2)+'" height="'+bh.toFixed(2)+'" fill="'+color+'"/><rect x="'+(xx-body/2).toFixed(2)+'" y="'+(174-volH).toFixed(2)+'" width="'+Math.max(.7,body).toFixed(2)+'" height="'+volH.toFixed(2)+'" fill="'+color+'" opacity=".35"/>';
+   return '<line x1="'+xx.toFixed(2)+'" y1="'+y(x.high).toFixed(2)+'" x2="'+xx.toFixed(2)+'" y2="'+y(x.low).toFixed(2)+'" stroke="'+color+'" stroke-width="1.2"/><rect x="'+(xx-body/2).toFixed(2)+'" y="'+top.toFixed(2)+'" width="'+Math.max(1,body).toFixed(2)+'" height="'+bh.toFixed(2)+'" fill="'+color+'"/><rect x="'+(xx-body/2).toFixed(2)+'" y="'+(174-volH).toFixed(2)+'" width="'+Math.max(1,body).toFixed(2)+'" height="'+volH.toFixed(2)+'" fill="'+color+'" opacity=".35"/>';
   }).join('');
-  target.innerHTML='<svg viewBox="0 0 '+width+' '+height+'" preserveAspectRatio="none" role="img" aria-label="'+timeframe+' historical candlesticks">'+grid+shapes+'</svg><div style="padding:0 8px 5px;color:#75a6c4;font-size:9px">REAL '+timeframe.toUpperCase()+' OHLCV · '+candles.length+' CANDLES · GREEN UP / RED DOWN</div>';
- }catch(error){target.textContent=String(error.message||'Historical chart feed unavailable for this timeframe.')}
+  target.innerHTML='<svg style="display:block;width:100%;height:154px" viewBox="0 0 '+width+' '+height+'" preserveAspectRatio="none" role="img" aria-label="'+timeframe+' historical candlesticks">'+grid+shapes+'</svg><div style="padding:2px 8px 6px;color:#75a6c4;font-size:9px">REAL '+timeframe.toUpperCase()+' OHLCV · '+candles.length+' CANDLES · GREEN UP / RED DOWN</div>';
+ }catch(error){if(requestId===detail._chartRequestId)target.textContent=String(error.message||'Historical chart feed unavailable.')}
 }
 async function loadWalletActivity(token,detail){
  const target=detail.querySelector('#walletActivity');
