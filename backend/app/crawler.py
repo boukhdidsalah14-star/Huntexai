@@ -303,6 +303,7 @@ def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: st
             "ageMinutes": age_minutes,
             "isNew": bool(age_minutes is not None and age_minutes <= 1440),
             "change24h": h24,
+            "volume1h": volume.get("h1"),
             "volume24h": volume.get("h24"),
             "liquidityUsd": liq.get("usd"),
             "buys1h": buys, "sells1h": sells,
@@ -385,7 +386,7 @@ def research_search(q: str = Query(..., min_length=2, max_length=120), chain: st
         buys, sells = int(h1.get("buys") or 0), int(h1.get("sells") or 0)
         created = token.get("pairCreatedAt")
         age = max(0, int((datetime.now(timezone.utc).timestamp()*1000-created)/60000)) if isinstance(created,(int,float)) else None
-        token.update({"change24h":changes.get("h24"),"volume24h":volume.get("h24"),
+        token.update({"change24h":changes.get("h24"),"volume1h":volume.get("h1"),"volume24h":volume.get("h24"),
                       "liquidityUsd":liq.get("usd"),"buys1h":buys,"sells1h":sells,
                       "ageMinutes":age,"isNew":bool(age is not None and age<=1440)})
         old = results_by_key.get(key)
