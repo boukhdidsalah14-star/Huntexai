@@ -589,3 +589,69 @@ def backtest_pair(
     except Exception as exc:
         from fastapi import HTTPException
         raise HTTPException(502, "Hourly backtest feed unavailable: " + str(exc)[:140])
+
+
+@router.get("/x-search")
+def x_search(q: str = Query(..., min_length=2, max_length=240), limit: int = Query(20, ge=1, le=100)):
+    """Search recent public X posts through the official API when a bearer token is configured."""
+    import os
+    from urllib.parse import urlencode
+    from urllib.error import HTTPError
+    from fastapi import HTTPException
+
+    bearer = os.getenv("X_BEARER_TOKEN", "").strip()
+    if not bearer:
+        raise HTTPException(
+            status_code=503,
+            detail="X integration is not configured. Add an authorised X API bearer token as X_BEARER_TOKEN in the backend environment."
+        )
+    query = q.strip()
+    if len(query) < 2:
+        raise HTTPException(400, "Enter at least two search characters.")
+    params = urlencode({
+        "query": query + " -is:retweet",
+        "max_results": max(10, min(100, limit)),
+        "tweet.fields": "created_at,public_metrics,lang",
+        "sort_order": "recency",
+    })
+    request = Request(
+        "https://api.x.com/2/tweets/search/recent?" + params,
+        headers={"Authorization": "Bearer " + bearer, "User-Agent": "HUNTX-AI/0.2", "Accept": "application/json"},
+    )
+    try:
+        with urlopen(request, timeout=TIMEOUT) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except HTTPError as exc:
+        detail = "X API request failed."
+        if exc.code in (401, 403):
+            detail = "X API rejected the configured bearer token or its access tier."
+        elif exc.code == 429:
+            detail = "X API rate limit reached. Try again later."
+        raise HTTPException(502, detail)
+    except Exception:
+        raise HTTPException(502, "X API is temporarily unavailable.")
+    posts = []
+    for item in payload.get("data") or []:
+        post_id = item.get("id")
+        metrics = item.get("public_metrics") or {}
+        posts.append({
+            "id": post_id,
+            "text": item.get("text") or "",
+            "createdAt": item.get("created_at"),
+            "language": item.get("lang"),
+            "metrics": {
+                "likes": metrics.get("like_count", 0),
+                "reposts": metrics.get("retweet_count", 0),
+                "replies": metrics.get("reply_count", 0),
+                "quotes": metrics.get("quote_count", 0),
+            },
+            "url": "https://x.com/i/web/status/" + str(post_id) if post_id else None,
+        })
+    return {
+        "ok": True,
+        "query": query,
+        "count": len(posts),
+        "posts": posts,
+        "nextToken": (payload.get("meta") or {}).get("next_token"),
+        "notice": "Recent public X posts returned by the official API. Post metrics are engagement counts, not proof of token legitimacy or investment quality.",
+    }
