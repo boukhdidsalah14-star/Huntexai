@@ -87,6 +87,51 @@ def _normalise_profile(p, source):
         "source": source,
     }
 
+
+def _score_token(t):
+    """Evidence-based market snapshot scores; not a prediction or safety audit."""
+    liq = float(t.get("liquidityUsd") or 0)
+    vol = float(t.get("volume24h") or 0)
+    change = t.get("change24h")
+    try: change = float(change) if change is not None else None
+    except (TypeError, ValueError): change = None
+    buys = int(t.get("buys1h") or 0)
+    sells = int(t.get("sells1h") or 0)
+    age = t.get("ageMinutes")
+    flags = list(t.get("riskFlags") or [])
+    score = 50.0
+    evidence = []
+    if liq >= 100000: score += 12; evidence.append("Deep reported liquidity")
+    elif liq >= 25000: score += 7; evidence.append("Moderate reported liquidity")
+    elif liq < 10000: score -= 18
+    if vol >= 100000: score += 8; evidence.append("Strong reported 24h volume")
+    elif vol >= 10000: score += 4
+    if liq > 0 and vol > 0:
+        ratio = vol / liq
+        if 0.15 <= ratio <= 3: score += 6; evidence.append("Volume/liquidity ratio in a moderate range")
+        elif ratio > 8: score -= 12
+    if change is not None:
+        if 0 < change <= 20: score += 6; evidence.append("Positive 24h momentum")
+        elif change > 50: score -= 8; evidence.append("Extreme 24h price move")
+        elif change < -20: score -= 8; evidence.append("Negative 24h momentum")
+    total = buys + sells
+    if total >= 100 and buys > sells: score += 7; evidence.append("Active recent buys exceed sells")
+    elif total >= 100 and sells > buys: score -= 7; evidence.append("Recent sells exceed buys")
+    elif total < 5: score -= 8
+    if age is not None and age < 60: score -= 10
+    elif age is not None and age >= 1440: evidence.append("Pool has at least one day of history")
+    score = max(0, min(100, round(score)))
+    # Missing evidence lowers confidence; this is deliberately separate from score.
+    available = sum([liq > 0, vol > 0, change is not None, total > 0, age is not None])
+    confidence = "high" if available >= 5 else ("medium" if available >= 3 else "low")
+    risk = max(0, min(100, 100 - score + min(30, len(flags) * 10)))
+    if len(flags) >= 2 or risk >= 70: stance = "high risk"
+    elif risk >= 45: stance = "caution"
+    else: stance = "watchlist candidate"
+    return {"opportunityScore": score, "riskScore": risk, "analysisConfidence": confidence,
+            "researchStance": stance, "positiveEvidence": evidence,
+            "scoreDisclaimer": "Heuristic market snapshot, not a forecast, guarantee, personalised recommendation or contract security audit. Validate independently."}
+
 @router.get("/status")
 def crawler_status():
     return {"ok": True, "crawler": "on-demand-public-source-crawler", "sources": [
@@ -226,6 +271,7 @@ def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: st
             risk_flags.append("Limited recent trading activity")
         t["riskFlags"] = risk_flags
         t["marketRiskLevel"] = "elevated" if len(risk_flags) >= 2 else ("watch" if risk_flags else "market-data-only")
+        t.update(_score_token(t))
         output.append(t)
     output.sort(key=lambda t: (t.get("isNew", False), float(t.get("volume24h") or 0)), reverse=True)
     payload = {
@@ -249,6 +295,57 @@ def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: st
         term = q.strip().lower()
         selected = [t for t in selected if term in (str(t.get("name", "")) + " " + str(t.get("symbol", "")) + " " + str(t.get("tokenAddress", ""))).lower()]
     return {**payload, "count": len(selected[:limit]), "tokens": selected[:limit]}
+
+
+@router.get("/search")
+def research_search(q: str = Query(..., min_length=2, max_length=120), chain: str = Query("all"), limit: int = Query(40, ge=1, le=100)):
+    """Search the DEX market index for an arbitrary user query, not a fixed coin list."""
+    query = q.strip()
+    if len(query) < 2:
+        from fastapi import HTTPException
+        raise HTTPException(400, "Enter at least two search characters.")
+    try:
+        payload = _get("/latest/dex/search?q=" + quote(query, safe=""))
+        pairs = payload.get("pairs") or []
+        best = {}
+        for pair in pairs:
+            token = _pair_token(pair)
+            if not token.get("tokenAddress") or not token.get("chainId"):
+                continue
+            key = _token_key(token)
+            old = best.get(key)
+            if not old or float((pair.get("liquidity") or {}).get("usd") or 0) > float(old.get("liquidityUsd") or 0):
+                t = token
+                changes = t.get("priceChange") or {}
+                volume = t.get("volume") or {}
+                liq = t.get("liquidity") or {}
+                txns = t.get("txns") or {}
+                h1 = txns.get("h1") or {}
+                buys, sells = int(h1.get("buys") or 0), int(h1.get("sells") or 0)
+                created = t.get("pairCreatedAt")
+                age = max(0, int((datetime.now(timezone.utc).timestamp()*1000-created)/60000)) if isinstance(created,(int,float)) else None
+                t.update({"change24h":changes.get("h24"),"volume24h":volume.get("h24"),
+                          "liquidityUsd":liq.get("usd"),"buys1h":buys,"sells1h":sells,
+                          "ageMinutes":age,"isNew":bool(age is not None and age<=1440)})
+                flags=[]
+                lv=float(t.get("liquidityUsd") or 0); vv=float(t.get("volume24h") or 0)
+                if lv and lv<10000: flags.append("Low reported liquidity")
+                if age is not None and age<60: flags.append("Very new pool")
+                if lv and vv>lv*8: flags.append("Unusually high volume-to-liquidity ratio")
+                if buys+sells<5: flags.append("Limited recent trading activity")
+                t["riskFlags"]=flags
+                t["marketRiskLevel"]="elevated" if len(flags)>=2 else ("watch" if flags else "market-data-only")
+                t.update(_score_token(t))
+                best[key]=t
+        results=list(best.values())
+        if chain.lower()!="all":
+            results=[t for t in results if str(t.get("chainId","")).lower()==chain.lower()]
+        results.sort(key=lambda t:(t.get("opportunityScore",0),float(t.get("volume24h") or 0)),reverse=True)
+        return {"ok":True,"query":query,"mode":"live_dex_market_search","count":len(results[:limit]),
+                "tokens":results[:limit],"notice":"Search covers matching indexed DEX pairs returned by the provider; it cannot guarantee every token or chain. Scores are heuristic market research, not investment advice or security audits."}
+    except Exception as exc:
+        from fastapi import HTTPException
+        raise HTTPException(502, "Live token search unavailable: " + str(exc)[:140])
 
 @router.get("/chart/{chain_id}/{pool_address}")
 def historical_chart(chain_id: str, pool_address: str, limit: int = Query(1000, ge=20, le=1000)):
