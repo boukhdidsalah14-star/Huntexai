@@ -429,7 +429,8 @@ def backtest_pair(
         entry_price = None
         entry_time = None
         equity = 1.0
-        equity_curve = [equity]
+        peak_equity = 1.0
+        max_drawdown = 0.0
         fee = cost_bps / 10000.0
         for i in range(slow_window, len(candles)-1):
             fast_now, slow_now = average(i, fast_window), average(i, slow_window)
@@ -445,28 +446,24 @@ def backtest_pair(
                 exit_price = execution_open * (1 - fee)
                 ret = exit_price / entry_price - 1
                 equity *= (1 + ret)
+                peak_equity = max(peak_equity, equity)
+                max_drawdown = max(max_drawdown, (peak_equity-equity)/peak_equity)
                 trades.append({"entryTime": entry_time, "exitTime": candles[i+1][0],
                                "netReturnPct": round(ret * 100, 4), "win": ret > 0})
-                equity_curve.append(equity)
                 in_trade = False
                 entry_price = None
         if in_trade:
             exit_price = closes[-1] * (1 - fee)
             ret = exit_price / entry_price - 1
             equity *= (1 + ret)
+            peak_equity = max(peak_equity, equity)
+            max_drawdown = max(max_drawdown, (peak_equity-equity)/peak_equity)
             trades.append({"entryTime": entry_time, "exitTime": candles[-1][0],
                            "netReturnPct": round(ret * 100, 4), "win": ret > 0, "openAtEnd": True})
-            equity_curve.append(equity)
         wins = sum(1 for t in trades if t["win"])
         losses = len(trades) - wins
         gross_profit = sum(t["netReturnPct"] for t in trades if t["netReturnPct"] > 0)
         gross_loss = abs(sum(t["netReturnPct"] for t in trades if t["netReturnPct"] < 0))
-        peak = 1.0
-        max_drawdown = 0.0
-        for value in equity_curve:
-            peak = max(peak, value)
-            if peak > 0:
-                max_drawdown = max(max_drawdown, (peak-value)/peak)
         return {
             "ok": True, "available": bool(trades), "strategy": "SMA crossover (long-only)",
             "timeframe": "1h", "fastWindow": fast_window, "slowWindow": slow_window,
