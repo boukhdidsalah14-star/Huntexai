@@ -89,7 +89,7 @@ def solana_wallet(address: str):
             "failedRecentTransactions":len(recent)-successful,
             "lastActivity":datetime.fromtimestamp(last,timezone.utc).isoformat() if last else None,
             "recentTransactions":recent[:12],
-            "notice":"Public on-chain snapshot only. Token values, historical PnL, wallet labels and smart-money attribution are not available from this basic RPC scan."
+            "notice":"Public on-chain snapshot. Token USD values are estimates where DEX prices are available; historical PnL, wallet labels and smart-money attribution are not provided by this basic RPC scan."
         }
         _CACHE[address] = {"at":time.time(),"data":data}
         return {**data,"cacheHit":False}
