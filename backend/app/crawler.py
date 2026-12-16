@@ -548,7 +548,7 @@ def pool_wallet_activity(network: str, pool_address: str, limit: int = Query(100
 def historical_chart(
     chain_id: str,
     pool_address: str,
-    timeframe: str = Query("1h", pattern="^(5m|15m|1h|4h|1d|1w)$"),
+    timeframe: str = Query("1h", pattern="^(1m|5m|15m|30m|1h|4h|12h|1d)$"),
     limit: int = Query(240, ge=20, le=1000),
 ):
     """Return real GeckoTerminal OHLCV candles at a user-selected timeframe."""
@@ -558,9 +558,10 @@ def historical_chart(
     network_aliases = {"ethereum": "eth", "polygon": "polygon_pos", "avalanche": "avax", "binance-smart-chain": "bsc"}
     network = network_aliases.get(chain_id.lower(), chain_id.lower())
     frame = {
-        "5m": ("minute", 5), "15m": ("minute", 15),
+        "1m": ("minute", 1), "5m": ("minute", 5),
+        "15m": ("minute", 15), "30m": ("minute", 30),
         "1h": ("hour", 1), "4h": ("hour", 4),
-        "1d": ("day", 1), "1w": ("day", 7),
+        "12h": ("hour", 12), "1d": ("day", 1),
     }[timeframe]
     url = ("https://api.geckoterminal.com/api/v2/networks/" + quote(network, safe="") +
            "/pools/" + quote(pool_address, safe="") +
