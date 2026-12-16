@@ -38,6 +38,9 @@ def _sources():
         "meme_search": "/latest/dex/search?q=meme",
         "solana_meme_search": "/latest/dex/search?q=solana%20meme",
     }
+    # Broad meme narratives catch launches whose names do not contain "meme".
+    for keyword in ("doge", "inu", "pepe", "frog", "cat", "bonk", "wif", "wojak", "mog", "elon", "trump"):
+        paths["meme_keyword_" + keyword] = "/latest/dex/search?q=" + quote(keyword)
     results, errors = {}, {}
     gecko_networks = ["solana", "eth", "base", "bsc", "arbitrum", "polygon_pos", "optimism", "avax", "ton", "sui"]
     with ThreadPoolExecutor(max_workers=len(paths) + len(gecko_networks)) as pool:
@@ -174,8 +177,9 @@ def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: st
             for p in data:
                 merge(_normalise_profile(p, name), name)
 
-    for name in ("pump_fun_search", "meme_search", "solana_meme_search"):
-        data = feeds.get(name) or {}
+    for name, data in feeds.items():
+        if name not in ("pump_fun_search", "meme_search", "solana_meme_search") and not name.startswith("meme_keyword_"):
+            continue
         for pair in (data.get("pairs") or []) if isinstance(data, dict) else []:
             merge(_pair_token(pair), name)
 
