@@ -494,7 +494,9 @@ def pool_wallet_activity(network: str, pool_address: str, limit: int = Query(100
     cached = _TRADER_CACHE.get(cache_key)
     if cached and time.time() - cached["at"] < 60:
         return {**cached["data"], "cacheHit": True}
-    url = ("https://api.geckoterminal.com/api/v2/networks/" + quote(network.lower(), safe="") +
+    network_aliases = {"ethereum": "eth", "polygon": "polygon_pos", "avalanche": "avax", "binance-smart-chain": "bsc"}
+    gecko_network = network_aliases.get(network.lower(), network.lower())
+    url = ("https://api.geckoterminal.com/api/v2/networks/" + quote(gecko_network, safe="") +
            "/pools/" + quote(pool_address, safe="") + "/trades")
     try:
         payload = _get_url(url)
