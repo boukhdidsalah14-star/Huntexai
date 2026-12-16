@@ -42,13 +42,14 @@ function home(l){const a=sp.a+l.a,d=l.len*.82;return{x:sp.x+Math.cos(a)*d+sp.vx*
 function grab(p){let best=null,bd=(28*S)**2;for(const w of words){if(!w.discovery)continue;const dx=w.x+w.w/2-p.x,dy=w.y-p.y,d=dx*dx+dy*dy;if(d<bd){bd=d;best=w}}return best}
 function highlight(w,now){if(!w||!w.w||!w.discovery||(w.hl&&now<w.hl.end))return;const r=Math.random(),c=NEON[(w.record+found)%NEON.length];w.hl={c,type:r<.42?'box':r<.82?'solid':'big',born:now,end:now+R(900,3200),k:R(1.4,2.1)};if(Math.random()<.07)fx.push({x:w.x,y:w.y,w:R(70,190)*S,h:R(7,17)*S,a:R(-1.5,1.5),c,born:now,life:R(300,800)});found++}
 function newTarget(){
- const candidates=words.filter(w=>w.discovery&&w.w>0);
- if(!candidates.length){sp.tx=sp.x;sp.ty=sp.y;sp.wait=.25;return}
+ const safeTop=scroll+125*S,safeBottom=scroll+H-125*S;
+ const candidates=words.filter(w=>w.discovery&&w.w>0&&w.y>=safeTop&&w.y<=safeBottom);
+ if(!candidates.length){sp.tx=sp.x;sp.ty=Math.max(scroll+125*S,Math.min(scroll+H-125*S,sp.y));sp.wait=.25;return}
  const w=candidates[targetCursor% candidates.length];targetCursor++;
- sp.tx=Math.max(12*S,Math.min(W-20*S,w.x+w.w/2));sp.ty=Math.max(scroll+20*S,w.y);sp.wait=.08;
+ sp.tx=Math.max(12*S,Math.min(W-20*S,w.x+w.w/2));sp.ty=Math.max(scroll+125*S,Math.min(scroll+H-125*S,w.y));sp.wait=.08;
 }
 function update(dt,now){
- if(feedTokens.length){scroll+=(14*S+Math.max(0,sp.y-scroll-H*.6)*1.4)*dt;fill()}
+ if(feedTokens.length){scroll+=(4*S+Math.max(0,sp.y-scroll-H*.72)*.35)*dt;fill()}
  let dx=sp.tx-sp.x,dy=sp.ty-sp.y,d=Math.hypot(dx,dy);
  if(d<25*S||(!feedTokens.length)){sp.wait-=dt;if(sp.wait<=0&&feedTokens.length){newTarget();return}}
  const speed=Math.min(210*S,d*3),k=Math.min(1,dt*5);
