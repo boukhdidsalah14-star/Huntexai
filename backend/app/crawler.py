@@ -490,7 +490,7 @@ _DB_READY = False
 
 class _WalletObservation(_DB_BASE):
     __tablename__ = "wallet_observations"
-    __table_args__ = (UniqueConstraint("network", "tx_hash", "wallet", name="uq_wallet_observation_tx"),)
+    __table_args__ = (UniqueConstraint("network", "pool_address", "tx_hash", "wallet", name="uq_wallet_observation_tx_pool"),)
     id = Column(Integer, primary_key=True, autoincrement=True)
     network = Column(String(40), nullable=False, index=True)
     pool_address = Column(String(160), nullable=False, index=True)
@@ -552,6 +552,7 @@ def _save_wallet_observations(network, pool_address, trades):
         hashes = list({str(t["txHash"]) for t in valid})
         existing = set(db.query(_WalletObservation.tx_hash, _WalletObservation.wallet)
                        .filter(_WalletObservation.network == network,
+                               _WalletObservation.pool_address == pool_address,
                                _WalletObservation.tx_hash.in_(hashes)).all())
         inserted = 0
         for trade in valid:
