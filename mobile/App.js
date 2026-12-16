@@ -1,10 +1,12 @@
 import React,{useState,useEffect,useRef} from "react";
-import {SafeAreaView,ScrollView,View,Text,Pressable,TextInput,Linking,StyleSheet,Animated,Easing} from "react-native";
+import {SafeAreaView,ScrollView,View,Text,Image,Pressable,TextInput,Linking,StyleSheet,Animated,Easing} from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const standard=["AI Spider Search Engine","Meme Coin Discovery","Wallet Analysis","Token Research","Market Intelligence","Portfolio Tools"];
 const premium=["Trading Signals","Automatic Trading","Advanced Trading","Premium Analytics"];
 const nodes=[{x:12,y:22},{x:44,y:8},{x:78,y:20},{x:25,y:62},{x:62,y:54},{x:88,y:75},{x:48,y:88}];
+
+function BrandLogo(){return <View style={s.brandRow}><Image source={require("./assets/huntx-icon.png")} style={s.appMark} resizeMode="contain"/><BrandLogo/></View>;}
 
 function Spider3D(){
   const gait=useRef(new Animated.Value(0)).current;
@@ -72,7 +74,7 @@ function AppContent(){
  useEffect(()=>{let alive=true;(async()=>{try{let raw=await AsyncStorage.getItem("huntx_trial_started_at");let start=raw?Number(raw):Date.now();if(!raw)await AsyncStorage.setItem("huntx_trial_started_at",String(start));const remaining=Math.max(0,10-Math.floor((Date.now()-start)/86400000));if(alive){setDaysLeft(remaining);setTrial(remaining>0)}}catch(e){if(alive){setDaysLeft(10);setTrial(true)}}})();return()=>{alive=false}},[]);
  const allowed=paid||trial;
  return <SafeAreaView style={s.root}><ScrollView contentContainerStyle={s.pad}>
- <Text style={s.logo}>HUNTX <Text style={{color:"#50e8ff"}}>AI</Text></Text><Text style={s.sub}>SOLANA INTELLIGENCE · MOBILE</Text>
+ <BrandLogo/><Text style={s.sub}>SOLANA INTELLIGENCE · MOBILE</Text>
  <View style={s.hero}><Text style={s.h1}>Your on-chain radar.</Text><Text style={s.muted}>A living AI scout crawls the network, tracing signals between discovery points.</Text><SpiderRadar/></View>
  <View style={s.hero}><Text style={s.h2}>X / Twitter Meme-Coin Scout</Text><Text style={s.muted}>Search live public X posts for a ticker, token name, or launch phrase. Results open on X for review; automatic post ingestion and sentiment scoring require a secured X API connection.</Text><TextInput value={xQuery} onChangeText={setXQuery} placeholder="$BONK launch, Solana meme coin" placeholderTextColor="#68839a" style={s.input}/><Pressable style={s.button} onPress={()=>{const q=encodeURIComponent(xQuery.trim()+" (meme coin OR token)");if(xQuery.trim())Linking.openURL("https://x.com/search?q="+q+"&src=typed_query&f=live")}}><Text style={s.btnText}>Search public posts on X</Text></Pressable></View>
  <Text style={s.section}>STANDARD ACCESS {trial&&!paid?"· "+daysLeft+" DAYS LEFT":""}</Text>
@@ -93,7 +95,7 @@ class StartupErrorBoundary extends React.Component {
     if(this.state.error){
       return <SafeAreaView style={s.root}>
         <View style={{flex:1,justifyContent:"center",padding:24}}>
-          <Text style={s.logo}>HUNTX <Text style={{color:"#50e8ff"}}>AI</Text></Text>
+          <BrandLogo/>
           <Text style={[s.h2,{marginTop:24}]}>Startup error caught</Text>
           <Text style={[s.muted,{marginTop:10}]}>The app opened, but a screen failed to load. This diagnostic screen keeps the app open so the error can be identified.</Text>
           <Text selectable style={{color:"#ffb5b5",marginTop:18,fontSize:12}}>{String(this.state.error?.message||this.state.error)}</Text>
@@ -127,7 +129,7 @@ const spider=StyleSheet.create({
 });
 
 const s=StyleSheet.create({
- root:{flex:1,backgroundColor:"#050914"},pad:{padding:20,paddingBottom:40},logo:{fontSize:31,fontWeight:"900",color:"#f4fbff",letterSpacing:2},sub:{color:"#7891a9",fontSize:10,letterSpacing:2,marginBottom:20},
+ root:{flex:1,backgroundColor:"#050914"},pad:{padding:20,paddingBottom:40},brandRow:{flexDirection:"row",alignItems:"center",gap:12,marginBottom:4},appMark:{width:46,height:46,borderRadius:12},logo:{fontSize:31,fontWeight:"900",color:"#f4fbff",letterSpacing:2},sub:{color:"#7891a9",fontSize:10,letterSpacing:2,marginBottom:20},
  hero:{backgroundColor:"#0b1627",borderColor:"#18364c",borderWidth:1,borderRadius:20,padding:18,marginBottom:22},h1:{fontSize:25,fontWeight:"800",color:"#fff",marginBottom:8},muted:{color:"#9bb0c4",lineHeight:20},
  radar:{height:250,backgroundColor:"#06101d",borderRadius:14,marginTop:18,overflow:"hidden",position:"relative",borderWidth:1,borderColor:"#102b40"},
  edge:{position:"absolute",height:1,backgroundColor:"#17485b"},node:{position:"absolute",width:13,height:13,borderRadius:8,backgroundColor:"rgba(48,224,245,.12)",borderWidth:1,borderColor:"#31d9ee",marginLeft:-6,marginTop:-6,alignItems:"center",justifyContent:"center",shadowColor:"#37d9f2",shadowOpacity:.8,shadowRadius:8,elevation:3},nodeCore:{width:4,height:4,borderRadius:2,backgroundColor:"#c0fbff"},
