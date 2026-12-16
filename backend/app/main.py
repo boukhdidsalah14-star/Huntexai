@@ -1,5 +1,7 @@
 from datetime import datetime, timezone, timedelta
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from app.crawler import router as crawler_router
 from sqlalchemy import create_engine, String, DateTime, Boolean
 from sqlalchemy.orm import DeclarativeBase, mapped_column, Session
 import os
@@ -16,9 +18,11 @@ class User(Base):
     paid_until=mapped_column(DateTime(timezone=True),nullable=True)
     trial_disabled=mapped_column(Boolean,default=False)
 Base.metadata.create_all(engine)
-app=FastAPI(title="HUNTX AI API",version="0.1.1")
+app=FastAPI(title="HUNTX AI API",version="0.2.0")
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["GET","POST","OPTIONS"], allow_headers=["*"])
+app.include_router(crawler_router)
 @app.get("/")
-def root(): return {"name":"HUNTX AI API","status":"online","health":"/health","docs":"/docs","version":"0.1.1"}
+def root(): return {"name":"HUNTX AI API","status":"online","health":"/health","docs":"/docs","version":"0.2.0"}
 TRIAL_DAYS=10
 STANDARD={"spider_search","meme_discovery","wallet_analysis","token_research","market_intelligence","portfolio","standard"}
 PREMIUM={"signals","auto_trading","advanced_trading","premium_analytics"}
