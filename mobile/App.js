@@ -101,6 +101,7 @@ function AppContent(){
  useEffect(()=>{AsyncStorage.getItem("huntx_portfolio_v1").then(raw=>{if(raw){const parsed=JSON.parse(raw);if(Array.isArray(parsed))setPortfolio(parsed)}}).catch(()=>{});},[]);
  async function savePortfolio(next){setPortfolio(next);try{await AsyncStorage.setItem("huntx_portfolio_v1",JSON.stringify(next));setPortfolioStatus("PORTFOLIO SAVED ON THIS DEVICE");}catch(e){setPortfolioStatus("Could not save portfolio on this device.");}}
  async function addPortfolioAsset(){
+   if(!allowed){setPortfolioStatus("Your 10-day trial has ended. Subscribe to restore portfolio access.");return}
    const query=portfolioSymbol.trim(),amount=Number(portfolioAmount);
    if(!query||!Number.isFinite(amount)||amount<=0){setPortfolioStatus("Enter a token name or contract and a positive holding amount.");return}
    setPortfolioBusy(true);setPortfolioStatus("Finding the token's live market pair…");
@@ -117,6 +118,7 @@ function AppContent(){
    finally{setPortfolioBusy(false)}
  }
  async function refreshPortfolio(){
+   if(!allowed){setPortfolioStatus("Your 10-day trial has ended. Subscribe to restore portfolio access.");return}
    if(!portfolio.length)return;
    setPortfolioBusy(true);setPortfolioStatus("Refreshing market prices…");
    try{
@@ -133,6 +135,7 @@ function AppContent(){
  const portfolioValue=portfolio.reduce((sum,item)=>sum+(Number(item.amount)||0)*(Number(item.priceUsd)||0),0);
  const allowed=paid||trial;
  async function analyzeWallet(){
+   if(!allowed){setWalletStatus("Your 10-day trial has ended. Subscribe to restore wallet analysis.");return}
    const address=walletAddress.trim();
    if(!address){setWalletStatus("Enter a public Solana wallet address.");return}
    setWalletBusy(true);setWalletStatus("Reading public on-chain data…");
@@ -145,6 +148,7 @@ function AppContent(){
    finally{setWalletBusy(false)}
  }
  async function runTokenBacktest(token){
+   if(!allowed){setBacktestResults(old=>({...old,[String(token.chainId)+":"+String(token.pairAddress||"")]:"Your 10-day trial has ended. Subscribe to restore research tools."}));return}
    const key=String(token.chainId)+":"+String(token.pairAddress||"");
    if(!token.pairAddress){setBacktestResults(old=>({...old,[key]:"No indexed pool address is available for this token."}));return}
    setBacktestBusy(old=>({...old,[key]:true}));
@@ -159,6 +163,7 @@ function AppContent(){
  }
 
  async function searchX(){
+   if(!allowed){setXStatus("Your 10-day trial has ended. Subscribe to restore X research.");return}
    const query=xQuery.trim();
    if(query.length<2){setXStatus("Enter at least two characters.");return}
    setXBusy(true);setXStatus("Searching recent public X posts…");
@@ -174,6 +179,7 @@ function AppContent(){
    }finally{setXBusy(false)}
  }
  async function scanSpider(){
+   if(!allowed){setCrawlerStatus("Your 10-day trial has ended. Subscribe to restore spider search.");return}
    if(crawlerBusy)return;
    setCrawlerBusy(true);setCrawlerStatus("Spider crawling public launch and DEX feeds…");
    try{
