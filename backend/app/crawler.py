@@ -6,6 +6,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from urllib.request import Request, urlopen
 from urllib.error import URLError, HTTPError
+from urllib.parse import quote
+import re
 from fastapi import APIRouter, Query
 import json, time
 
@@ -216,3 +218,24 @@ def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: st
         "tokens": output[:limit],
         "notice": "Public market discovery only. New-launch status uses pair creation timestamps when supplied; contract safety is not certified by this feed."
     }
+
+@router.get("/chart/{chain_id}/{pool_address}")
+def historical_chart(chain_id: str, pool_address: str, limit: int = Query(1000, ge=20, le=1000)):
+    # GeckoTerminal OHLCV is public market data; return raw monthly candles only.
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,40}", chain_id) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,160}", pool_address):
+        from fastapi import HTTPException
+        raise HTTPException(400, "Invalid chain or pool identifier")
+    url = ("https://api.geckoterminal.com/api/v2/networks/" + quote(chain_id, safe="") +
+           "/pools/" + quote(pool_address, safe="") +
+           "/ohlcv/month?aggregate=1&limit=" + str(limit) + "&currency=usd")
+    try:
+        payload = _get_url(url)
+        data = payload.get("data") or {}
+        attrs = data.get("attributes") or {}
+        rows = attrs.get("ohlcv_list") or []
+        candles = [{"time": row[0], "open": row[1], "high": row[2], "low": row[3], "close": row[4], "volume": row[5]}
+                   for row in reversed(rows) if isinstance(row, list) and len(row) >= 6]
+        return {"ok": True, "timeframe": "1M", "candles": candles, "count": len(candles)}
+    except Exception as exc:
+        from fastapi import HTTPException
+        raise HTTPException(502, "Historical candle feed unavailable: " + str(exc)[:120])
