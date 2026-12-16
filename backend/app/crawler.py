@@ -469,6 +469,79 @@ def research_search(q: str = Query(..., min_length=2, max_length=120), chain: st
         "notice": "Search combines indexed DexScreener pairs and GeckoTerminal pool search across supported networks. It cannot guarantee every token or chain. Scores are heuristic market research, not forecasts or contract security audits."
     }
 
+_TRADER_CACHE = {}
+
+@router.get("/new-launches")
+def new_launches(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), max_age_hours: int = Query(24, ge=1, le=168)):
+    """Return recently-created pools from the same live multi-chain public scan."""
+    result = scan(limit=150, chain=chain, q="")
+    cutoff = max_age_hours * 60
+    launches = [t for t in result.get("tokens", [])
+                if t.get("ageMinutes") is not None and t["ageMinutes"] <= cutoff]
+    launches.sort(key=lambda t: t["ageMinutes"])
+    return {**result, "mode": "live_new_launches", "count": len(launches[:limit]),
+            "tokens": launches[:limit], "maxAgeHours": max_age_hours,
+            "notice": "New-launch list uses reported pool creation timestamps. Tokens without a timestamp are excluded; this is not a complete chain-wide launch index."}
+
+
+@router.get("/wallet-activity/{network}/{pool_address}")
+def pool_wallet_activity(network: str, pool_address: str, limit: int = Query(100, ge=10, le=300)):
+    """Aggregate publicly indexed pool trades by transaction sender; no wallet labels or PnL claims."""
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,40}", network) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,160}", pool_address):
+        from fastapi import HTTPException
+        raise HTTPException(400, "Invalid network or pool identifier")
+    cache_key = network.lower() + ":" + pool_address.lower() + ":" + str(limit)
+    cached = _TRADER_CACHE.get(cache_key)
+    if cached and time.time() - cached["at"] < 60:
+        return {**cached["data"], "cacheHit": True}
+    url = ("https://api.geckoterminal.com/api/v2/networks/" + quote(network.lower(), safe="") +
+           "/pools/" + quote(pool_address, safe="") + "/trades")
+    try:
+        payload = _get_url(url)
+        rows = payload.get("data") or []
+        wallets = {}
+        trades = []
+        for item in rows[:limit]:
+            attrs = item.get("attributes") or {}
+            address = attrs.get("tx_from_address")
+            side = str(attrs.get("kind") or "").lower()
+            try: usd = float(attrs.get("volume_in_usd") or 0)
+            except (TypeError, ValueError): usd = 0.0
+            stamp = attrs.get("block_timestamp")
+            trade = {"wallet": address, "side": side if side in ("buy", "sell") else "unknown",
+                     "volumeUsd": round(usd, 4), "timestamp": stamp,
+                     "txHash": attrs.get("tx_hash")}
+            trades.append(trade)
+            if not address:
+                continue
+            entry = wallets.setdefault(address, {"address": address, "buys": 0, "sells": 0,
+                                                  "buyVolumeUsd": 0.0, "sellVolumeUsd": 0.0,
+                                                  "tradeCount": 0, "lastSeen": stamp})
+            entry["tradeCount"] += 1
+            if side == "buy":
+                entry["buys"] += 1; entry["buyVolumeUsd"] += usd
+            elif side == "sell":
+                entry["sells"] += 1; entry["sellVolumeUsd"] += usd
+            if stamp and (not entry["lastSeen"] or stamp > entry["lastSeen"]):
+                entry["lastSeen"] = stamp
+        ranked = sorted(wallets.values(), key=lambda x: (x["tradeCount"], x["buyVolumeUsd"] + x["sellVolumeUsd"]), reverse=True)
+        for item in ranked:
+            item["buyVolumeUsd"] = round(item["buyVolumeUsd"], 2)
+            item["sellVolumeUsd"] = round(item["sellVolumeUsd"], 2)
+            item["netBuyVolumeUsd"] = round(item["buyVolumeUsd"] - item["sellVolumeUsd"], 2)
+            item["activityTag"] = "repeat trader" if item["tradeCount"] >= 3 else "recent trader"
+        result = {"ok": True, "network": network, "poolAddress": pool_address,
+                  "tradeCount": len(trades), "walletCount": len(wallets),
+                  "wallets": ranked[:40], "recentTrades": trades[:30],
+                  "source": "GeckoTerminal public pool trades",
+                  "notice": "Wallets are transaction senders observed in this pool only. Activity is not a smart-money label, profitability record, identity, or recommendation."}
+        _TRADER_CACHE[cache_key] = {"at": time.time(), "data": result}
+        return {**result, "cacheHit": False}
+    except Exception as exc:
+        from fastapi import HTTPException
+        raise HTTPException(502, "Public pool trade feed unavailable: " + str(exc)[:140])
+
+
 @router.get("/chart/{chain_id}/{pool_address}")
 def historical_chart(
     chain_id: str,
