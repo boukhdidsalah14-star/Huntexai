@@ -18,6 +18,7 @@ TIMEOUT = 9
 _SCAN_CACHE = {"at": 0.0, "payload": None}
 _NETWORK_CACHE = {"at": 0.0, "ids": []}
 _NETWORK_CURSOR = 0
+_CHART_CACHE = {}
 _FALLBACK_NETWORKS = ["solana", "eth", "base", "bsc", "arbitrum", "polygon_pos", "optimism", "avax", "ton", "sui"]
 
 def _get_url(url: str):
@@ -58,7 +59,7 @@ def _discover_networks():
     # discovered GeckoTerminal directory without hammering its public API.
     if not ids:
         return list(_FALLBACK_NETWORKS), 0
-    width = min(15, len(ids))
+    width = min(5, len(ids))
     start = _NETWORK_CURSOR % len(ids)
     chosen = [ids[(start + i) % len(ids)] for i in range(width)]
     _NETWORK_CURSOR = (start + width) % len(ids)
@@ -557,6 +558,10 @@ def historical_chart(
         raise HTTPException(400, "Invalid chain or pool identifier")
     network_aliases = {"ethereum": "eth", "polygon": "polygon_pos", "avalanche": "avax", "binance-smart-chain": "bsc"}
     network = network_aliases.get(chain_id.lower(), chain_id.lower())
+    cache_key = network + ":" + pool_address + ":" + timeframe + ":" + str(limit)
+    cached = _CHART_CACHE.get(cache_key)
+    if cached and time.time() - cached["at"] < 90:
+        return {**cached["payload"], "cacheHit": True}
     frame = {
         "1m": ("minute", 1), "5m": ("minute", 5),
         "15m": ("minute", 15), "30m": ("minute", 30),
@@ -574,7 +579,9 @@ def historical_chart(
         rows = attrs.get("ohlcv_list") or []
         candles = [{"time": row[0], "open": row[1], "high": row[2], "low": row[3], "close": row[4], "volume": row[5]}
                    for row in reversed(rows) if isinstance(row, list) and len(row) >= 6]
-        return {"ok": True, "timeframe": timeframe, "candles": candles, "count": len(candles)}
+        result = {"ok": True, "timeframe": timeframe, "candles": candles, "count": len(candles)}
+        _CHART_CACHE[cache_key] = {"at": time.time(), "payload": result}
+        return {**result, "cacheHit": False}
     except Exception as exc:
         from fastapi import HTTPException
         raise HTTPException(502, "Historical candle feed unavailable: " + str(exc)[:120])
