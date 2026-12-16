@@ -41,7 +41,7 @@ function Spider3D(){
       </Animated.View>;
     })}
     <Animated.View style={[spider.body,{transform:[{translateY:gait.interpolate({inputRange:[0,.5,1],outputRange:[0,-2,0]})},{rotate:gait.interpolate({inputRange:[0,.5,1],outputRange:["-3deg","3deg","-3deg"]})}]}]}>
-      <View style={spider.abdomenOuter}><View style={spider.abdomenInner}/><View style={spider.abdomenGlint}/></View>
+      <View style={spider.abdomenOuter}><View style={spider.abdomenInner}/><View style={spider.hourglassTop}/><View style={spider.hourglassBottom}/><View style={spider.abdomenGlint}/></View>
       <View style={spider.waist}/>
       <View style={spider.head}><View style={spider.headShine}/><View style={spider.eyeRow}><View style={spider.eye}/><View style={spider.eye}/></View></View>
       <View style={spider.cheliceraLeft}/><View style={spider.cheliceraRight}/>
@@ -213,7 +213,9 @@ const spider=StyleSheet.create({
  lowerLeg:{position:"absolute",left:49,top:2,width:20,height:2.5,borderRadius:3,backgroundColor:"#3b9fb8",transformOrigin:"left center"},
  foot:{position:"absolute",left:66,top:0,width:5,height:5,borderRadius:3,backgroundColor:"#8cf7ff"},
  body:{position:"absolute",width:54,height:48,alignItems:"center",justifyContent:"center",zIndex:5},
- abdomenOuter:{position:"absolute",left:5,top:13,width:34,height:27,borderRadius:18,backgroundColor:"#102b3c",borderWidth:1.5,borderColor:"#53e7f4",shadowColor:"#1fe7ff",shadowOpacity:.8,shadowRadius:9,elevation:8,transform:[{rotate:"-18deg"}]},
+ abdomenOuter:{position:"absolute",left:5,top:13,width:34,height:27,borderRadius:18,backgroundColor:"#02060b",borderWidth:1.5,borderColor:"#53e7f4",shadowColor:"#1fe7ff",shadowOpacity:.8,shadowRadius:9,elevation:8,transform:[{rotate:"-18deg"}]},
+ hourglassTop:{position:"absolute",left:12,top:4,width:0,height:0,borderLeftWidth:5,borderRightWidth:5,borderBottomWidth:8,borderLeftColor:"transparent",borderRightColor:"transparent",borderBottomColor:"#ff315d"},
+ hourglassBottom:{position:"absolute",left:12,top:12,width:0,height:0,borderLeftWidth:5,borderRightWidth:5,borderTopWidth:8,borderLeftColor:"transparent",borderRightColor:"transparent",borderTopColor:"#ff315d"},
  abdomenInner:{position:"absolute",left:5,top:4,width:23,height:17,borderRadius:12,backgroundColor:"#24536a",borderWidth:1,borderColor:"#8bf5ff"},
  abdomenGlint:{position:"absolute",left:8,top:5,width:11,height:4,borderRadius:5,backgroundColor:"#c5fcff",opacity:.8},
  waist:{position:"absolute",left:33,top:22,width:10,height:9,borderRadius:6,backgroundColor:"#9af7ff",borderWidth:1,borderColor:"#1b7892"},
