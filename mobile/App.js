@@ -1,6 +1,7 @@
 import React,{useState,useEffect,useRef} from "react";
 import {SafeAreaView,ScrollView,View,Text,Image,Pressable,TextInput,Linking,BackHandler,StyleSheet,Animated,Easing,Modal} from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as SecureStore from "expo-secure-store";
 import { WebView } from "react-native-webview";
 
 const standard=["AI Spider Search Engine","Meme Coin Discovery","Wallet Analysis","Token Research","Market Intelligence","Portfolio Tools"];
@@ -112,16 +113,16 @@ function AppContent(){
    try{
      const message=JSON.parse(event.nativeEvent.data||"{}");
      if(message.type==="authenticated"&&message.token){
-       await AsyncStorage.setItem("huntx_auth_token",message.token);setAuthToken(message.token);
+       await SecureStore.setItemAsync("huntx_auth_token",message.token);setAuthToken(message.token);
        setAuthUser(message.user||null);await loadEntitlements(message.token);setAuthOpen(false);
      }else if(message.type==="signed_out"){
-       await AsyncStorage.removeItem("huntx_auth_token");setAuthToken("");setAuthUser(null);setPaid(false);setTrial(false);setDaysLeft(0);
+       await SecureStore.deleteItemAsync("huntx_auth_token");setAuthToken("");setAuthUser(null);setPaid(false);setTrial(false);setDaysLeft(0);
        setAuthStatus("Signed out. Sign in to access your HUNTX account.");setAuthOpen(false);
      }
    }catch(error){setAuthStatus(String(error.message||"Could not process account session."));}
  }
  useEffect(()=>{let alive=true;(async()=>{
-   try{const token=await AsyncStorage.getItem("huntx_auth_token");if(!token)return;
+   try{const token=await SecureStore.getItemAsync("huntx_auth_token");if(!token)return;
      if(alive){setAuthToken(token);await loadEntitlements(token);}
    }catch(error){if(alive){await AsyncStorage.removeItem("huntx_auth_token");setAuthToken("");setAuthUser(null);setPaid(false);setTrial(false);setDaysLeft(0);setAuthStatus("Your session expired. Sign in again.");}}
  })();return()=>{alive=false}},[]);
