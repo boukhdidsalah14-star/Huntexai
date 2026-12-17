@@ -35,37 +35,20 @@ def _get(path: str):
     return _get_url(BASE + path)
 
 def _discover_networks():
-    """Discover GeckoTerminal's supported networks; cache to avoid repeated directory calls."""
+    """Use a bounded rotating set of known public networks.
+
+    Do not block the first user scan on serial pagination of GeckoTerminal's
+    network directory. That directory is slow/rate-limited and is not needed
+    to begin discovering tokens. Rotate the known supported networks instead.
+    """
     global _NETWORK_CURSOR
     now = time.time()
-    if _NETWORK_CACHE["ids"] and now - _NETWORK_CACHE["at"] < 1800:
-        ids = _NETWORK_CACHE["ids"]
-    else:
-        discovered = []
-        try:
-            # Public network directory pagination; cap pages to keep discovery bounded.
-            for page in range(1, 6):
-                payload = _get_url("https://api.geckoterminal.com/api/v2/networks?page=" + str(page))
-                for item in payload.get("data", []):
-                    attrs = item.get("attributes") or {}
-                    network_id = attrs.get("id") or item.get("id")
-                    if network_id and network_id not in discovered:
-                        discovered.append(str(network_id))
-                if not payload.get("links", {}).get("next"):
-                    break
-        except Exception:
-            discovered = []
-        ids = discovered or list(_FALLBACK_NETWORKS)
-        _NETWORK_CACHE.update({"at": now, "ids": ids})
-    # Rotate a bounded slice on each cache miss. DEX Screener profile/search feeds
-    # remain cross-chain, while this samples newly-created pools across the full
-    # discovered GeckoTerminal directory without hammering its public API.
-    if not ids:
-        return list(_FALLBACK_NETWORKS), 0
+    ids = list(_FALLBACK_NETWORKS)
     width = min(5, len(ids))
     start = _NETWORK_CURSOR % len(ids)
     chosen = [ids[(start + i) % len(ids)] for i in range(width)]
     _NETWORK_CURSOR = (start + width) % len(ids)
+    _NETWORK_CACHE.update({"at": now, "ids": ids})
     return chosen, len(ids)
 
 def _sources():
