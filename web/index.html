@@ -248,6 +248,84 @@ document.getElementById('spiderScan').addEventListener('click',refreshTokens);
 document.getElementById('spiderQuery').addEventListener('keydown',e=>{if(e.key==='Enter')refreshTokens()});
 refreshTokens();
 setInterval(()=>{if(!document.hidden&&!document.getElementById('spiderQuery').value.trim())refreshTokens()},90000);
+</script><script id="huntx-live-data-recovery">
+(()=>{
+ const API="https://huntx-ai-api.onrender.com";
+ const $=id=>document.getElementById(id);
+ let rows=[],mode="gain",busy=false;
+ const set=(id,value)=>{const el=$(id);if(el)el.textContent=value};
+ function init(){
+  const map=$("bubbleMap"); if(!map)return;
+  let cloud=$("bubbleCloud");
+  if(!cloud){map.innerHTML='<div id="huntxRescueToolbar" style="position:absolute;top:3px;left:3px;right:3px;z-index:6;display:flex;gap:5px;justify-content:center"><button data-mode="gain">GAINERS</button><button data-mode="loss">LOSERS</button><button data-mode="new">NEW</button><button id="huntxRescan">SCAN</button></div><div id="crawlerStatus" style="position:absolute;top:35px;left:0;right:0;text-align:center;color:#69dcff;font-size:10px;z-index:5">CONNECTING TO LIVE DATA…</div><div id="bubbleCloud" class="bubbleCloud"></div>';cloud=$("bubbleCloud");}
+  if(!$("huntxRescan")){const b=document.createElement("button");b.id="huntxRescan";b.textContent="SCAN";b.style.cssText="position:absolute;right:12px;top:8px;z-index:8;background:#07507a;color:#fff;border:1px solid #32cfff;border-radius:12px;padding:6px 12px";map.appendChild(b);}
+  $("huntxRescan").addEventListener("click",scan);
+  document.querySelectorAll('#huntxRescueToolbar [data-mode]').forEach(b=>b.addEventListener("click",()=>{mode=b.dataset.mode;render()}));
+  scan();
+  setInterval(()=>{if(!document.hidden)scan()},90000);
+ }
+ function render(){
+  const cloud=$("bubbleCloud");if(!cloud)return;
+  let list=rows.filter(t=>Number.isFinite(Number(t.change24h)));
+  if(mode==="gain")list=list.filter(t=>Number(t.change24h)>0).sort((a,b)=>Number(b.change24h)-Number(a.change24h));
+  else if(mode==="loss")list=list.filter(t=>Number(t.change24h)<0).sort((a,b)=>Number(a.change24h)-Number(b.change24h));
+  else list=rows.filter(t=>t.isNew||Number(t.ageMinutes)<=1440||t.ageMinutes==null);
+  if(!list.length&&rows.length)list=rows.slice(0,36);
+  cloud.innerHTML="";
+  if(!rows.length){cloud.innerHTML='<div class="bubbleLoading">No live token records returned yet.</div>';return;}
+  list.slice(0,60).forEach(t=>{
+   const b=document.createElement("button");b.className="tokenbubble";
+   const ch=Number(t.change24h),known=Number.isFinite(ch);
+   b.style.setProperty("--bc",known?(ch>=0?"#00e6a0":"#ff5c85"):"#28bfff");
+   b.innerHTML=(t.logo?'<img loading="lazy" src="'+String(t.logo).replace(/&/g,"&amp;").replace(/"/g,"&quot;")+'" onerror="this.style.display=\'none\'">':"")+'<span class="bp">'+(known?(ch>0?"+":"")+ch.toFixed(1)+"%":"NEW")+'</span><span class="bs"></span>';
+   b.querySelector(".bs").textContent=t.symbol||t.name||"TOKEN";
+   b.addEventListener("click",()=>details(t));cloud.appendChild(b);
+  });
+ }
+ async function scan(){
+  if(busy)return;busy=true;
+  set("crawlerStatus","CONNECTING · REQUESTING LIVE MULTI-CHAIN TOKEN DATA…");
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
+  try{
+   const r=await fetch(API+"/crawler/scan?limit=120&chain=all",{cache:"no-store",headers:{Accept:"application/json"},signal:controller.signal});
+   const d=await r.json();if(!r.ok)throw new Error(d.detail||("API HTTP "+r.status));
+   rows=Array.isArray(d.tokens)?d.tokens:[];
+   set("crawlerStatus",rows.length?"LIVE · "+rows.length+" TOKENS · "+(d.durationMs||"—")+"ms · "+new Date(d.scannedAt||Date.now()).toLocaleTimeString():"API CONNECTED · NO TOKEN RECORDS RETURNED");
+   set("crawlerCount",String(rows.length));set("crawlerSources",String(d.sourceCount??"—")+" public feeds");set("crawlerDuration",String(d.durationMs??"—")+" ms");set("crawlerNotice",d.notice||"Live public DEX data");
+   const latest=$("latestDiscoveries");if(latest){latest.innerHTML="";rows.slice(0,6).forEach(t=>{const p=document.createElement("div");p.className="coin";p.innerHTML='<div class="coinicon"></div><div><div class="coinname"></div><div class="sub"></div></div><div class="gain"></div>';p.querySelector(".coinicon").textContent=(t.symbol||"?").slice(0,3);p.querySelector(".coinname").textContent=t.name||t.symbol||"Token";p.querySelector(".sub").textContent=(t.chainId||"")+" · "+(t.source||"public feed");p.querySelector(".gain").textContent=Number.isFinite(Number(t.change24h))?Number(t.change24h).toFixed(1)+"%":"NEW";latest.appendChild(p)})}
+   render();
+   const frame=$("liveSpiderCrawler");if(frame&&frame.contentWindow)frame.contentWindow.postMessage({type:"huntx-discoveries",tokens:rows},location.origin);
+   set("crawlLive",rows.length?"LIVE DISCOVERY TRACE · "+rows.length+" RECORDS":"WAITING FOR LIVE DISCOVERIES");
+  }catch(e){
+   const msg=e.name==="AbortError"?"API REQUEST TIMED OUT":"API ERROR · "+String(e.message||e).slice(0,100);
+   set("crawlerStatus",msg+" · TAP SCAN TO RETRY");set("crawlLive","DISCOVERY API ERROR");
+   const cloud=$("bubbleCloud");if(cloud)cloud.innerHTML='<div class="bubbleLoading">'+msg.replace(/</g,"&lt;")+'</div>';
+  }finally{clearTimeout(timer);busy=false}
+ }
+ async function details(t){
+  const map=$("bubbleMap");if(!map)return;
+  let panel=$("huntxTokenDetails");if(!panel){panel=document.createElement("div");panel.id="huntxTokenDetails";panel.style.cssText="position:absolute;z-index:20;inset:8px;background:#040c18f7;border:1px solid #27bfff;border-radius:14px;padding:12px;overflow:auto;color:#eafaff";map.appendChild(panel)}
+  panel.style.display="block";panel.innerHTML='<button id="huntxClose" style="float:right;background:#102438;color:white;border:1px solid #28506a;border-radius:8px;padding:6px">CLOSE</button><h3></h3><div id="huntxPrice"></div><div id="huntxFrames" style="display:flex;gap:5px;flex-wrap:wrap;margin:12px 0"></div><div id="huntxCandles" style="min-height:150px;border:1px solid #16415a;border-radius:9px;padding:8px">Loading real OHLCV…</div>';
+  panel.querySelector("h3").textContent=(t.name||t.symbol||"Token")+" · "+(t.chainId||"");
+  panel.querySelector("#huntxPrice").textContent="Price "+(t.priceUsd?"$"+t.priceUsd:"not reported")+" · 24h "+(t.change24h??"not reported")+"% · liquidity "+(t.liquidityUsd?"$"+Number(t.liquidityUsd).toLocaleString():"not reported");
+  $("huntxClose").onclick=()=>panel.style.display="none";
+  ["1m","5m","15m","30m","1h","4h","12h","1d"].forEach(tf=>{const b=document.createElement("button");b.textContent=tf;b.style.cssText="background:#09233a;color:#dffaff;border:1px solid #176083;border-radius:8px;padding:6px 9px";b.onclick=()=>chart(t,tf);$("huntxFrames").appendChild(b)});
+  if(t.pairAddress)chart(t,"1h");else $("huntxCandles").textContent="No indexed pool address is available for this token yet.";
+ }
+ async function chart(t,tf){
+  const target=$("huntxCandles");if(!target)return;target.textContent="Loading real "+tf+" candles…";
+  try{
+   const url=API+"/crawler/chart/"+encodeURIComponent(t.chainId)+"/"+encodeURIComponent(t.pairAddress)+"?timeframe="+tf+"&limit=120";
+   const r=await fetch(url,{cache:"no-store"}),d=await r.json();if(!r.ok)throw new Error(d.detail||"Chart HTTP "+r.status);
+   const c=d.candles||[];if(!c.length){target.textContent="No historical "+tf+" candles are available for this pool yet.";return;}
+   const vals=c.flatMap(x=>[Number(x.low),Number(x.high)]).filter(Number.isFinite),lo=Math.min(...vals),hi=Math.max(...vals),range=hi-lo||1;
+   const w=700,h=190,step=w/c.length,body=Math.max(2,step*.55);
+   const shapes=c.map((x,i)=>{const y=v=>h-8-(Number(v)-lo)/range*(h-16),up=Number(x.close)>=Number(x.open),color=up?"#00e6a0":"#ff5c85";return '<line x1="'+(i*step+step/2)+'" x2="'+(i*step+step/2)+'" y1="'+y(x.high)+'" y2="'+y(x.low)+'" stroke="'+color+'"/><rect x="'+(i*step+(step-body)/2)+'" y="'+Math.min(y(x.open),y(x.close))+'" width="'+body+'" height="'+Math.max(1,Math.abs(y(x.open)-y(x.close)))+'" fill="'+color+'"/>'}).join("");
+   target.innerHTML='<div style="font-size:10px;color:#73dfff;margin-bottom:6px">REAL '+tf.toUpperCase()+' OHLCV · '+c.length+' CANDLES</div><svg viewBox="0 0 '+w+' '+h+'" style="width:100%;height:180px"><g>'+shapes+'</g></svg>';
+  }catch(e){target.textContent="Chart feed error: "+String(e.message||e).slice(0,120)}
+ }
+ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init,{once:true});else init();
+})();
 </script></body></html>+Number(((w.allTimeObserved||{}).netBuyVolumeUsd) ?? w.netBuyVolumeUsd ?? 0).toFixed(2);
    right.style.color=Number(w.netBuyVolumeUsd)>=0?'#00e6a0':'#ff7089';
    row.append(left,right);target.appendChild(row);
