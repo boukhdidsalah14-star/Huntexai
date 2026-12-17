@@ -283,7 +283,7 @@ function AppContent(){
    {[["gain","GAINERS"],["loss","LOSERS"],["new","NEW"]].map(([mode,label])=><Pressable key={mode} onPress={()=>{setMarketMode(mode);setSelectedToken(null);scanSpider(mode)}} style={{flex:1,minWidth:0,paddingVertical:10,paddingHorizontal:3,borderRadius:13,borderWidth:1,borderColor:marketMode===mode?"#4cc9f0":"#1b354a",backgroundColor:marketMode===mode?"#4cc9f0":"#071827",alignItems:"center",justifyContent:"center",shadowColor:marketMode===mode?"#4cc9f0":"#000",shadowOpacity:marketMode===mode?.35:0,shadowRadius:8,elevation:marketMode===mode?2:0}}><Text numberOfLines={1} adjustsFontSizeToFit style={{fontSize:9,fontWeight:"900",color:marketMode===mode?"#04101f":"#9bb5c8"}}>{label}</Text></Pressable>)}
   </View>
   <View style={{flexDirection:"row",flexWrap:"wrap",justifyContent:"center",gap:9,minHeight:95}}>
-   {marketRows.slice().sort((a,b)=>marketUnranked?0:marketMode==="gain"?Number(b.change24h)-Number(a.change24h):marketMode==="loss"?Number(a.change24h)-Number(b.change24h):Number(a.ageMinutes??999999)-Number(b.ageMinutes??999999)).map((t,i)=>{
+   {marketRows.slice().sort((a,b)=>marketMode==="gain"?Number(b.change24h)-Number(a.change24h):marketMode==="loss"?Number(a.change24h)-Number(b.change24h):Number(a.ageMinutes??999999)-Number(b.ageMinutes??999999)).map((t,i)=>{
     const selected=selectedToken&&selectedToken.chainId===t.chainId&&selectedToken.tokenAddress===t.tokenAddress;
     const positive=Number(t.change24h)>=0;
     const tone=marketMode==="loss"?"#ff5575":marketMode==="new"?"#55dfff":"#00e6a0";
