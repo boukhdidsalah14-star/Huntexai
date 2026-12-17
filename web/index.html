@@ -78,7 +78,7 @@ function selectNav(name){
  document.getElementById('sectionlabel').textContent=name.toUpperCase()+' · HUNTX AI';
  const panel=document.getElementById('modulePanel'),notice=document.getElementById('notice');
  panel.innerHTML='';panel.style.display='none';
- notice.textContent='Live multi-chain discovery and token research are connected. Wallet snapshots use public Solana data; cross-pool wallet history records public trades when token details are opened. Official X search is implemented but requires X_BEARER_TOKEN. Secure accounts, billing and live trading remain unconnected.';
+ notice.textContent='Live multi-chain discovery and token research are connected. Wallet snapshots use public Solana data; cross-pool wallet history records public trades when token details are opened. Official X search is implemented but requires X_BEARER_TOKEN. Secure email accounts and server-verified trial access are connected. Billing, official X access and live trading still need provider setup.';
  if(name==='Home'||name==='Spider Search'||name==='Memecoin Discovery'){window.scrollTo({top:0,behavior:'smooth'});return;}
  panel.style.display='block';
  if(name==='Wallet Finder'){
@@ -159,6 +159,8 @@ function selectNav(name){
    }catch(e){out.textContent=String(e.message||e);sendModuleCrawler('global',[])}
    finally{btn.disabled=false}
   };
+ }else if(name==='Account'){
+  panel.innerHTML='<div class="panel"><div class="panelhead">HUNTX AI ACCOUNT <span class="view">SECURE EMAIL LOGIN</span></div><p class="sub">Create an account or sign in. Your 10-day research trial is tracked by the HUNTX backend, not by a browser-only timer. Premium trading access requires a verified subscription.</p><iframe title="HUNTX secure account" src="/auth.html" style="display:block;width:100%;height:650px;border:1px solid #153b55;border-radius:14px;background:#030711"></iframe></div>';
  }else if(name==='Watchlists'){
   const saved=JSON.parse(localStorage.getItem('huntx_watchlist')||'[]');
   panel.innerHTML='<div class="panel"><div class="panelhead">Watchlists <span class="view">SAVED ON THIS DEVICE</span></div><p class="sub">Save tickers or contract addresses for quick research. This list is local to this browser until secure accounts are connected.</p><div class="moduleForm"><input id="watchInput" class="moduleInput" placeholder="Ticker or contract address"><button id="watchAdd" class="moduleBtn">Add</button></div><div id="watchItems"></div></div>';
