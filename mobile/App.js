@@ -1,5 +1,5 @@
 import React,{useState,useEffect,useRef} from "react";
-import {SafeAreaView,ScrollView,View,Text,Image,Pressable,TextInput,Linking,BackHandler,StyleSheet,Animated,Easing} from "react-native";
+import {SafeAreaView,ScrollView,View,Text,Image,Pressable,TextInput,Linking,BackHandler,StyleSheet,Animated,Easing,Modal} from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { WebView } from "react-native-webview";
 
@@ -98,8 +98,33 @@ function AppContent(){
  const [portfolioAmount,setPortfolioAmount]=useState("");
  const [portfolioStatus,setPortfolioStatus]=useState("");
  const [portfolioBusy,setPortfolioBusy]=useState(false);
- const [paid,setPaid]=useState(false),[trial,setTrial]=useState(true),[daysLeft,setDaysLeft]=useState(10);
- useEffect(()=>{let alive=true;(async()=>{try{let raw=await AsyncStorage.getItem("huntx_trial_started_at");let start=raw?Number(raw):Date.now();if(!raw)await AsyncStorage.setItem("huntx_trial_started_at",String(start));const remaining=Math.max(0,10-Math.floor((Date.now()-start)/86400000));if(alive){setDaysLeft(remaining);setTrial(remaining>0)}}catch(e){if(alive){setDaysLeft(10);setTrial(true)}}})();return()=>{alive=false}},[]);
+ const [paid,setPaid]=useState(false),[trial,setTrial]=useState(false),[daysLeft,setDaysLeft]=useState(0);
+ const [authOpen,setAuthOpen]=useState(false),[authUrl,setAuthUrl]=useState("https://huntx-ai-visual-preview.onrender.com/auth.html");
+ const [authToken,setAuthToken]=useState(""),[authUser,setAuthUser]=useState(null),[authStatus,setAuthStatus]=useState("Sign in to start your secure 10-day research trial.");
+ async function loadEntitlements(token){
+   const response=await fetch("https://huntx-ai-api.onrender.com/me/entitlements",{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});
+   const data=await response.json();if(!response.ok)throw new Error(data.detail||"Could not verify account access.");
+   setPaid(!!data.paid);setTrial(!!data.trial_active);setDaysLeft(Math.ceil(Number(data.trial_days||0)));
+   setAuthUser({id:data.id,email:data.email});setAuthStatus(data.paid?"PREMIUM SUBSCRIPTION ACTIVE":data.trial_active?"RESEARCH TRIAL ACTIVE":"TRIAL ENDED · PREMIUM REQUIRED");
+   return data;
+ }
+ async function handleAuthMessage(event){
+   try{
+     const message=JSON.parse(event.nativeEvent.data||"{}");
+     if(message.type==="authenticated"&&message.token){
+       await AsyncStorage.setItem("huntx_auth_token",message.token);setAuthToken(message.token);
+       setAuthUser(message.user||null);await loadEntitlements(message.token);setAuthOpen(false);
+     }else if(message.type==="signed_out"){
+       await AsyncStorage.removeItem("huntx_auth_token");setAuthToken("");setAuthUser(null);setPaid(false);setTrial(false);setDaysLeft(0);
+       setAuthStatus("Signed out. Sign in to access your HUNTX account.");setAuthOpen(false);
+     }
+   }catch(error){setAuthStatus(String(error.message||"Could not process account session."));}
+ }
+ useEffect(()=>{let alive=true;(async()=>{
+   try{const token=await AsyncStorage.getItem("huntx_auth_token");if(!token)return;
+     if(alive){setAuthToken(token);await loadEntitlements(token);}
+   }catch(error){if(alive){await AsyncStorage.removeItem("huntx_auth_token");setAuthToken("");setAuthUser(null);setPaid(false);setTrial(false);setDaysLeft(0);setAuthStatus("Your session expired. Sign in again.");}}
+ })();return()=>{alive=false}},[]);
  useEffect(()=>{AsyncStorage.getItem("huntx_portfolio_v1").then(raw=>{if(raw){const parsed=JSON.parse(raw);if(Array.isArray(parsed))setPortfolio(parsed)}}).catch(()=>{});},[]);
  async function savePortfolio(next){setPortfolio(next);try{await AsyncStorage.setItem("huntx_portfolio_v1",JSON.stringify(next));setPortfolioStatus("PORTFOLIO SAVED ON THIS DEVICE");}catch(e){setPortfolioStatus("Could not save portfolio on this device.");}}
  async function addPortfolioAsset(){
@@ -380,7 +405,14 @@ function AppContent(){
   {["Read-only connection until permissions are verified","Per-trade and daily loss limits","Pause and emergency stop controls","Live order status and trade history"].map(x=><View style={s.row} key={x}><Text style={s.check}>◈</Text><Text style={s.feature}>{x}</Text></View>)}
   <Text style={s.mutedSmall}>Automatic trading remains unavailable until secure exchange authorisation, risk controls and order monitoring are implemented and tested.</Text>
  </View>}
-{activeTab==="account"&&<> <Text style={s.section}>STANDARD ACCESS {trial&&!paid?"· "+daysLeft+" DAYS LEFT":""}</Text>
+{activeTab==="account"&&<> 
+ <View style={s.hero}>
+  <Text style={s.h2}>HUNTX ACCOUNT</Text>
+  <Text style={s.muted}>{authUser?"Signed in as "+(authUser.email||"HUNTX member"):"Sign in or create an account to start your research trial and sync your access."}</Text>
+  <View style={s.statusPanel}><Text style={s.statusEyebrow}>ACCOUNT ACCESS</Text><Text style={s.statusTitle}>{authStatus}</Text><Text style={s.mutedSmall}>{paid?"All standard and premium features are enabled.":trial?"Your 10-day trial covers discovery, research and portfolio tools. Trading features require a paid subscription.":"Sign in to check your account entitlement."}</Text></View>
+  <Pressable style={s.button} onPress={()=>{setAuthUrl("https://huntx-ai-visual-preview.onrender.com/auth.html");setAuthOpen(true)}}><Text style={s.btnText}>{authUser?"MANAGE ACCOUNT / SIGN OUT":"SIGN IN / CREATE ACCOUNT"}</Text></Pressable>
+ </View>
+ <Text style={s.section}>STANDARD ACCESS {trial&&!paid?"· "+daysLeft+" DAYS LEFT":""}</Text>
  {standard.map((x,i)=><View style={s.row} key={x}><Text style={s.check}>◈</Text><Text style={s.feature}>{x}</Text><Text style={s.status}>{allowed?"AVAILABLE":"LOCKED"}</Text></View>)}
  {!allowed&&<View style={s.lock}><Text style={s.h2}>Trial ended</Text><Text style={s.muted}>Subscribe to restore standard access and unlock premium trading tools.</Text></View>}
  <Text style={s.section}>TRADING PREMIUM</Text>
@@ -391,6 +423,15 @@ function AppContent(){
 </>}
 
  </ScrollView></View>
+ <Modal visible={authOpen} animationType="slide" onRequestClose={()=>setAuthOpen(false)}>
+  <SafeAreaView style={{flex:1,backgroundColor:"#030711"}}>
+   <View style={{height:48,flexDirection:"row",alignItems:"center",justifyContent:"space-between",paddingHorizontal:14,borderBottomWidth:1,borderBottomColor:"#16344b"}}>
+    <Text style={{color:"#eaf8ff",fontWeight:"900",letterSpacing:1}}>HUNTX ACCOUNT</Text>
+    <Pressable onPress={()=>setAuthOpen(false)}><Text style={{color:"#55eaff",fontWeight:"900",padding:8}}>CLOSE</Text></Pressable>
+   </View>
+   <WebView source={{uri:authUrl}} javaScriptEnabled domStorageEnabled sharedCookiesEnabled thirdPartyCookiesEnabled originWhitelist={["*"]} onMessage={handleAuthMessage} />
+  </SafeAreaView>
+ </Modal>
  <View style={s.bottomNav}>
   {[
    {key:"home",label:"HOME",glyph:"⌂"},{key:"market",label:"MARKET",glyph:"◉"},{key:"intel",label:"INTEL",glyph:"⌕"},{key:"signals",label:"SIGNALS",glyph:"⌁"},{key:"auto",label:"AUTO",glyph:"⚡"},{key:"account",label:"ACCOUNT",glyph:"◎"}
