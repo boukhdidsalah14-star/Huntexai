@@ -225,8 +225,10 @@ async function refreshTokens(){
  document.getElementById('spiderScan').disabled=true;
  try{
   const url=q?API_BASE+'/crawler/search?q='+encodeURIComponent(q)+'&chain=all&limit=100':mode==='new'?API_BASE+'/crawler/new-launches?limit=120&chain=all&max_age_hours=24':API_BASE+'/crawler/scan?limit=120&chain=all';
-  const response=await fetch(url,{cache:'no-store'});
-  const data=await response.json();
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),25000);
+  let response,data;
+  try{response=await fetch(url,{cache:'no-store',signal:controller.signal});data=await response.json();}
+  finally{clearTimeout(timeout)}
   if(!response.ok)throw Error(data.detail||'Crawler API HTTP '+response.status);
   if(data.ok===false)throw Error(data.detail||'No live source response');
   tokens=(data.tokens||[]).map(t=>({...t,change24h:typeof t.change24h==='number'?t.change24h:Number(t.change24h)}));
