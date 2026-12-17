@@ -5,6 +5,10 @@ on:
     paths:
       - "mobile/**"
       - ".github/workflows/android-apk.yml"
+  pull_request:
+    paths:
+      - "mobile/**"
+      - ".github/workflows/android-apk.yml"
 jobs:
   build:
     runs-on: ubuntu-latest
