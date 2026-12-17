@@ -489,11 +489,11 @@ function AppContent(){
   <Text style={s.section}>SIGNAL HISTORY</Text><Text style={s.scanStatus}>{signalHistoryStatus}</Text>
   {signalHistory.map(item=><View key={String(item.signal_id||item.id)} style={s.row}>{item.logo?<Image source={{uri:item.logo}} style={{width:32,height:32,borderRadius:16,marginRight:9}}/>:null}<View style={{flex:1}}><Text style={s.feature}>{item.symbol||"Unknown"} · {item.setup==="LONG_SETUP"?"LONG":"EXIT"}</Text><Text style={s.mutedSmall}>{item.chain_id} · {item.timeframe} · {item.strategy||"SMA 9/21"}</Text><Text style={s.mutedSmall}>Reference {item.reference_price?"$"+Number(item.reference_price).toPrecision(7):"—"} · Current {item.current_price?"$"+Number(item.current_price).toPrecision(7):"—"}</Text><Text style={s.mutedSmall}>{item.detected_at||item.created_at||"Time unavailable"} · {item.return_percent==null?"No live return yet":(Number(item.return_percent)>=0?"+":"")+Number(item.return_percent).toFixed(2)+"% since signal"}</Text></View><Text style={[s.status,{color:item.return_percent==null?"#55eaff":Number(item.return_percent)>=0?"#00e6a0":"#ff6680"}]}>{item.outcome_status||"TRACKING"}</Text></View>)}
   {!signalHistory.length&&<Text style={s.mutedSmall}>No saved signals yet. Each successful scan adds its actual detections. A signal is not an executed trade.</Text>}
-  <Text style={s.mutedSmall}>Signals are technical observations, not financial advice or guaranteed outcomes. Public DEX data can be delayed or manipulated. EXIT SETUP is not a short-sale instruction. Automatic execution is not connected.</Text>
+  <Text style={s.mutedSmall}>Signals are technical observations, not financial advice or guaranteed outcomes. Public DEX data can be delayed or manipulated. EXIT SETUP is not a short-sale instruction. Signals are not automatically traded. Every swap still requires approval in the connected wallet.</Text>
  </View>}
 {activeTab==="auto"&&<View style={s.hero}>
   <Text style={s.h2}>Automatic Trading</Text><Text style={s.muted}>You control your own risk settings. Choose the maximum amount per trade, how many positions can be open at once, and your daily loss stop.</Text>
-  <View style={s.statusPanel}><Text style={s.statusEyebrow}>EXECUTION STATUS</Text><Text style={s.statusTitle}>NO WALLET CONNECTED</Text><Text style={s.mutedSmall}>Your limits can be configured now. Wallet-approved Jupiter swaps are available after Phantom SDK setup. Background unattended automation is still disabled.</Text></View>
+  <View style={s.statusPanel}><Text style={s.statusEyebrow}>EXECUTION STATUS</Text><Text style={s.statusTitle}>{isLoggedIn&&walletAddress?"PHANTOM WALLET READY":"NO WALLET CONNECTED"}</Text><Text style={s.mutedSmall}>Your limits can be configured now. Wallet-approved Jupiter swaps are available after Phantom SDK setup. Background unattended automation is still disabled.</Text></View>
   <Text style={s.section}>SOLANA WALLET · PHANTOM</Text>
   <View style={s.statusPanel}>
    <Text style={s.statusEyebrow}>SELF-CUSTODY WALLET</Text>
@@ -556,7 +556,7 @@ function AppContent(){
  <Text style={s.section}>TRADING PREMIUM</Text>
  {premium.map(x=><View style={s.row} key={x}><Text style={s.check}>✦</Text><Text style={s.feature}>{x}</Text><Text style={s.status}>{paid?"ACTIVE":"PAID"}</Text></View>)}
  <Text style={s.mutedSmall}>Premium access is granted only after verified subscription confirmation. Billing is not connected in this build.</Text>
- <Text style={s.foot}>The 10-day trial is tracked by the HUNTX backend after verified email sign-in. Subscription billing and live order execution are not connected yet.</Text>
+ <Text style={s.foot}>The 10-day trial is tracked by the HUNTX backend after verified email sign-in. Subscription billing is not connected. Wallet-approved Jupiter swaps are available after Phantom SDK setup; unattended background trading is not enabled.</Text>
 
 </>}
 
