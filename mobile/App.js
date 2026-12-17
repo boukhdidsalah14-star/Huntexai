@@ -1,6 +1,7 @@
 import React,{useState,useEffect,useRef} from "react";
 import {SafeAreaView,ScrollView,View,Text,Image,Pressable,TextInput,Linking,BackHandler,StyleSheet,Animated,Easing} from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { WebView } from "react-native-webview";
 
 const standard=["AI Spider Search Engine","Meme Coin Discovery","Wallet Analysis","Token Research","Market Intelligence","Portfolio Tools"];
 const premium=["Trading Signals","Automatic Trading","Advanced Trading","Premium Analytics"];
@@ -51,26 +52,14 @@ function Spider3D(){
 }
 
 function SpiderRadar({tokens=[],records=null,mode="token"}){
- const progress=useRef(new Animated.Value(0)).current;
- const sweep=useRef(new Animated.Value(0)).current;
- const documentDrift=useRef(new Animated.Value(0)).current;
- const [size,setSize]=useState({width:0,height:0});
- const points=[{x:5,y:16},{x:18,y:38},{x:33,y:12},{x:47,y:51},{x:61,y:20},{x:76,y:43},{x:94,y:12},{x:88,y:76},{x:68,y:88},{x:49,y:76},{x:28,y:91},{x:10,y:72},{x:36,y:58},{x:57,y:39},{x:78,y:10},{x:15,y:8},{x:43,y:28},{x:70,y:63}];
- const edges=[[0,1],[0,15],[1,2],[1,11],[1,12],[2,3],[2,15],[2,16],[3,4],[3,9],[3,12],[3,13],[4,5],[4,13],[4,16],[4,14],[5,6],[5,7],[5,13],[5,17],[6,14],[6,7],[7,8],[7,17],[8,9],[8,17],[9,10],[9,12],[9,13],[10,11],[10,12],[11,12],[12,16],[13,16],[13,17],[14,17]];
- const stops=[...points,points[0]],inputRange=stops.map((_,i)=>i/(stops.length-1));
- useEffect(()=>{const loop=Animated.loop(Animated.sequence([Animated.timing(progress,{toValue:1,duration:Math.max(4500,19000/Math.min(Math.max(feed.length,1),4)),easing:Easing.linear,useNativeDriver:true}),Animated.timing(progress,{toValue:0,duration:1,useNativeDriver:true})]));const scan=Animated.loop(Animated.sequence([Animated.timing(sweep,{toValue:1,duration:3600,easing:Easing.linear,useNativeDriver:true}),Animated.timing(sweep,{toValue:0,duration:1,useNativeDriver:true})]));loop.start();scan.start();return()=>{loop.stop();scan.stop()}},[progress,sweep]);
- const x=progress.interpolate({inputRange,outputRange:stops.map(n=>n.x/100*size.width-17)});
- const y=progress.interpolate({inputRange,outputRange:stops.map(n=>n.y/100*size.height-16)});
+ const webRef=useRef(null);
+ const [loaded,setLoaded]=useState(false);
  const feed=Array.isArray(records)?records:tokens;
- const rows=feed.length?feed.slice(0,24).map((t,i)=>{const label=mode==="wallet"?(t?.symbol||t?.name||"WALLET RECORD"):mode==="twitter"?(t?.author||t?.username||"PUBLIC X POST"):mode==="global"?(t?.symbol||t?.name||t?.type||"SEARCH RESULT"):(t?.symbol||t?.name||"ASSET");const detail=mode==="wallet"?(t?.mint||t?.signature||t?.address||""):mode==="twitter"?(t?.text||t?.url||""):mode==="global"?(t?.tokenAddress||t?.text||t?.address||""):(t?.tokenAddress||t?.pairAddress||"");const metric=mode==="wallet"?(t?.amount!=null?"amount "+t.amount:t?.success!=null?(t.success?"confirmed":"failed"):""):mode==="twitter"?(t?.createdAt||""):(t?.liquidityUsd!=null?"liquidity $"+Number(t.liquidityUsd).toLocaleString():"");return {key:String(i),head:"["+String(i+1).padStart(3,"0")+"] "+String(t?.chainId||t?.source||mode.toUpperCase())+" / ",symbol:String(label).toUpperCase(),tail:(detail?" · "+String(detail).slice(0,42):"")+(metric?" · "+metric:"")}}):[{key:"waiting",head:"[LIVE FEED] ",symbol:"AWAITING VERIFIED RECORDS",tail:" · no source records returned yet"}];
- return <View style={s.radar} onLayout={e=>setSize({width:e.nativeEvent.layout.width,height:e.nativeEvent.layout.height})}>
-  <Animated.View pointerEvents="none" style={[s.sourcePage,{transform:[{translateY:documentDrift.interpolate({inputRange:[0,1],outputRange:[0,-42]})}]}]}>{rows.map((r,i)=><Text key={r.key} numberOfLines={1} style={s.sourceLine}>{r.head}<Text style={i%4===0?s.sourceHot:i%4===1?s.sourceBlue:i%4===2?s.sourceViolet:s.sourceOrange}>{r.symbol}</Text>{r.tail}</Text>)}</Animated.View>
-  {edges.map((edge,i)=>{const p=points[edge[0]],q=points[edge[1]],dx=(q.x-p.x)/100*size.width,dy=(q.y-p.y)/100*size.height;return <View key={"web"+i} pointerEvents="none" style={[s.webThread,{left:(p.x+q.x)/200*size.width-Math.sqrt(dx*dx+dy*dy)/2,top:(p.y+q.y)/200*size.height-.5,width:Math.sqrt(dx*dx+dy*dy),transform:[{rotate:Math.atan2(dy,dx)+"rad"}],backgroundColor:i%9===0?"#bd56d9":i%4===0?"#405b9e":"#344b82",opacity:i%5===0?.82:.55}]}/>})}
-  {points.filter((_,i)=>i%2===0).map((p,i)=>{const logoRows=feed.filter(t=>t&&(t.logo||t.image));const item=logoRows.length?logoRows[i%logoRows.length]:null;const logo=item&&(item.logo||item.image);const symbol=item&&(item.symbol||item.name||"Record");return <View key={"point"+i} pointerEvents="none" style={[s.webNode,{left:p.x+"%",top:p.y+"%",width:23,height:23,marginLeft:-11.5,marginTop:-11.5,borderRadius:12,borderWidth:1.2,borderColor:i%4===0?"#e64bce":"#648bd0",backgroundColor:"#071326",overflow:"hidden",alignItems:"center",justifyContent:"center",shadowColor:i%4===0?"#e64bce":"#36cfff",shadowOpacity:.8,shadowRadius:7,elevation:3}]}>{logo?<Image source={{uri:logo}} accessibilityLabel={String(symbol||"record")+" logo"} style={{width:19,height:19,borderRadius:10}} resizeMode="cover"/>:<Text style={{color:"#74eaff",fontSize:10,fontWeight:"900"}}>{mode==="twitter"?"𝕏":mode==="wallet"?"◈":mode==="global"?"⌕":"✦"}</Text>}</View>})}
-  {[{x:12,y:17,w:20,c:"#e82acb"},{x:48,y:37,w:24,c:"#267fe9"},{x:70,y:67,w:17,c:"#8a42d8"},{x:27,y:81,w:25,c:"#ec8746"},{x:77,y:13,w:15,c:"#e82acb"}].map((h,i)=><View key={"hl"+i} pointerEvents="none" style={[s.textHighlight,{left:h.x+"%",top:h.y+"%",width:h.w+"%",backgroundColor:h.c}]}/>)}
-  <Animated.View style={[s.spiderTrace,{transform:[{translateX:x},{translateY:y}]}]}><View style={{transform:[{scale:.22}]}}><Spider3D/></View></Animated.View>
-  <Animated.View pointerEvents="none" style={[s.scanBeam,{transform:[{translateX:sweep.interpolate({inputRange:[0,1],outputRange:[-180,size.width+180]})},{rotate:"-35deg"}]}]}/>
-  <Text style={s.scan}>LIVE SOURCE TRACE · {feed.length} RECORDS · FOLLOWING LINKED NODES</Text>
+ const payload=JSON.stringify(feed.slice(0,100)).replace(/</g,"\\u003c");
+ const sendFeed=()=>webRef.current?.injectJavaScript(`if(window.huntxSetDiscoveries){window.huntxSetDiscoveries(${payload});}true;`);
+ useEffect(()=>{if(loaded)sendFeed()},[loaded,records,tokens,mode]);
+ return <View style={{height:300,width:"100%",overflow:"hidden",borderRadius:14,backgroundColor:"#000",borderWidth:1,borderColor:"#173247"}}>
+  <WebView ref={webRef} source={{uri:"https://huntx-ai-visual-preview.onrender.com/spider-crawler.html"}} style={{backgroundColor:"#000"}} javaScriptEnabled domStorageEnabled scrollEnabled={false} bounces={false} originWhitelist={["*"]} onLoadEnd={()=>{setLoaded(true);setTimeout(sendFeed,120)}} />
  </View>;
 }
 
