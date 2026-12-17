@@ -137,7 +137,7 @@ function AppContent(){
  }
  const portfolioValue=portfolio.reduce((sum,item)=>sum+(Number(item.amount)||0)*(Number(item.priceUsd)||0),0);
  const allowed=paid||trial;
- const marketFilteredTokens=crawlerTokens.filter(t=>marketMode==="gain"?Number.isFinite(Number(t.change24h))&&Number(t.change24h)>0:marketMode==="loss"?Number.isFinite(Number(t.change24h))&&Number(t.change24h)<0:(t.isNew===true||(Number.isFinite(Number(t.ageMinutes))&&Number(t.ageMinutes)<=1440)));
+ const marketFilteredTokens=crawlerTokens.filter(t=>marketMode==="gain"?t.change24h!=null&&Number.isFinite(Number(t.change24h))&&Number(t.change24h)>0:marketMode==="loss"?t.change24h!=null&&Number.isFinite(Number(t.change24h))&&Number(t.change24h)<0:(t.isNew===true||(t.ageMinutes!=null&&Number.isFinite(Number(t.ageMinutes))&&Number(t.ageMinutes)<=1440)));
  const marketUnranked=marketFilteredTokens.length===0&&crawlerTokens.length>0;
  const marketRows=(marketUnranked?crawlerTokens:marketFilteredTokens).slice(0,30);
 
@@ -229,22 +229,23 @@ function AppContent(){
  <View style={s.hero}>
   <Text style={s.h2}>LIVE TOKEN MARKET</Text>
   <Text style={s.muted}>Live multi-chain memecoin bubbles from public DEX discovery feeds. Tap any coin to inspect its market data and real historical candles.</Text>
+  <View style={s.searchRow}><TextInput value={spiderQuery} onChangeText={setSpiderQuery} placeholder="Search token / contract" placeholderTextColor="#68839a" style={[s.input,{flex:1,marginBottom:0,marginTop:10}]}/><Pressable style={[s.scanButton,crawlerBusy&&{opacity:.55}]} disabled={crawlerBusy} onPress={scanSpider}><Text style={s.btnText}>{crawlerBusy?"…":"SCAN"}</Text></Pressable></View>
   <View style={{flexDirection:"row",gap:7,marginVertical:12}}>
-   {[["gain","GAINERS"],["loss","LOSERS"],["new","NEW LAUNCHES"]].map(([mode,label])=><Pressable key={mode} onPress={()=>setMarketMode(mode)} style={{flex:1,paddingVertical:9,paddingHorizontal:4,borderRadius:9,borderWidth:1,borderColor:marketMode===mode?"#00cfff":"#1b354a",backgroundColor:marketMode===mode?"#07304a":"#081522",alignItems:"center"}}><Text style={{fontSize:9,fontWeight:"900",color:marketMode===mode?"#8defff":"#9bb5c8"}}>{label}</Text></Pressable>)}
+   {[["gain","GAINERS"],["loss","LOSERS"],["new","NEW LAUNCHES"]].map(([mode,label])=><Pressable key={mode} onPress={()=>setMarketMode(mode)} style={{flex:1,paddingVertical:9,paddingHorizontal:4,borderRadius:13,borderWidth:1,borderColor:marketMode===mode?"#4cc9f0":"#1b354a",backgroundColor:marketMode===mode?"#4cc9f0":"#071827",alignItems:"center",shadowColor:marketMode===mode?"#4cc9f0":"#000",shadowOpacity:marketMode===mode?.35:0,shadowRadius:8,elevation:marketMode===mode?2:0}}><Text style={{fontSize:9,fontWeight:"900",color:marketMode===mode?"#04101f":"#9bb5c8"}}>{label}</Text></Pressable>)}
   </View>
   <View style={{flexDirection:"row",flexWrap:"wrap",justifyContent:"center",gap:9,minHeight:95}}>
    {marketRows.slice().sort((a,b)=>marketUnranked?0:marketMode==="gain"?Number(b.change24h)-Number(a.change24h):marketMode==="loss"?Number(a.change24h)-Number(b.change24h):Number(a.ageMinutes??999999)-Number(b.ageMinutes??999999)).map((t,i)=>{
     const selected=selectedToken&&selectedToken.chainId===t.chainId&&selectedToken.tokenAddress===t.tokenAddress;
     const positive=Number(t.change24h)>=0;
     const tone=marketUnranked?"#7d9bb3":marketMode==="loss"?"#ff5575":marketMode==="new"?"#55dfff":"#00e6a0";
-    return <Pressable key={String(t.chainId)+":"+String(t.tokenAddress||i)} onPress={()=>{setSelectedToken(t);setSelectedTimeframe("1h")}} style={{width:78,height:78,borderRadius:40,borderWidth:selected?3:1.5,borderColor:selected?"#ffffff":tone,backgroundColor:"#071523",alignItems:"center",justifyContent:"center",padding:5,shadowColor:tone,shadowOpacity:.55,shadowRadius:7,elevation:3}}>
-     {t.logo?<Image source={{uri:t.logo}} style={{width:27,height:27,borderRadius:14,marginBottom:2}}/>:<Text style={{color:"#8cecff",fontSize:18}}>✦</Text>}
-     <Text numberOfLines={1} style={{color:"#e9faff",fontSize:10,fontWeight:"900",maxWidth:66}}>{t.symbol||t.name||"TOKEN"}</Text>
+    return <Pressable key={String(t.chainId)+":"+String(t.tokenAddress||i)} onPress={()=>{setSelectedToken(t);setSelectedTimeframe("1h")}} style={{width:68,height:68,borderRadius:34,borderWidth:selected?2.5:1.5,borderColor:selected?"#ffffff":tone,backgroundColor:"#07101f",alignItems:"center",justifyContent:"center",padding:4,shadowColor:tone,shadowOpacity:.72,shadowRadius:11,elevation:5}}>
+     {t.logo?<Image source={{uri:t.logo}} style={{width:25,height:25,borderRadius:13,marginBottom:2}}/>:<Text style={{color:"#8cecff",fontSize:18}}>✦</Text>}
+     <Text numberOfLines={1} style={{color:"#e9faff",fontSize:10,fontWeight:"900",maxWidth:60}}>{t.symbol||t.name||"TOKEN"}</Text>
      <Text style={{color:t.isNew&&marketMode==="new"?"#55dfff":positive?"#00e6a0":"#ff6680",fontSize:9,fontWeight:"900"}}>{marketUnranked?"DATA PENDING":marketMode==="new"&&t.isNew?"NEW":(positive?"+":"")+Number(t.change24h||0).toFixed(1)+"%"}</Text>
     </Pressable>
    })}
    {!crawlerTokens.length&&<Text style={s.mutedSmall}>Waiting for the first live market scan. Use SCAN above to retry.</Text>}
-   {crawlerTokens.length>0&&!crawlerTokens.some(t=>marketMode==="gain"?Number(t.change24h)>0:marketMode==="loss"?Number(t.change24h)<0:(t.isNew===true||(Number.isFinite(Number(t.ageMinutes))&&Number(t.ageMinutes)<=1440)))&&<Text style={s.mutedSmall}>No tokens match this category in the latest live scan.</Text>}
+   
   </View>
   {selectedToken&&<View style={{marginTop:16,padding:12,borderRadius:13,borderWidth:1,borderColor:"#176083",backgroundColor:"#040d18"}}>
    <View style={{flexDirection:"row",alignItems:"center",gap:9}}>
