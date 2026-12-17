@@ -270,7 +270,7 @@ def _risk_guard(db,user_id,amount_usd):
     policy=_get_or_create_risk(db,user_id)
     now=datetime.now(timezone.utc)
     open_count=db.query(TradeRecord).filter(TradeRecord.user_id==user_id,TradeRecord.status=="OPEN").count()
-    pending=db.query(TradeIntent).filter(TradeIntent.user_id==user_id,TradeIntent.status=="ORDERED",TradeIntent.expires_at>now).count()
+    pending=db.query(TradeIntent).filter(TradeIntent.user_id==user_id,TradeIntent.side=="BUY",TradeIntent.status=="ORDERED",TradeIntent.expires_at>now).count()
     closed=db.query(TradeRecord).filter(TradeRecord.user_id==user_id,TradeRecord.side=="SELL",TradeRecord.closed_at.is_not(None)).all()
     realised=0.0
     for row in closed:
