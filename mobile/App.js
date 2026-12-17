@@ -124,7 +124,7 @@ function AppContent(){
  useEffect(()=>{let alive=true;(async()=>{
    try{const token=await SecureStore.getItemAsync("huntx_auth_token");if(!token)return;
      if(alive){setAuthToken(token);await loadEntitlements(token);}
-   }catch(error){if(alive){await AsyncStorage.removeItem("huntx_auth_token");setAuthToken("");setAuthUser(null);setPaid(false);setTrial(false);setDaysLeft(0);setAuthStatus("Your session expired. Sign in again.");}}
+   }catch(error){if(alive){await SecureStore.deleteItemAsync("huntx_auth_token");setAuthToken("");setAuthUser(null);setPaid(false);setTrial(false);setDaysLeft(0);setAuthStatus("Your session expired. Sign in again.");}}
  })();return()=>{alive=false}},[]);
  useEffect(()=>{AsyncStorage.getItem("huntx_portfolio_v1").then(raw=>{if(raw){const parsed=JSON.parse(raw);if(Array.isArray(parsed))setPortfolio(parsed)}}).catch(()=>{});},[]);
  async function savePortfolio(next){setPortfolio(next);try{await AsyncStorage.setItem("huntx_portfolio_v1",JSON.stringify(next));setPortfolioStatus("PORTFOLIO SAVED ON THIS DEVICE");}catch(e){setPortfolioStatus("Could not save portfolio on this device.");}}
@@ -419,7 +419,7 @@ function AppContent(){
  <Text style={s.section}>TRADING PREMIUM</Text>
  {premium.map(x=><View style={s.row} key={x}><Text style={s.check}>✦</Text><Text style={s.feature}>{x}</Text><Text style={s.status}>{paid?"ACTIVE":"PAID"}</Text></View>)}
  <Text style={s.mutedSmall}>Premium access is granted only after verified subscription confirmation. Billing is not connected in this build.</Text>
- <Text style={s.foot}>The 10-day trial timer is currently stored on this device and is not tamper-resistant. Production account authentication and subscription billing still need integration. No live orders are sent.</Text>
+ <Text style={s.foot}>The 10-day trial is tracked by the HUNTX backend after verified email sign-in. Subscription billing and live order execution are not connected yet.</Text>
 
 </>}
 
