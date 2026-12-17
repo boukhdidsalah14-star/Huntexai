@@ -85,6 +85,9 @@ function AppContent(){
  const [chartStatus,setChartStatus]=useState("");
 
  const [backtestResults,setBacktestResults]=useState({});
+ const [liveSignals,setLiveSignals]=useState([]);
+ const [signalStatus,setSignalStatus]=useState("PREMIUM ACCESS REQUIRED");
+ const [signalBusy,setSignalBusy]=useState(false);
  const [backtestBusy,setBacktestBusy]=useState({});
  const [walletAddress,setWalletAddress]=useState('');
  const [walletData,setWalletData]=useState(null);
@@ -162,6 +165,20 @@ function AppContent(){
      setBacktestResults(old=>({...old,[key]:data}));
    }catch(error){setBacktestResults(old=>({...old,[key]:String(error.message||"Backtest unavailable")}))}
    finally{setBacktestBusy(old=>({...old,[key]:false}))}
+ }
+
+ async function refreshLiveSignals(){
+   if(!paid){setSignalStatus("Signals unlock after verified premium subscription. The 10-day trial covers research features only.");return}
+   if(signalBusy)return;
+   setSignalBusy(true);setSignalStatus("Scanning real market candles for technical setups…");
+   try{
+     const response=await fetch("https://huntx-ai-api.onrender.com/crawler/signals/live?limit=12&timeframe=1h",{headers:{Accept:"application/json"},cache:"no-store"});
+     const data=await response.json();
+     if(!response.ok)throw new Error(data.detail||"Signal scan unavailable");
+     setLiveSignals(Array.isArray(data.signals)?data.signals:[]);
+     setSignalStatus("LIVE SCAN · "+Number(data.scannedCandidates||0)+" CANDIDATES · "+Number(data.count||0)+" SETUPS");
+   }catch(error){setLiveSignals([]);setSignalStatus(String(error.message||"Signal scan unavailable"))}
+   finally{setSignalBusy(false)}
  }
 
  async function searchGlobal(){
@@ -348,9 +365,13 @@ function AppContent(){
  </>}
 </>}
 {activeTab==="signals"&&<View style={s.hero}>
-  <Text style={s.h2}>Trading Signals</Text><Text style={s.muted}>A dedicated workspace for verified market setups, entry zones, invalidation levels, risk notes and signal history.</Text>
-  <View style={s.statusPanel}><Text style={s.statusEyebrow}>SIGNAL ENGINE STATUS</Text><Text style={s.statusTitle}>NOT CONNECTED</Text><Text style={s.mutedSmall}>Live signal generation and delivery are not wired into this build yet. No sample calls or simulated win rates are displayed.</Text></View>
-  <Text style={s.section}>PREMIUM FEATURE</Text><Text style={s.muted}>Trading signals unlock with verified premium access. Discovery and research remain available during the 10-day trial.</Text>
+  <Text style={s.h2}>Trading Signals</Text><Text style={s.muted}>Live technical setups from public DEX market data and real GeckoTerminal candles. The engine checks an SMA 9/21 crossover; it does not predict returns.</Text>
+  <View style={s.statusPanel}><Text style={s.statusEyebrow}>SIGNAL ENGINE</Text><Text style={s.statusTitle}>{paid?"LIVE SCAN AVAILABLE":"PREMIUM LOCKED"}</Text><Text style={s.mutedSmall}>{paid?"Only confirmed technical crossovers are listed. No setup is also a valid result.":"Signals unlock after verified premium subscription. The 10-day trial covers research features only."}</Text></View>
+  <Pressable disabled={!paid||signalBusy} onPress={refreshLiveSignals} style={[s.button,(!paid||signalBusy)&&{opacity:.5}]}><Text style={s.btnText}>{signalBusy?"SCANNING…":"SCAN LIVE TECHNICAL SETUPS"}</Text></Pressable>
+  <Text style={s.scanStatus}>{signalStatus}</Text>
+  {liveSignals.map(item=><View key={item.id} style={s.row}>{item.logo?<Image source={{uri:item.logo}} style={{width:34,height:34,borderRadius:17,marginRight:9}}/>:null}<View style={{flex:1}}><Text style={s.feature}>{item.symbol} · {item.setup==="LONG_SETUP"?"LONG SETUP":"EXIT SETUP"}</Text><Text style={s.mutedSmall}>{item.chainId} · {item.timeframe} · {item.strategy}</Text><Text style={s.mutedSmall}>Liquidity ${Number(item.liquidityUsd||0).toLocaleString()} · 24h volume ${Number(item.volume24h||0).toLocaleString()}</Text>{item.riskFlags?.map(flag=><Text key={flag} style={{color:"#ffb36b",fontSize:9}}>⚠ {flag}</Text>)}</View></View>)}
+  {paid&&!signalBusy&&!liveSignals.length&&<Text style={s.mutedSmall}>No confirmed crossover setups returned by the latest scan. This is not an error and no sample signals are inserted.</Text>}
+  <Text style={s.mutedSmall}>Signals are technical observations, not financial advice or guaranteed outcomes. Public DEX data can be delayed or manipulated. EXIT SETUP is not a short-sale instruction. Automatic execution is not connected.</Text>
  </View>}
 {activeTab==="auto"&&<View style={s.hero}>
   <Text style={s.h2}>Automatic Trading</Text><Text style={s.muted}>Connect a supported exchange securely, define risk limits and monitor every authorised order from one place.</Text>
