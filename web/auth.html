@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><meta name="theme-color" content="#030711"><title>HUNTX AI Account</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% 0,#112846 0,transparent 55%),#030711;color:#edf7ff;font:15px Inter,system-ui,sans-serif;display:grid;place-items:center;padding:20px}.card{width:min(100%,440px);background:#071322;border:1px solid #17415b;border-radius:22px;padding:26px;box-shadow:0 20px 70px #0009}.brand{font-size:23px;font-weight:900;letter-spacing:2px}.brand b{color:#4beaff}.sub{color:#8ba6bd;font-size:12px;line-height:1.6;margin:10px 0 22px}.tabs{display:flex;gap:8px;margin-bottom:16px}.tabs button{flex:1}.field{width:100%;margin:8px 0;padding:14px;border-radius:11px;border:1px solid #25445b;background:#030b16;color:#fff;font-size:15px;outline:none}.btn,button{border:0;border-radius:11px;padding:13px 15px;background:#32dff1;color:#03111b;font-weight:900;cursor:pointer}.tabs button{background:#10253a;color:#9eb7cc}.tabs button.active{background:#16445d;color:#58efff;border:1px solid #2d90a9}.btn{width:100%;margin-top:10px}.secondary{background:#13283b;color:#c7e3f2}.status{min-height:24px;margin:14px 0 0;color:#61e8f5;font-size:12px;line-height:1.5;overflow-wrap:anywhere}.note{color:#708ba3;font-size:10px;line-height:1.6;margin-top:18px}.hidden{display:none!important}
+</style></head><body><main class="card">
+<div class="brand">HUNTX <b>AI</b></div><div class="sub">Secure account access. Your research trial and premium permissions are verified by the HUNTX backend.</div>
+<div id="authForm">
+<div class="tabs"><button id="signInTab" class="active" type="button">SIGN IN</button><button id="signUpTab" type="button">CREATE ACCOUNT</button></div>
+<input id="name" class="field hidden" autocomplete="name" placeholder="Your name">
+<input id="email" class="field" type="email" autocomplete="email" placeholder="Email address">
+<input id="password" class="field" type="password" autocomplete="current-password" placeholder="Password (8+ characters)">
+<button id="submit" class="btn" type="button">SIGN IN</button>
+<div id="verifyBox" class="hidden"><p class="sub">Check your email for the verification code, then enter it below.</p><input id="otp" class="field" inputmode="numeric" autocomplete="one-time-code" placeholder="Email verification code"><button id="verify" class="btn" type="button">VERIFY EMAIL</button></div>
+</div>
+<div id="sessionBox" class="hidden"><p id="sessionLabel" class="sub"></p><button id="continue" class="btn" type="button">CONTINUE TO HUNTX AI</button><button id="logout" class="btn secondary" type="button">SIGN OUT</button></div>
+<div id="status" class="status" role="status"></div>
+<div class="note">Never share your password or wallet recovery phrase. HUNTX AI will never ask for your seed phrase.</div>
+</main>
+<script type="module">
+import { createAuthClient } from "https://esm.sh/@neon/auth";
+const AUTH_URL="https://ep-restless-leaf-bgch4jk6.neonauth.c-9.eu-central-1.aws.neon.tech/huntx/auth";
+const auth=createAuthClient(AUTH_URL);
+const $=id=>document.getElementById(id);
+let mode="signin",pendingEmail="";
+function status(t){$("status").textContent=t}
+function send(type,extra={}){const message=JSON.stringify({type,...extra});if(window.ReactNativeWebView?.postMessage)window.ReactNativeWebView.postMessage(message);else{try{localStorage.setItem("huntx_auth_event",message)}catch(e){};window.dispatchEvent(new CustomEvent("huntx-auth",{detail:{type,...extra}}))}}
+function switchMode(next){mode=next;$("signInTab").classList.toggle("active",mode==="signin");$("signUpTab").classList.toggle("active",mode==="signup");$("name").classList.toggle("hidden",mode!=="signup");$("submit").textContent=mode==="signin"?"SIGN IN":"CREATE ACCOUNT";$("password").autocomplete=mode==="signin"?"current-password":"new-password";$("verifyBox").classList.add("hidden");status("")}
+$("signInTab").onclick=()=>switchMode("signin");$("signUpTab").onclick=()=>switchMode("signup");
+async function deliverSession(){
+ const session=await auth.getSession();const user=session?.data?.user;
+ if(!user)throw new Error("Authentication succeeded, but no active session was returned.");
+ const tokenResult=await auth.token();const token=tokenResult?.data?.token;
+ if(!token)throw new Error(tokenResult?.error?.message||"Could not create a secure API session.");
+ send("authenticated",{token,user:{id:user.id,email:user.email,name:user.name||""}});
+ status("Secure session ready.");
+}
+$("submit").onclick=async()=>{
+ const email=$("email").value.trim().toLowerCase(),password=$("password").value;
+ if(!email||password.length<8){status("Enter a valid email and a password of at least 8 characters.");return}
+ $("submit").disabled=true;status(mode==="signin"?"Signing in…":"Creating your secure account…");
+ try{
+  if(mode==="signin"){
+   const r=await auth.signIn.email({email,password});if(r.error)throw new Error(r.error.message||"Sign-in failed");
+   await deliverSession();
+  }else{
+   const name=$("name").value.trim();if(!name)throw new Error("Enter your name.");
+   const r=await auth.signUp.email({email,password,name});if(r.error)throw new Error(r.error.message||"Account creation failed");
+   pendingEmail=email;$("verifyBox").classList.remove("hidden");status("Account created. Check your email for the verification code.");
+  }
+ }catch(e){status(e.message||"Authentication failed.");}
+ finally{$("submit").disabled=false}
+};
+$("verify").onclick=async()=>{
+ const otp=$("otp").value.trim();if(!otp||!pendingEmail){status("Enter the verification code sent to your email.");return}
+ $("verify").disabled=true;status("Verifying email…");
+ try{
+  const r=await auth.emailOtp.verifyEmail({email:pendingEmail,otp});if(r.error)throw new Error(r.error.message||"Verification failed");
+  const login=await auth.signIn.email({email:pendingEmail,password:$("password").value});if(login.error)throw new Error(login.error.message||"Verified. Please sign in.");
+  await deliverSession();
+ }catch(e){status(e.message||"Email verification failed.");}
+ finally{$("verify").disabled=false}
+};
+$("continue").onclick=deliverSession;
+$("logout").onclick=async()=>{try{await auth.signOut();send("signed_out");status("Signed out.")}catch(e){status(e.message||"Could not sign out.")}};
+try{
+ const existing=await auth.getSession();const user=existing?.data?.user;
+ if(user){$("authForm").classList.add("hidden");$("sessionBox").classList.remove("hidden");$("sessionLabel").textContent="Signed in as "+(user.email||user.name||"HUNTX AI member");}
+}catch(e){}
+</script></body></html>
