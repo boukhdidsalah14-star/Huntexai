@@ -129,7 +129,7 @@ function AppContent(){
    }catch(error){if(alive){await SecureStore.deleteItemAsync("huntx_auth_token");setAuthToken("");setAuthUser(null);setPaid(false);setTrial(false);setDaysLeft(0);setAuthStatus("Your session expired. Sign in again.");}}
  })();return()=>{alive=false}},[]);
  useEffect(()=>{AsyncStorage.getItem("huntx_portfolio_v1").then(raw=>{if(raw){const parsed=JSON.parse(raw);if(Array.isArray(parsed))setPortfolio(parsed)}}).catch(()=>{});},[]);
- useEffect(()=>{AsyncStorage.getItem("huntx_risk_settings_v1").then(raw=>{if(!raw)return;const v=JSON.parse(raw);if(Number.isFinite(v.maxTradeUsd)&&v.maxTradeUsd>0)setMaxTradeUsd(v.maxTradeUsd);if(Number.isInteger(v.maxOpenPositions)&&v.maxOpenPositions>=1&&v.maxOpenPositions<=10)setMaxOpenPositions(v.maxOpenPositions);if(Number.isFinite(v.dailyLossLimitUsd)&&v.dailyLossLimitUsd>=1&&v.dailyLossLimitUsd<=100)setDailyLossLimitUsd(v.dailyLossLimitUsd);}).catch(()=>{});},[]);
+ useEffect(()=>{AsyncStorage.getItem("huntx_risk_settings_v1").then(raw=>{if(!raw)return;const v=JSON.parse(raw);if(Number.isFinite(v.maxTradeUsd)&&v.maxTradeUsd>0)setMaxTradeUsd(v.maxTradeUsd);if(Number.isInteger(v.maxOpenPositions)&&v.maxOpenPositions>=1)setMaxOpenPositions(v.maxOpenPositions);if(Number.isFinite(v.dailyLossLimitUsd)&&v.dailyLossLimitUsd>0)setDailyLossLimitUsd(v.dailyLossLimitUsd);}).catch(()=>{});},[]);
  async function saveRiskSettings(next){try{await AsyncStorage.setItem("huntx_risk_settings_v1",JSON.stringify(next));setRiskSettingsSaved(true);}catch(e){setRiskSettingsSaved(false);}}
  function updateRiskSetting(key,value){const next={maxTradeUsd,maxOpenPositions,dailyLossLimitUsd,[key]:value};if(key==="maxTradeUsd")setMaxTradeUsd(value);if(key==="maxOpenPositions")setMaxOpenPositions(value);if(key==="dailyLossLimitUsd")setDailyLossLimitUsd(value);saveRiskSettings(next);}
  async function savePortfolio(next){setPortfolio(next);try{await AsyncStorage.setItem("huntx_portfolio_v1",JSON.stringify(next));setPortfolioStatus("PORTFOLIO SAVED ON THIS DEVICE");}catch(e){setPortfolioStatus("Could not save portfolio on this device.");}}
@@ -416,15 +416,13 @@ function AppContent(){
   </View>
   <View style={{padding:13,backgroundColor:"#061321",borderWidth:1,borderColor:"#1c435a",borderRadius:13,marginBottom:12}}>
    <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center"}}><Text style={s.feature}>MAXIMUM OPEN POSITIONS</Text><Text style={{color:"#55eaff",fontSize:18,fontWeight:"900"}}>{maxOpenPositions}</Text></View>
-   <Text style={s.mutedSmall}>Choose how many trades may be open simultaneously.</Text>
-   <View style={{flexDirection:"row",gap:5,marginTop:13}}>{[1,2,3,4,5,6,7,8,9,10].map(v=><Pressable key={v} onPress={()=>updateRiskSetting("maxOpenPositions",v)} style={{flex:1,height:34,borderRadius:7,alignItems:"center",justifyContent:"center",backgroundColor:maxOpenPositions===v?"#31d9ee":"#10283b",borderWidth:1,borderColor:maxOpenPositions===v?"#7cf2ff":"#25445a"}}><Text style={{fontSize:10,fontWeight:"900",color:maxOpenPositions===v?"#04101b":"#b7ccdc"}}>{v}</Text></Pressable>)}</View>
-   <View style={{height:5,backgroundColor:"#18364a",borderRadius:4,marginTop:8,overflow:"hidden"}}><View style={{height:5,width:(maxOpenPositions/10*100)+"%",backgroundColor:"#31d9ee",borderRadius:4}}/></View>
+   <Text style={s.mutedSmall}>Choose the number of simultaneous positions. No preset maximum is imposed by this setting.</Text>
+   <TextInput value={String(maxOpenPositions)} onChangeText={v=>{const n=Number(v);if(/^\\d+$/.test(v)&&Number.isSafeInteger(n)&&n>0)updateRiskSetting("maxOpenPositions",n);}} keyboardType="number-pad" placeholder="Maximum open positions" placeholderTextColor="#68839a" style={[s.input,{marginTop:10,marginBottom:0}]}/>
   </View>
   <View style={{padding:13,backgroundColor:"#061321",borderWidth:1,borderColor:"#1c435a",borderRadius:13,marginBottom:12}}>
    <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center"}}><Text style={s.feature}>DAILY LOSS LIMIT</Text><Text style={{color:"#ff9aab",fontSize:18,fontWeight:"900"}}>{"$"+dailyLossLimitUsd}</Text></View>
-   <Text style={s.mutedSmall}>Pause new trades when your daily realised loss reaches this amount.</Text>
-   <View style={{flexDirection:"row",gap:5,marginTop:13}}>{[1,5,10,20,30,50,75,100].map(v=><Pressable key={v} onPress={()=>updateRiskSetting("dailyLossLimitUsd",v)} style={{flex:1,height:34,borderRadius:7,alignItems:"center",justifyContent:"center",backgroundColor:dailyLossLimitUsd===v?"#ff718b":"#10283b",borderWidth:1,borderColor:dailyLossLimitUsd===v?"#ffafbd":"#25445a"}}><Text style={{fontSize:9,fontWeight:"900",color:dailyLossLimitUsd===v?"#1b0710":"#b7ccdc"}}>{v}</Text></Pressable>)}</View>
-   <View style={{height:5,backgroundColor:"#18364a",borderRadius:4,marginTop:8,overflow:"hidden"}}><View style={{height:5,width:(dailyLossLimitUsd/100*100)+"%",backgroundColor:"#ff718b",borderRadius:4}}/></View>
+   <Text style={s.mutedSmall}>Choose the daily realised-loss amount at which HUNTX should stop opening trades. No preset dollar ceiling is imposed by this setting.</Text>
+   <TextInput value={String(dailyLossLimitUsd)} onChangeText={v=>{const n=Number(v);if(v==="" ){setDailyLossLimitUsd(0);setRiskSettingsSaved(false);return;}if(Number.isFinite(n)&&n>0)updateRiskSetting("dailyLossLimitUsd",n);}} keyboardType="decimal-pad" placeholder="Daily loss limit in USD" placeholderTextColor="#68839a" style={[s.input,{marginTop:10,marginBottom:0}]}/>
   </View>
   <Text style={s.scanStatus}>{riskSettingsSaved?"RISK PREFERENCES SAVED ON THIS DEVICE":"Choose your limits — changes save automatically."}</Text>
   <Text style={s.section}>AUTOMATION SAFETY</Text>
