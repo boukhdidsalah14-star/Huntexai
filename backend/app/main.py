@@ -370,6 +370,109 @@ def create_trading_order(payload:dict=Body(...),identity:dict=Depends(current_us
         "fee_bps":order.get("feeBps"),"token_symbol":symbol,"token_name":name,"token_logo":logo,"token_mint":mint,
         "side":side,"expires_at":expires.isoformat(),"signing":"Sign this transaction in your own wallet. HUNTX never receives your private key."}
 
+
+@app.post("/me/trading/confirm")
+def confirm_trading_order(payload:dict=Body(...),identity:dict=Depends(current_user)):
+    request_id=str(payload.get("request_id") or "")
+    signature=str(payload.get("signature") or "")
+    if not request_id or not re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{64,90}",signature):
+        raise HTTPException(400,"A valid Jupiter request ID and Solana transaction signature are required.")
+    with Session(engine) as db:
+        _premium_user(db,identity["id"])
+        intent=db.query(TradeIntent).filter_by(user_id=identity["id"],request_id=request_id).first()
+        if not intent: raise HTTPException(404,"Trading order not found for this account.")
+        existing=db.query(TradeRecord).filter_by(external_id=request_id).first()
+        if existing: return {"ok":True,"already_recorded":True,"trade_id":existing.id,"status":existing.status}
+        if intent.status!="ORDERED" or intent.expires_at<datetime.now(timezone.utc):
+            raise HTTPException(410,"This order has expired or was already processed.")
+        wallet=intent.wallet_address
+        mint=intent.token_mint
+        side=intent.side
+    try:
+        tx=_solana_rpc("getTransaction",[signature,{"encoding":"jsonParsed","commitment":"confirmed","maxSupportedTransactionVersion":0}])
+    except Exception as exc:
+        raise HTTPException(502,"Could not verify the on-chain transaction: "+str(exc)[:140])
+    if not tx: raise HTTPException(409,"Transaction is not confirmed/indexed yet. Retry verification shortly.")
+    meta=tx.get("meta") or {}
+    if meta.get("err") is not None:
+        raise HTTPException(409,"The Solana transaction failed on-chain; no trade was recorded.")
+    transaction=tx.get("transaction") or {}
+    if signature not in (transaction.get("signatures") or []):
+        raise HTTPException(400,"The supplied signature does not match the fetched transaction.")
+    message=transaction.get("message") or {}
+    keys=message.get("accountKeys") or []
+    key_strings=[k.get("pubkey") if isinstance(k,dict) else str(k) for k in keys]
+    if wallet not in key_strings: raise HTTPException(403,"The confirmed transaction does not involve the wallet used for this order.")
+    wallet_index=key_strings.index(wallet)
+    if isinstance(keys[wallet_index],dict) and not keys[wallet_index].get("signer"):
+        raise HTTPException(403,"The connected wallet did not sign this transaction.")
+    pre=meta.get("preBalances") or []
+    post=meta.get("postBalances") or []
+    if wallet_index>=len(pre) or wallet_index>=len(post): raise HTTPException(409,"Transaction balance data is incomplete.")
+    sol_delta=int(post[wallet_index])-int(pre[wallet_index])
+    def token_balance(rows):
+        total=Decimal(0)
+        for row in rows or []:
+            if row.get("mint")==mint and row.get("owner")==wallet:
+                amount=(row.get("uiTokenAmount") or {}).get("amount")
+                if amount is not None: total+=Decimal(str(amount))
+        return total
+    token_delta=token_balance(meta.get("postTokenBalances"))-token_balance(meta.get("preTokenBalances"))
+    if side=="BUY" and not (token_delta>0 and sol_delta<0):
+        raise HTTPException(409,"The confirmed transaction does not match the expected token purchase.")
+    if side=="SELL" and not (token_delta<0 and sol_delta>0):
+        raise HTTPException(409,"The confirmed transaction does not match the expected token sale.")
+    with Session(engine) as db:
+        intent=db.query(TradeIntent).filter_by(user_id=identity["id"],request_id=request_id).with_for_update().first()
+        if not intent: raise HTTPException(404,"Trading order not found.")
+        existing=db.query(TradeRecord).filter_by(external_id=request_id).first()
+        if existing: return {"ok":True,"already_recorded":True,"trade_id":existing.id,"status":existing.status}
+        if intent.status!="ORDERED": raise HTTPException(409,"Order intent was already processed.")
+        qty=float(abs(token_delta)/(Decimal(10)**int(intent.token_decimals)))
+        if not math.isfinite(qty) or qty<=0: raise HTTPException(409,"Could not verify the executed token quantity.")
+        fee=int(meta.get("fee") or 0)
+        sol_amount=abs(sol_delta)/1_000_000_000
+        if side=="SELL": sol_amount=max(0.0,(sol_delta+fee)/1_000_000_000)
+        usd_value=sol_amount*float(intent.sol_price_usd)
+        if usd_value<=0: raise HTTPException(409,"Could not verify the executed SOL value.")
+        price=usd_value/qty
+        now=datetime.now(timezone.utc)
+        if side=="BUY":
+            record=TradeRecord(user_id=identity["id"],external_id=request_id,symbol=intent.symbol or "TOKEN",name=intent.name,logo=intent.logo,
+                chain_id="solana",token_address=mint,pool_address=intent.pool_address,side="BUY",status="OPEN",entry_price=price,
+                quantity=qty,pnl_usd=None,tx_signature=signature,opened_at=now)
+        else:
+            buys=db.query(TradeRecord).filter(TradeRecord.user_id==identity["id"],TradeRecord.token_address==mint,
+                TradeRecord.side=="BUY",TradeRecord.status=="OPEN",TradeRecord.quantity>0).order_by(TradeRecord.opened_at.asc()).with_for_update().all()
+            remaining=qty
+            cost=0.0
+            matched=0.0
+            for buy in buys:
+                available=float(buy.quantity or 0)
+                take=min(remaining,available)
+                if take<=0: continue
+                cost+=take*float(buy.entry_price or 0)
+                matched+=take
+                remaining-=take
+                buy.quantity=max(0.0,available-take)
+                if buy.quantity<=1e-12:
+                    buy.quantity=0.0
+                    buy.status="CLOSED"
+                    buy.closed_at=now
+                if remaining<=1e-12: break
+            pnl=(usd_value-cost*(qty/matched)) if matched>0 and remaining<=1e-12 else None
+            record=TradeRecord(user_id=identity["id"],external_id=request_id,symbol=intent.symbol or "TOKEN",name=intent.name,logo=intent.logo,
+                chain_id="solana",token_address=mint,pool_address=intent.pool_address,side="SELL",status="CLOSED",
+                entry_price=(cost/matched if matched>0 else None),exit_price=price,quantity=qty,pnl_usd=pnl,
+                tx_signature=signature,opened_at=now,closed_at=now)
+        db.add(record)
+        intent.status="CONFIRMED"
+        db.commit()
+        db.refresh(record)
+        return {"ok":True,"trade_id":record.id,"side":side,"status":record.status,"quantity":qty,
+            "entry_price":record.entry_price,"exit_price":record.exit_price,"pnl_usd":record.pnl_usd,
+            "tx_signature":signature,"explorer_url":"https://solscan.io/tx/"+signature}
+
 @app.get("/me/signals/history")
 def my_signal_history(limit:int=100, identity:dict=Depends(current_user)):
     limit=max(1,min(int(limit),200))
