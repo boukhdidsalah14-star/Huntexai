@@ -103,7 +103,7 @@ function AppContent(){
  const [portfolioStatus,setPortfolioStatus]=useState("");
  const [portfolioBusy,setPortfolioBusy]=useState(false);
  const [maxTradeUsd,setMaxTradeUsd]=useState(2),[maxOpenPositions,setMaxOpenPositions]=useState(3),[dailyLossLimitUsd,setDailyLossLimitUsd]=useState(10),[dailyProfitTargetUsd,setDailyProfitTargetUsd]=useState(20);
- const [riskSettingsSaved,setRiskSettingsSaved]=useState(false);
+ const [riskSettingsSaved,setRiskSettingsSaved]=useState(false),[riskSettingsScope,setRiskSettingsScope]=useState("DEVICE ONLY");
  const [paid,setPaid]=useState(false),[trial,setTrial]=useState(false),[daysLeft,setDaysLeft]=useState(0);
  const [authOpen,setAuthOpen]=useState(false),[authUrl,setAuthUrl]=useState("https://huntx-ai-visual-preview.onrender.com/auth.html");
  const [authToken,setAuthToken]=useState(""),[authUser,setAuthUser]=useState(null),[authStatus,setAuthStatus]=useState("Sign in to start your secure 10-day research trial.");
@@ -133,8 +133,21 @@ function AppContent(){
  })();return()=>{alive=false}},[]);
  useEffect(()=>{AsyncStorage.getItem("huntx_portfolio_v1").then(raw=>{if(raw){const parsed=JSON.parse(raw);if(Array.isArray(parsed))setPortfolio(parsed)}}).catch(()=>{});},[]);
  useEffect(()=>{AsyncStorage.getItem("huntx_risk_settings_v1").then(raw=>{if(!raw)return;const v=JSON.parse(raw);if(Number.isFinite(v.maxTradeUsd)&&v.maxTradeUsd>0)setMaxTradeUsd(v.maxTradeUsd);if(Number.isInteger(v.maxOpenPositions)&&v.maxOpenPositions>=1)setMaxOpenPositions(v.maxOpenPositions);if(Number.isFinite(v.dailyLossLimitUsd)&&v.dailyLossLimitUsd>0)setDailyLossLimitUsd(v.dailyLossLimitUsd);if(Number.isFinite(v.dailyProfitTargetUsd)&&v.dailyProfitTargetUsd>0)setDailyProfitTargetUsd(v.dailyProfitTargetUsd);}).catch(()=>{});},[]);
- async function saveRiskSettings(next){try{await AsyncStorage.setItem("huntx_risk_settings_v1",JSON.stringify(next));setRiskSettingsSaved(true);}catch(e){setRiskSettingsSaved(false);}}
+ async function saveRiskSettings(next){
+   try{
+     await AsyncStorage.setItem("huntx_risk_settings_v1",JSON.stringify(next));
+     if(authToken&&paid){
+       const response=await fetch("https://huntx-ai-api.onrender.com/me/risk-settings",{method:"PUT",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({max_trade_usd:next.maxTradeUsd,max_open_positions:next.maxOpenPositions,daily_loss_limit_usd:next.dailyLossLimitUsd,daily_profit_target_usd:next.dailyProfitTargetUsd})});
+       const data=await response.json();if(!response.ok)throw new Error(data.detail||"Could not sync risk settings");
+       setRiskSettingsSaved(true);setRiskSettingsScope("ACCOUNT SYNC");
+     }else{setRiskSettingsSaved(true);setRiskSettingsScope("DEVICE ONLY · PREMIUM SIGN-IN REQUIRED FOR SERVER SYNC");}
+   }catch(e){setRiskSettingsSaved(false);setRiskSettingsScope(String(e.message||"RISK SETTINGS SYNC FAILED"));}
+ }
  function updateRiskSetting(key,value){const next={maxTradeUsd,maxOpenPositions,dailyLossLimitUsd,dailyProfitTargetUsd,[key]:value};if(key==="maxTradeUsd")setMaxTradeUsd(value);if(key==="maxOpenPositions")setMaxOpenPositions(value);if(key==="dailyLossLimitUsd")setDailyLossLimitUsd(value);if(key==="dailyProfitTargetUsd")setDailyProfitTargetUsd(value);saveRiskSettings(next);}
+ async function loadAccountRiskSettings(token){
+   try{const response=await fetch("https://huntx-ai-api.onrender.com/me/risk-settings",{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});const data=await response.json();if(!response.ok)throw new Error(data.detail||"Risk settings are not synced");const v=data.settings;if(v){setMaxTradeUsd(Number(v.max_trade_usd));setMaxOpenPositions(Number(v.max_open_positions));setDailyLossLimitUsd(Number(v.daily_loss_limit_usd));setDailyProfitTargetUsd(Number(v.daily_profit_target_usd));await AsyncStorage.setItem("huntx_risk_settings_v1",JSON.stringify({maxTradeUsd:Number(v.max_trade_usd),maxOpenPositions:Number(v.max_open_positions),dailyLossLimitUsd:Number(v.daily_loss_limit_usd),dailyProfitTargetUsd:Number(v.daily_profit_target_usd)}));setRiskSettingsSaved(true);setRiskSettingsScope("ACCOUNT SYNC");}}
+   catch(e){setRiskSettingsScope(String(e.message||"ACCOUNT RISK SETTINGS NOT SYNCED"));}
+ }
  async function savePortfolio(next){setPortfolio(next);try{await AsyncStorage.setItem("huntx_portfolio_v1",JSON.stringify(next));setPortfolioStatus("PORTFOLIO SAVED ON THIS DEVICE");}catch(e){setPortfolioStatus("Could not save portfolio on this device.");}}
  async function addPortfolioAsset(){
    if(!allowed){setPortfolioStatus("Your 10-day trial has ended. Subscribe to restore portfolio access.");return}
@@ -168,7 +181,7 @@ function AppContent(){
      await savePortfolio(next);setPortfolioStatus("Prices refreshed where live market data was available.");
    }finally{setPortfolioBusy(false)}
  }
- useEffect(()=>{if(authToken){loadSignalHistory(authToken);if(paid)loadTradeHistory(authToken)}},[authToken,paid]);
+ useEffect(()=>{if(authToken){loadSignalHistory(authToken);if(paid){loadTradeHistory(authToken);loadAccountRiskSettings(authToken)}}},[authToken,paid]);
  useEffect(()=>{if(!selectedTrade){setTradeCandles([]);setTradeChartStatus("");return}let active=true;setTradeCandles([]);setTradeChartStatus("Loading real trade candles…");const pool=selectedTrade.pool_address||selectedTrade.poolAddress;const chain=selectedTrade.chain_id||selectedTrade.chainId;if(!pool||!chain){setTradeChartStatus("No indexed pool is linked to this trade.");return()=>{active=false}}const controller=new AbortController();fetch("https://huntx-ai-api.onrender.com/crawler/chart/"+encodeURIComponent(chain)+"/"+encodeURIComponent(pool)+"?timeframe="+encodeURIComponent(tradeTimeframe)+"&limit=120",{headers:{Accept:"application/json"},cache:"no-store",signal:controller.signal}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Chart unavailable");return d}).then(d=>{if(active){const rows=(d.candles||[]).filter(c=>[c.open,c.high,c.low,c.close].every(v=>Number.isFinite(Number(v))));setTradeCandles(rows);setTradeChartStatus(rows.length?"REAL "+tradeTimeframe.toUpperCase()+" CANDLES":"No historical candles available.")}}).catch(e=>{if(active)setTradeChartStatus(String(e.message||"Trade chart unavailable"))});return()=>{active=false;controller.abort()}},[selectedTrade,tradeTimeframe]);
  const portfolioValue=portfolio.reduce((sum,item)=>sum+(Number(item.amount)||0)*(Number(item.priceUsd)||0),0);
  const allowed=paid||trial;
@@ -450,7 +463,8 @@ function AppContent(){
    <Text style={s.mutedSmall}>Choose your own daily realised-profit target. When reached, HUNTX should stop opening new trades for the day.</Text>
    <TextInput value={String(dailyProfitTargetUsd)} onChangeText={v=>{const n=Number(v);if(v===""){setDailyProfitTargetUsd(0);setRiskSettingsSaved(false);return;}if(Number.isFinite(n)&&n>0)updateRiskSetting("dailyProfitTargetUsd",n);}} keyboardType="decimal-pad" placeholder="Daily profit target in USD" placeholderTextColor="#68839a" style={[s.input,{marginTop:10,marginBottom:0}]}/>
   </View>
-  <Text style={s.scanStatus}>{riskSettingsSaved?"RISK PREFERENCES SAVED ON THIS DEVICE":"Choose your limits — changes save automatically."}</Text>
+  <Text style={s.scanStatus}>{riskSettingsSaved?"RISK PREFERENCES SAVED · "+riskSettingsScope:"Choose your limits — changes save automatically."}</Text>
+  <Text style={s.mutedSmall}>The server now stores these limits and provides a pre-trade risk check. Live execution must call that check before every order; automatic trading is not active yet.</Text>
   <Text style={s.section}>OPEN POSITIONS & TRADE HISTORY</Text><Text style={s.scanStatus}>{tradeHistoryStatus}</Text>
   <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center",marginBottom:8}}><Text style={s.feature}>ALL TRADE RECORDS</Text><Pressable onPress={()=>loadTradeHistory()}><Text style={{color:"#55eaff",fontSize:10,fontWeight:"900"}}>REFRESH</Text></Pressable></View>
   {tradeHistory.map((t,i)=><Pressable key={String(t.id||t.external_id||i)} onPress={()=>{setSelectedTrade(t);setTradeTimeframe("15m")}} style={s.tokenRow}>{t.logo?<Image source={{uri:t.logo}} style={{width:36,height:36,borderRadius:18}}/>:<View style={s.tokenLogo}><Text style={s.check}>◈</Text></View>}<View style={{flex:1}}><Text style={s.feature}>{t.symbol||t.name||"Unknown coin"}</Text><Text style={s.mutedSmall}>{String(t.side||"BUY").toUpperCase()} · {String(t.status||"UNKNOWN").toUpperCase()} · {t.opened_at||t.created_at||"Time unavailable"}</Text><Text style={s.mutedSmall}>Entry {t.entry_price!=null?"$"+Number(t.entry_price).toPrecision(8):"—"} · Exit {t.exit_price!=null?"$"+Number(t.exit_price).toPrecision(8):"OPEN"}</Text></View><View style={{alignItems:"flex-end"}}><Text style={{color:Number(t.pnl_usd||0)>=0?"#00e6a0":"#ff6680",fontWeight:"900"}}>{t.pnl_usd==null?"—":(Number(t.pnl_usd)>=0?"+":"")+"$"+Number(t.pnl_usd).toFixed(2)}</Text><Text style={s.mutedSmall}>CHART ›</Text></View></Pressable>)}
