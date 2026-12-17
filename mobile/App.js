@@ -61,7 +61,8 @@ function SpiderRadar({tokens=[],records=null,mode="token"}){
  useEffect(()=>{const loop=Animated.loop(Animated.sequence([Animated.timing(progress,{toValue:1,duration:19000,easing:Easing.linear,useNativeDriver:true}),Animated.timing(progress,{toValue:0,duration:1,useNativeDriver:true})]));const scan=Animated.loop(Animated.sequence([Animated.timing(sweep,{toValue:1,duration:3600,easing:Easing.linear,useNativeDriver:true}),Animated.timing(sweep,{toValue:0,duration:1,useNativeDriver:true})]));loop.start();scan.start();return()=>{loop.stop();scan.stop()}},[progress,sweep]);
  const x=progress.interpolate({inputRange,outputRange:stops.map(n=>n.x/100*size.width-17)});
  const y=progress.interpolate({inputRange,outputRange:stops.map(n=>n.y/100*size.height-16)});
- const feed=Array.isArray(records)?records:tokens;\n const rows=Array.from({length:24},(_,i)=>{const t=feed.length?feed[i%feed.length]:null;const label=mode==="wallet"?(t?.symbol||t?.name||"WALLET EVENT"):mode==="twitter"?(t?.author||t?.username||"PUBLIC X POST"):mode==="global"?(t?.symbol||t?.name||t?.type||"SEARCH RESULT"):(t?.symbol||t?.name||"ASSET");const detail=mode==="wallet"?(t?.mint||t?.signature||"public wallet record"):mode==="twitter"?(t?.text||"public X result"):mode==="global"?(t?.tokenAddress||t?.text||t?.address||"indexed result"):(t?.tokenAddress||t?.pairAddress||"market pair");const metrics=mode==="wallet"?(t?.amount!=null?"amount "+t.amount:"transaction status "+(t?.success===false?"failed":"recorded")):mode==="twitter"?(t?.createdAt||"timestamp unavailable"):(t?.liquidityUsd!=null?"liquidity $"+Number(t.liquidityUsd).toLocaleString():"source data pending");return {key:String(i),head:"["+String(i+1).padStart(3,"0")+"] "+(t?.chainId||t?.source||mode.toUpperCase())+" / "+String(detail).slice(0,30)+" · ",symbol:String(label).toUpperCase(),tail:" · "+metrics+" · tracing linked references…"}});
+ const feed=Array.isArray(records)?records:tokens;
+ const rows=Array.from({length:24},(_,i)=>{const t=feed.length?feed[i%feed.length]:null;const label=mode==="wallet"?(t?.symbol||t?.name||"WALLET EVENT"):mode==="twitter"?(t?.author||t?.username||"PUBLIC X POST"):mode==="global"?(t?.symbol||t?.name||t?.type||"SEARCH RESULT"):(t?.symbol||t?.name||"ASSET");const detail=mode==="wallet"?(t?.mint||t?.signature||"public wallet record"):mode==="twitter"?(t?.text||"public X result"):mode==="global"?(t?.tokenAddress||t?.text||t?.address||"indexed result"):(t?.tokenAddress||t?.pairAddress||"market pair");const metrics=mode==="wallet"?(t?.amount!=null?"amount "+t.amount:"transaction status "+(t?.success===false?"failed":"recorded")):mode==="twitter"?(t?.createdAt||"timestamp unavailable"):(t?.liquidityUsd!=null?"liquidity $"+Number(t.liquidityUsd).toLocaleString():"source data pending");return {key:String(i),head:"["+String(i+1).padStart(3,"0")+"] "+(t?.chainId||t?.source||mode.toUpperCase())+" / "+String(detail).slice(0,30)+" · ",symbol:String(label).toUpperCase(),tail:" · "+metrics+" · tracing linked references…"}});
  return <View style={s.radar} onLayout={e=>setSize({width:e.nativeEvent.layout.width,height:e.nativeEvent.layout.height})}>
   <Animated.View pointerEvents="none" style={[s.sourcePage,{transform:[{translateY:documentDrift.interpolate({inputRange:[0,1],outputRange:[0,-42]})}]}]}>{rows.map((r,i)=><Text key={r.key} numberOfLines={1} style={s.sourceLine}>{r.head}<Text style={i%4===0?s.sourceHot:i%4===1?s.sourceBlue:i%4===2?s.sourceViolet:s.sourceOrange}>{r.symbol}</Text>{r.tail}</Text>)}</Animated.View>
   {edges.map((edge,i)=>{const p=points[edge[0]],q=points[edge[1]],dx=(q.x-p.x)/100*size.width,dy=(q.y-p.y)/100*size.height;return <View key={"web"+i} pointerEvents="none" style={[s.webThread,{left:(p.x+q.x)/200*size.width-Math.sqrt(dx*dx+dy*dy)/2,top:(p.y+q.y)/200*size.height-.5,width:Math.sqrt(dx*dx+dy*dy),transform:[{rotate:Math.atan2(dy,dx)+"rad"}],backgroundColor:i%9===0?"#bd56d9":i%4===0?"#405b9e":"#344b82",opacity:i%5===0?.82:.55}]}/>})}
@@ -74,7 +75,12 @@ function SpiderRadar({tokens=[],records=null,mode="token"}){
 }
 
 function AppContent(){
- const [activeTab,setActiveTab]=useState("home");\n const [activeIntelPage,setActiveIntelPage]=useState("wallet");\n const [globalQuery,setGlobalQuery]=useState("");\n const [globalResults,setGlobalResults]=useState([]);\n const [globalStatus,setGlobalStatus]=useState("");\n const [globalBusy,setGlobalBusy]=useState(false);
+ const [activeTab,setActiveTab]=useState("home");
+ const [activeIntelPage,setActiveIntelPage]=useState("wallet");
+ const [globalQuery,setGlobalQuery]=useState("");
+ const [globalResults,setGlobalResults]=useState([]);
+ const [globalStatus,setGlobalStatus]=useState("");
+ const [globalBusy,setGlobalBusy]=useState(false);
  const [xQuery,setXQuery]=useState('$SOL meme coin');
  const [xPosts,setXPosts]=useState([]);
  const [xStatus,setXStatus]=useState("");
@@ -170,7 +176,26 @@ function AppContent(){
    finally{setBacktestBusy(old=>({...old,[key]:false}))}
  }
 
- async function searchGlobal(){\n   if(!allowed){setGlobalStatus("Your 10-day trial has ended. Subscribe to restore global search.");return}\n   const query=globalQuery.trim();if(query.length<2){setGlobalStatus("Enter at least two characters.");return}\n   setGlobalBusy(true);setGlobalStatus("Searching token markets, public X posts and wallet records…");setGlobalResults([]);\n   const results=[];\n   try{\n     const jobs=await Promise.allSettled([\n       fetch("https://huntx-ai-api.onrender.com/crawler/search?q="+encodeURIComponent(query)+"&chain=all&limit=30").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Token search unavailable");return d.tokens||[]}),\n       fetch("https://huntx-ai-api.onrender.com/crawler/x-search?q="+encodeURIComponent(query)+"&limit=15").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"X search unavailable");return d.posts||[]})\n     ]);\n     if(jobs[0].status==="fulfilled")results.push(...jobs[0].value.map(t=>({...t,type:"TOKEN",source:"LIVE TOKEN MARKET"})));\n     if(jobs[1].status==="fulfilled")results.push(...jobs[1].value.map(p=>({...p,type:"X POST",source:"PUBLIC X"})));\n     if(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(query)){const r=await fetch("https://huntx-ai-api.onrender.com/wallet/solana/"+encodeURIComponent(query));const d=await r.json();if(r.ok)results.unshift({...d,type:"WALLET",source:"SOLANA PUBLIC RPC"});}\n     setGlobalResults(results);setGlobalStatus("GLOBAL SEARCH · "+results.length+" RESULTS · "+(jobs.filter(j=>j.status==="fulfilled").length)+" LIVE SOURCES");\n     if(!results.length)setGlobalStatus("No matching public records returned. "+jobs.filter(j=>j.status==="rejected").map(j=>String(j.reason?.message||j.reason)).join(" · "));\n   }catch(error){setGlobalStatus("GLOBAL SEARCH ERROR · "+String(error.message||error))}\n   finally{setGlobalBusy(false)}\n }\n\n async function searchX(){
+ async function searchGlobal(){
+   if(!allowed){setGlobalStatus("Your 10-day trial has ended. Subscribe to restore global search.");return}
+   const query=globalQuery.trim();if(query.length<2){setGlobalStatus("Enter at least two characters.");return}
+   setGlobalBusy(true);setGlobalStatus("Searching token markets, public X posts and wallet records…");setGlobalResults([]);
+   const results=[];
+   try{
+     const jobs=await Promise.allSettled([
+       fetch("https://huntx-ai-api.onrender.com/crawler/search?q="+encodeURIComponent(query)+"&chain=all&limit=30").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Token search unavailable");return d.tokens||[]}),
+       fetch("https://huntx-ai-api.onrender.com/crawler/x-search?q="+encodeURIComponent(query)+"&limit=15").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"X search unavailable");return d.posts||[]})
+     ]);
+     if(jobs[0].status==="fulfilled")results.push(...jobs[0].value.map(t=>({...t,type:"TOKEN",source:"LIVE TOKEN MARKET"})));
+     if(jobs[1].status==="fulfilled")results.push(...jobs[1].value.map(p=>({...p,type:"X POST",source:"PUBLIC X"})));
+     if(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(query)){const r=await fetch("https://huntx-ai-api.onrender.com/wallet/solana/"+encodeURIComponent(query));const d=await r.json();if(r.ok)results.unshift({...d,type:"WALLET",source:"SOLANA PUBLIC RPC"});}
+     setGlobalResults(results);setGlobalStatus("GLOBAL SEARCH · "+results.length+" RESULTS · "+(jobs.filter(j=>j.status==="fulfilled").length)+" LIVE SOURCES");
+     if(!results.length)setGlobalStatus("No matching public records returned. "+jobs.filter(j=>j.status==="rejected").map(j=>String(j.reason?.message||j.reason)).join(" · "));
+   }catch(error){setGlobalStatus("GLOBAL SEARCH ERROR · "+String(error.message||error))}
+   finally{setGlobalBusy(false)}
+ }
+
+ async function searchX(){
    if(!allowed){setXStatus("Your 10-day trial has ended. Subscribe to restore X research.");return}
    const query=xQuery.trim();
    if(query.length<2){setXStatus("Enter at least two characters.");return}
@@ -246,7 +271,8 @@ function AppContent(){
 </>}
 {activeTab==="market"&&<> <View style={s.hero}>
   <Text style={s.h2}>LIVE TOKEN MARKET</Text>
-  <Text style={s.muted}>Live multi-chain memecoin bubbles from public DEX discovery feeds. Tap any coin to inspect its market data and real historical candles.</Text>\n  <SpiderRadar tokens={crawlerTokens} mode="token"/>
+  <Text style={s.muted}>Live multi-chain memecoin bubbles from public DEX discovery feeds. Tap any coin to inspect its market data and real historical candles.</Text>
+  <SpiderRadar tokens={crawlerTokens} mode="token"/>
   <View style={s.searchRow}><TextInput value={spiderQuery} onChangeText={setSpiderQuery} placeholder="Search token / contract" placeholderTextColor="#68839a" style={[s.input,{flex:1,marginBottom:0,marginTop:10}]}/><Pressable style={[s.scanButton,crawlerBusy&&{opacity:.55}]} disabled={crawlerBusy} onPress={scanSpider}><Text style={s.btnText}>{crawlerBusy?"…":"SCAN"}</Text></Pressable></View>
   <View style={{flexDirection:"row",gap:7,marginVertical:12}}>
    {[["gain","GAINERS"],["loss","LOSERS"],["new","NEW"]].map(([mode,label])=><Pressable key={mode} onPress={()=>{setMarketMode(mode);setSelectedToken(null);scanSpider(mode)}} style={{flex:1,minWidth:0,paddingVertical:10,paddingHorizontal:3,borderRadius:13,borderWidth:1,borderColor:marketMode===mode?"#4cc9f0":"#1b354a",backgroundColor:marketMode===mode?"#4cc9f0":"#071827",alignItems:"center",justifyContent:"center",shadowColor:marketMode===mode?"#4cc9f0":"#000",shadowOpacity:marketMode===mode?.35:0,shadowRadius:8,elevation:marketMode===mode?2:0}}><Text numberOfLines={1} adjustsFontSizeToFit style={{fontSize:9,fontWeight:"900",color:marketMode===mode?"#04101f":"#9bb5c8"}}>{label}</Text></Pressable>)}
