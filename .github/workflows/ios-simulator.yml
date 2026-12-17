@@ -1,0 +1,50 @@
+name: iOS Simulator Build
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "mobile/**"
+      - ".github/workflows/ios-simulator.yml"
+jobs:
+  build-ios-simulator:
+    runs-on: macos-14
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install app dependencies
+        working-directory: mobile
+        run: npm install
+      - name: Generate iOS native project
+        working-directory: mobile
+        env:
+          CI: "1"
+        run: npx expo prebuild --platform ios --non-interactive
+      - name: Build iOS Simulator app without signing
+        working-directory: mobile/ios
+        run: |
+          WORKSPACE="$(find . -maxdepth 1 -name '*.xcworkspace' -print -quit)"
+          if [ -z "$WORKSPACE" ]; then
+            echo "Expo did not generate an Xcode workspace."
+            exit 1
+          fi
+          SCHEME="$(xcodebuild -list -workspace "$WORKSPACE" | awk '/Schemes:/{getline; gsub(/^[[:space:]]+|[[:space:]]+$/, ""); print; exit}')"
+          if [ -z "$SCHEME" ]; then
+            echo "Could not detect the Xcode scheme."
+            exit 1
+          fi
+          xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+          mkdir -p ../ios-build-output
+          APP_PATH="$(find ~/Library/Developer/Xcode/DerivedData -path '*/Build/Products/Release-iphonesimulator/*.app' -maxdepth 8 -print -quit)"
+          if [ -z "$APP_PATH" ]; then
+            echo "Simulator .app was not produced."
+            exit 1
+          fi
+          ditto "$APP_PATH" ../ios-build-output/HUNTX-AI.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HUNTX-AI-iOS-Simulator-Build
+          path: mobile/ios-build-output/HUNTX-AI.app
+          retention-days: 14
