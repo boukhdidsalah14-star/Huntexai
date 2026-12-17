@@ -9,6 +9,10 @@ import os
 import jwt
 from jwt import PyJWKClient
 import math
+from decimal import Decimal, InvalidOperation, ROUND_DOWN
+from urllib.request import Request, urlopen
+from urllib.parse import urlencode
+import json, re
 
 DATABASE_URL=os.getenv("DATABASE_URL","sqlite:///./huntx.db")
 if DATABASE_URL.startswith("postgres://"): DATABASE_URL=DATABASE_URL.replace("postgres://","postgresql://",1)
@@ -29,6 +33,26 @@ class RiskPolicy(Base):
     daily_loss_limit_usd=mapped_column(Float,nullable=False,default=10.0)
     daily_profit_target_usd=mapped_column(Float,nullable=False,default=20.0)
     updated_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),onupdate=lambda:datetime.now(timezone.utc))
+class TradeIntent(Base):
+    __tablename__="trade_intents"
+    id=mapped_column(Integer,primary_key=True,autoincrement=True)
+    user_id=mapped_column(String,index=True,nullable=False)
+    request_id=mapped_column(String,unique=True,nullable=False)
+    wallet_address=mapped_column(String,nullable=False)
+    token_mint=mapped_column(String,nullable=False)
+    side=mapped_column(String,nullable=False)
+    amount_usd=mapped_column(Float,nullable=False,default=0)
+    amount_atomic=mapped_column(String,nullable=False)
+    token_decimals=mapped_column(Integer,nullable=False)
+    sol_price_usd=mapped_column(Float,nullable=False)
+    symbol=mapped_column(String,nullable=True)
+    name=mapped_column(String,nullable=True)
+    logo=mapped_column(String,nullable=True)
+    pool_address=mapped_column(String,nullable=True)
+    status=mapped_column(String,nullable=False,default="ORDERED")
+    expires_at=mapped_column(DateTime(timezone=True),nullable=False)
+    created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+
 class SignalHistory(Base):
     __tablename__="signal_history"
     __table_args__=(UniqueConstraint("user_id","signal_id",name="uq_signal_history_user_signal"),)
@@ -72,7 +96,7 @@ NEON_AUTH_BASE_URL=os.getenv("NEON_AUTH_BASE_URL","").rstrip("/")
 NEON_AUTH_JWKS_URL=os.getenv("NEON_AUTH_JWKS_URL","")
 _jwks=PyJWKClient(NEON_AUTH_JWKS_URL,cache_keys=True) if NEON_AUTH_JWKS_URL else None
 app=FastAPI(title="HUNTX AI API",version="0.2.0")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["GET","POST","OPTIONS"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["GET","POST","PUT","PATCH","DELETE","OPTIONS"], allow_headers=["*"])
 app.include_router(crawler_router)
 app.include_router(wallet_router)
 @app.get("/")
