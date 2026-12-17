@@ -18,3 +18,10 @@ Set `JUPITER_API_KEY` on the Render API service for production rate limits. With
 A BUY is blocked by server-side per-trade, open-position, daily-loss and daily-profit checks before Jupiter returns a transaction. The user signs the transaction in Phantom. HUNTX submits it to Jupiter and records a position only after checking the confirmed Solana transaction and wallet/token balance deltas.
 
 SELL is intentionally not blocked by the daily stop limits so the user can reduce exposure. The app does not run unattended trades while closed; that would require a separately reviewed delegated-signing architecture and must not be implemented by storing seed phrases on the server.
+
+## Remaining production integrations
+
+- Add `X_BEARER_TOKEN` to the Render API service to enable real public X search.
+- Configure an EAS project ID and the required Apple/Google push credentials before enabling remote push notifications.
+- Choose and configure a billing provider and its webhook signing secret before enabling paid subscriptions. The app must continue to trust only server-verified subscription status.
+- Do not enable unattended server-side auto trading by storing a wallet seed phrase or private key. The current integration is wallet-approved while the app is active; unattended trading needs a separate delegated-signing design, limits, revocation, and security review.
