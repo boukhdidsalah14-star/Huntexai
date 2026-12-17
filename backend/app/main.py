@@ -236,6 +236,140 @@ def check_trade_risk(amount_usd:float=0,identity:dict=Depends(current_user)):
                 "daily_loss_limit_usd":policy.daily_loss_limit_usd,"daily_profit_target_usd":policy.daily_profit_target_usd,
                 "notice":"Pre-trade risk check only. The execution service must call this check immediately before every order; this endpoint does not execute trades."}
 
+
+SOL_MINT="So11111111111111111111111111111111111111112"
+JUPITER_SWAP_V2="https://api.jup.ag/swap/v2"
+SOLANA_RPC=os.getenv("SOLANA_RPC_URL","https://api.mainnet-beta.solana.com")
+
+def _json_request(url,method="GET",payload=None,headers=None,timeout=18):
+    data=json.dumps(payload).encode() if payload is not None else None
+    h={"Accept":"application/json","User-Agent":"HUNTX-AI/1.0"}
+    if data is not None: h["Content-Type"]="application/json"
+    h.update(headers or {})
+    req=Request(url,data=data,headers=h,method=method)
+    with urlopen(req,timeout=timeout) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+def _solana_rpc(method,params):
+    result=_json_request(SOLANA_RPC,"POST",{"jsonrpc":"2.0","id":1,"method":method,"params":params},timeout=20)
+    if result.get("error"): raise RuntimeError(str(result["error"])[:220])
+    return result.get("result")
+
+def _dex_pair(mint):
+    data=_json_request("https://api.dexscreener.com/tokens/v1/solana/"+mint,timeout=12)
+    pairs=data if isinstance(data,list) else []
+    return max(pairs,key=lambda p:float((p.get("liquidity") or {}).get("usd") or 0),default=None)
+
+def _sol_usd_price():
+    pair=_dex_pair(SOL_MINT)
+    price=float((pair or {}).get("priceUsd") or 0)
+    if not math.isfinite(price) or price<=0: raise RuntimeError("Could not verify live SOL/USD price.")
+    return price
+
+def _risk_guard(db,user_id,amount_usd):
+    policy=_get_or_create_risk(db,user_id)
+    now=datetime.now(timezone.utc)
+    open_count=db.query(TradeRecord).filter(TradeRecord.user_id==user_id,TradeRecord.status=="OPEN").count()
+    pending=db.query(TradeIntent).filter(TradeIntent.user_id==user_id,TradeIntent.status=="ORDERED",TradeIntent.expires_at>now).count()
+    closed=db.query(TradeRecord).filter(TradeRecord.user_id==user_id,TradeRecord.side=="SELL",TradeRecord.closed_at.is_not(None)).all()
+    realised=0.0
+    for row in closed:
+        stamp=row.closed_at
+        if stamp and (stamp.replace(tzinfo=timezone.utc) if stamp.tzinfo is None else stamp.astimezone(timezone.utc)).date()==now.date():
+            realised+=float(row.pnl_usd or 0)
+    reasons=[]
+    if amount_usd>policy.max_trade_usd: reasons.append("TRADE_AMOUNT_EXCEEDS_USER_LIMIT")
+    if open_count+pending>=policy.max_open_positions: reasons.append("MAX_OPEN_POSITIONS_REACHED")
+    if realised<=-policy.daily_loss_limit_usd: reasons.append("DAILY_LOSS_LIMIT_REACHED")
+    if realised>=policy.daily_profit_target_usd: reasons.append("DAILY_PROFIT_TARGET_REACHED")
+    return policy,{"allowed":not reasons,"reasons":reasons,"open_positions":open_count,"pending_orders":pending,
+        "max_open_positions":policy.max_open_positions,"max_trade_usd":policy.max_trade_usd,
+        "realised_pnl_today_usd":round(realised,8),"daily_loss_limit_usd":policy.daily_loss_limit_usd,
+        "daily_profit_target_usd":policy.daily_profit_target_usd}
+
+@app.get("/me/trading/status")
+def trading_status(identity:dict=Depends(current_user)):
+    with Session(engine) as db:
+        _premium_user(db,identity["id"])
+        return {"ok":True,"chain":"solana-mainnet","router":"Jupiter Swap API v2","wallet_signing":"USER_APPROVAL_REQUIRED",
+            "automatic_background_execution":False,"execution_ready":True,
+            "notice":"HUNTX never stores wallet recovery phrases or private keys. Each swap must be approved and signed by the user's wallet. Unattended background trading is not enabled."}
+
+@app.post("/me/trading/order")
+def create_trading_order(payload:dict=Body(...),identity:dict=Depends(current_user)):
+    wallet=str(payload.get("wallet_address") or "")
+    mint=str(payload.get("token_mint") or "")
+    side=str(payload.get("side") or "BUY").upper()
+    if not re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{32,44}",wallet) or not re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{32,44}",mint):
+        raise HTTPException(400,"Enter a valid Solana wallet address and token mint.")
+    if mint==SOL_MINT: raise HTTPException(400,"Choose a token mint other than wrapped SOL.")
+    if side not in ("BUY","SELL"): raise HTTPException(400,"Side must be BUY or SELL.")
+    try:
+        supply=_solana_rpc("getTokenSupply",[mint,{"commitment":"confirmed"}])
+        decimals=int(supply["value"]["decimals"])
+        if decimals<0 or decimals>18: raise ValueError("unsupported decimals")
+        sol_price=_sol_usd_price()
+        pair=_dex_pair(mint)
+    except Exception as exc:
+        raise HTTPException(502,"Could not verify current Solana token/SOL market data: "+str(exc)[:160])
+    symbol=((pair or {}).get("baseToken") or {}).get("symbol") or "TOKEN"
+    name=((pair or {}).get("baseToken") or {}).get("name") or symbol
+    logo=((pair or {}).get("info") or {}).get("imageUrl")
+    pool=(pair or {}).get("pairAddress")
+    if side=="BUY":
+        try: amount=Decimal(str(payload.get("amount_usd")))
+        except (InvalidOperation,TypeError): raise HTTPException(400,"Enter a valid USD buy amount.")
+        if not amount.is_finite() or amount<=0: raise HTTPException(400,"Buy amount must be positive.")
+        with Session(engine) as db:
+            _premium_user(db,identity["id"])
+            _,guard=_risk_guard(db,identity["id"],float(amount))
+            if not guard["allowed"]: raise HTTPException(409,{"message":"Trade blocked by your risk settings.","risk":guard})
+        lamports=int((amount/Decimal(str(sol_price))*Decimal(1000000000)).to_integral_value(rounding=ROUND_DOWN))
+        if lamports<10000: raise HTTPException(400,"Buy amount is below the minimum transaction size.")
+        input_mint,output_mint,atomic=SOL_MINT,mint,str(lamports)
+        amount_usd=float(amount)
+    else:
+        try: token_amount=Decimal(str(payload.get("token_amount")))
+        except (InvalidOperation,TypeError): raise HTTPException(400,"Enter a valid token amount to sell.")
+        if not token_amount.is_finite() or token_amount<=0: raise HTTPException(400,"Token amount must be positive.")
+        atomic=str(int((token_amount*(Decimal(10)**decimals)).to_integral_value(rounding=ROUND_DOWN)))
+        if int(atomic)<=0: raise HTTPException(400,"Sell amount is below token precision.")
+        try:
+            accounts=_solana_rpc("getTokenAccountsByOwner",[wallet,{"mint":mint},{"encoding":"jsonParsed","commitment":"confirmed"}])
+            owned=sum(Decimal(str(x["account"]["data"]["parsed"]["info"]["tokenAmount"].get("amount") or "0")) for x in accounts.get("value",[]))
+        except Exception as exc:
+            raise HTTPException(502,"Could not verify wallet token balance: "+str(exc)[:120])
+        if Decimal(atomic)>owned: raise HTTPException(400,"The connected wallet does not hold enough of this token.")
+        input_mint,output_mint=mint,SOL_MINT
+        amount_usd=0.0
+    params={"inputMint":input_mint,"outputMint":output_mint,"amount":atomic,"taker":wallet}
+    headers={}
+    if os.getenv("JUPITER_API_KEY"): headers["x-api-key"]=os.getenv("JUPITER_API_KEY")
+    try:
+        order=_json_request(JUPITER_SWAP_V2+"/order?"+urlencode(params),headers=headers,timeout=25)
+    except Exception as exc:
+        raise HTTPException(502,"Jupiter could not prepare this swap: "+str(exc)[:180])
+    if not order.get("transaction") or not order.get("requestId"):
+        raise HTTPException(409,"No executable Jupiter route is available for this token right now. This can happen with tokens still on an unsupported launch curve.")
+    expires=datetime.now(timezone.utc)+timedelta(minutes=3)
+    with Session(engine) as db:
+        _premium_user(db,identity["id"])
+        if side=="BUY":
+            _,guard=_risk_guard(db,identity["id"],amount_usd)
+            if not guard["allowed"]: raise HTTPException(409,{"message":"Trade blocked by your risk settings.","risk":guard})
+        intent=TradeIntent(user_id=identity["id"],request_id=str(order["requestId"]),wallet_address=wallet,token_mint=mint,side=side,
+            amount_usd=amount_usd,amount_atomic=atomic,token_decimals=decimals,sol_price_usd=sol_price,symbol=symbol,name=name,logo=logo,pool_address=pool,
+            status="ORDERED",expires_at=expires)
+        db.add(intent)
+        try: db.commit()
+        except Exception:
+            db.rollback()
+            raise HTTPException(409,"This Jupiter order has already been used. Request a fresh order.")
+    return {"ok":True,"request_id":order["requestId"],"transaction":order["transaction"],"router":order.get("router"),
+        "input_mint":input_mint,"output_mint":output_mint,"input_amount":order.get("inAmount"),"output_amount":order.get("outAmount"),
+        "fee_bps":order.get("feeBps"),"token_symbol":symbol,"token_name":name,"token_logo":logo,"token_mint":mint,
+        "side":side,"expires_at":expires.isoformat(),"signing":"Sign this transaction in your own wallet. HUNTX never receives your private key."}
+
 @app.get("/me/signals/history")
 def my_signal_history(limit:int=100, identity:dict=Depends(current_user)):
     limit=max(1,min(int(limit),200))
