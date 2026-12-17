@@ -134,8 +134,7 @@ function AppContent(){
  const portfolioValue=portfolio.reduce((sum,item)=>sum+(Number(item.amount)||0)*(Number(item.priceUsd)||0),0);
  const allowed=paid||trial;
  const marketFilteredTokens=crawlerTokens.filter(t=>marketMode==="gain"?t.change24h!=null&&Number.isFinite(Number(t.change24h))&&Number(t.change24h)>0:marketMode==="loss"?t.change24h!=null&&Number.isFinite(Number(t.change24h))&&Number(t.change24h)<0:(t.isNew===true||(t.ageMinutes!=null&&Number.isFinite(Number(t.ageMinutes))&&Number(t.ageMinutes)<=1440)));
- const marketUnranked=marketFilteredTokens.length===0&&crawlerTokens.length>0;
- const marketRows=(marketUnranked?crawlerTokens:marketFilteredTokens).slice(0,30);
+ const marketRows=marketFilteredTokens.slice(0,30);
 
  async function analyzeWallet(){
    if(!allowed){setWalletStatus("Your 10-day trial has ended. Subscribe to restore wallet analysis.");return}
@@ -254,7 +253,7 @@ function AppContent(){
  return <SafeAreaView style={s.root}><View style={{flex:1,minHeight:0}}><ScrollView horizontal={false} directionalLockEnabled={true} nestedScrollEnabled={true} showsHorizontalScrollIndicator={false} contentContainerStyle={[s.pad,{width:"100%",alignSelf:"stretch"}]}>
  <BrandLogo/><Text style={s.sub}>MULTI-CHAIN INTELLIGENCE · MOBILE</Text>
  <Text style={s.pageKicker}>{({home:"LIVE DISCOVERY",market:"MARKET RADAR",intel:"RESEARCH DESK",signals:"PREMIUM SIGNALS",auto:"AUTOMATION",account:"YOUR HUNTX ACCOUNT"})[activeTab]}</Text>
-{activeTab==="home"&&<> <View style={s.hero}><Text style={s.h1}>Your on-chain radar.</Text><Text style={s.muted}>A living AI scout crawls the network, tracing signals between discovery points.</Text><SpiderRadar tokens={crawlerTokens}/></View>
+{activeTab==="home"&&<> <View style={s.hero}><Text style={s.h1}>Your on-chain radar.</Text><Text style={s.muted}>A living AI scout crawls the network, tracing signals between discovery points.</Text><View style={{alignItems:'center',paddingVertical:8}}><Spider3D/></View><SpiderRadar tokens={crawlerTokens}/></View>
  <View style={s.hero}><Text style={s.h2}>AI Spider Search Engine</Text><Text style={s.muted}>The crawler searches live indexed DEX pairs for any token query across supported chains, and scans new listings and market feeds. Scores are evidence-based snapshots, not guaranteed predictions.</Text><View style={s.searchRow}><TextInput value={spiderQuery} onChangeText={setSpiderQuery} placeholder="Search ticker, token or contract" placeholderTextColor="#68839a" style={[s.input,{flex:1,marginBottom:0}]}/><Pressable style={[s.scanButton,crawlerBusy&&{opacity:.55}]} disabled={crawlerBusy} onPress={scanSpider}><Text style={s.btnText}>{crawlerBusy?"…":"SCAN"}</Text></Pressable></View><Text style={s.scanStatus}>{crawlerStatus}</Text>{crawlerTokens.slice(0,12).map((t,i)=>{const key=String(t.chainId)+":"+String(t.pairAddress||"");const result=backtestResults[key];return <View key={(t.chainId||"")+":"+(t.tokenAddress||i)}><Pressable style={s.tokenRow} onPress={()=>t.url&&Linking.openURL(t.url)}><View style={s.tokenLogo}>{t.logo?<Image source={{uri:t.logo}} style={{width:34,height:34,borderRadius:17}}/>:<Text style={s.check}>✦</Text>}</View><View style={{flex:1}}><Text style={s.feature}>{t.symbol||t.name||"Unknown token"}</Text><Text style={s.mutedSmall}>{t.chainId||"Chain"} · {t.ageMinutes==null?"Age unknown":t.ageMinutes+"m old"} · {t.marketRiskLevel||"unrated"} · score {t.opportunityScore??"—"}/100</Text></View><View style={{alignItems:"flex-end"}}><Text style={{color:Number(t.change24h)>=0?"#00e6a0":"#ff6680",fontWeight:"800"}}>{t.change24h==null?"NEW":(Number(t.change24h)>=0?"+":"")+Number(t.change24h).toFixed(1)+"%"}</Text><Text style={s.mutedSmall}>Liq {t.liquidityUsd?("$"+Number(t.liquidityUsd).toLocaleString()):"—"}</Text></View></Pressable><Pressable onPress={()=>runTokenBacktest(t)} style={{alignSelf:"flex-end",paddingVertical:6,paddingHorizontal:10}}><Text style={{color:"#5ee8f7",fontSize:10,fontWeight:"900"}}>{backtestBusy[key]?"TESTING…":"RUN HISTORICAL BACKTEST"}</Text></Pressable>{result&&<View style={{padding:10,backgroundColor:"#06101d",borderRadius:10,marginBottom:8}}>{typeof result==="string"?<Text style={s.mutedSmall}>{result}</Text>:<><Text style={s.feature}>Historical {result.timeframe} · {result.strategy}</Text><Text style={s.mutedSmall}>Trades {result.trades} · Wins {result.wins} · Losses {result.losses}</Text><Text style={s.mutedSmall}>Win rate {result.winRatePct}% · Loss rate {result.lossRatePct}%</Text><Text style={s.mutedSmall}>Net {result.netReturnPct}% · Max drawdown {result.maxDrawdownPct}% · Profit factor {result.profitFactor}</Text><Text style={s.mutedSmall}>{result.disclaimer}</Text></>}</View>}</View>})}{!crawlerTokens.length&&!crawlerBusy&&<Text style={s.mutedSmall}>No tokens returned yet. Retry the scan.</Text>}<Text style={s.mutedSmall}>Public discovery feed only. Token listings are not safety certification or investment advice.</Text></View>
 
 </>}
@@ -270,14 +269,14 @@ function AppContent(){
    {marketRows.slice().sort((a,b)=>marketUnranked?0:marketMode==="gain"?Number(b.change24h)-Number(a.change24h):marketMode==="loss"?Number(a.change24h)-Number(b.change24h):Number(a.ageMinutes??999999)-Number(b.ageMinutes??999999)).map((t,i)=>{
     const selected=selectedToken&&selectedToken.chainId===t.chainId&&selectedToken.tokenAddress===t.tokenAddress;
     const positive=Number(t.change24h)>=0;
-    const tone=marketUnranked?"#7d9bb3":marketMode==="loss"?"#ff5575":marketMode==="new"?"#55dfff":"#00e6a0";
+    const tone=marketMode==="loss"?"#ff5575":marketMode==="new"?"#55dfff":"#00e6a0";
     return <Pressable key={String(t.chainId)+":"+String(t.tokenAddress||i)} onPress={()=>{setSelectedToken(t);setSelectedTimeframe("1h")}} style={{width:68,height:68,borderRadius:34,borderWidth:selected?2.5:1.5,borderColor:selected?"#ffffff":tone,backgroundColor:"#07101f",alignItems:"center",justifyContent:"center",padding:4,shadowColor:tone,shadowOpacity:.72,shadowRadius:11,elevation:5}}>
      {t.logo?<Image source={{uri:t.logo}} style={{width:25,height:25,borderRadius:13,marginBottom:2}}/>:<Text style={{color:"#8cecff",fontSize:18}}>✦</Text>}
      <Text numberOfLines={1} style={{color:"#e9faff",fontSize:10,fontWeight:"900",maxWidth:60}}>{t.symbol||t.name||"TOKEN"}</Text>
-     <Text style={{color:t.isNew&&marketMode==="new"?"#55dfff":positive?"#00e6a0":"#ff6680",fontSize:9,fontWeight:"900"}}>{marketUnranked?"DATA PENDING":marketMode==="new"&&t.isNew?"NEW":(positive?"+":"")+Number(t.change24h||0).toFixed(1)+"%"}</Text>
+     <Text style={{color:t.isNew&&marketMode==="new"?"#55dfff":positive?"#00e6a0":"#ff6680",fontSize:9,fontWeight:"900"}}>{marketMode==="new"&&t.isNew?"NEW":(positive?"+":"")+Number(t.change24h||0).toFixed(1)+"%"}</Text>
     </Pressable>
    })}
-   {!crawlerTokens.length&&<Text style={s.mutedSmall}>Waiting for the first live market scan. Use SCAN above to retry.</Text>}
+   {!marketRows.length&&<Text style={s.mutedSmall}>{crawlerTokens.length?"No verified tokens match this market section yet. Try another section or refresh the scan.":"Waiting for the first live market scan. Use SCAN above to retry."}</Text>}
    
   </View>
   {selectedToken&&<View style={{marginTop:16,padding:12,borderRadius:13,borderWidth:1,borderColor:"#176083",backgroundColor:"#040d18"}}>
