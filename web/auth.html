@@ -31,8 +31,12 @@ async function deliverSession(){
  if(!user)throw new Error("Authentication succeeded, but no active session was returned.");
  const tokenResult=await auth.token();const token=tokenResult?.data?.token;
  if(!token)throw new Error(tokenResult?.error?.message||"Could not create a secure API session.");
- send("authenticated",{token,user:{id:user.id,email:user.email,name:user.name||""}});
- status("Secure session ready.");
+ const response=await fetch("https://huntx-ai-api.onrender.com/me/entitlements",{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});
+ const access=await response.json();if(!response.ok)throw new Error(access.detail||"The HUNTX account service could not verify this session.");
+ $("authForm").classList.add("hidden");$("sessionBox").classList.remove("hidden");
+ $("sessionLabel").textContent=(user.email||user.name||"HUNTX member")+" · "+(access.paid?"PREMIUM ACTIVE":access.trial_active?Math.ceil(Number(access.trial_days||0))+" DAYS OF RESEARCH TRIAL LEFT":"TRIAL ENDED · PREMIUM REQUIRED");
+ send("authenticated",{token,user:{id:user.id,email:user.email,name:user.name||""},entitlements:access});
+ status("Secure account verified.");
 }
 $("submit").onclick=async()=>{
  const email=$("email").value.trim().toLowerCase(),password=$("password").value;
@@ -64,6 +68,6 @@ $("continue").onclick=deliverSession;
 $("logout").onclick=async()=>{try{await auth.signOut();send("signed_out");status("Signed out.")}catch(e){status(e.message||"Could not sign out.")}};
 try{
  const existing=await auth.getSession();const user=existing?.data?.user;
- if(user){$("authForm").classList.add("hidden");$("sessionBox").classList.remove("hidden");$("sessionLabel").textContent="Signed in as "+(user.email||user.name||"HUNTX AI member");}
+ if(user){$("authForm").classList.add("hidden");$("sessionBox").classList.remove("hidden");$("sessionLabel").textContent="Signed in as "+(user.email||user.name||"HUNTX AI member");await deliverSession();}
 }catch(e){}
 </script></body></html>
