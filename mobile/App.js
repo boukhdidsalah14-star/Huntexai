@@ -1,4 +1,4 @@
-import "react-native-get-random-values";
+import "./setupPolyfill";
 import {Buffer} from "buffer";
 import * as Linking from "expo-linking";
 import {PhantomProvider,usePhantom} from "@phantom/react-native-wallet-sdk";
@@ -505,7 +505,7 @@ function AppContent(){
   <Text style={s.mutedSmall}>Paste a Solana token mint. HUNTX requests a Jupiter route, checks your server risk limits for buys, and asks Phantom to sign. Sell orders remain available to reduce risk. Unsupported pump.fun bonding-curve tokens may not have a Jupiter route yet.</Text>
   <TextInput value={tradeTokenMint} onChangeText={setTradeTokenMint} autoCapitalize="none" autoCorrect={false} placeholder="Solana token mint address" placeholderTextColor="#68839a" style={s.input}/>
   <TextInput value={tradeAmountUsd} onChangeText={setTradeAmountUsd} keyboardType="decimal-pad" placeholder="BUY amount in USD" placeholderTextColor="#68839a" style={s.input}/>
-  <Pressable disabled={tradeOrderBusy||!isLoggedIn||!paid||!phantomSdkReady} onPress={()=>executeWalletOrder("BUY")} style={[s.button,{marginTop:6,opacity:tradeOrderBusy||!isLoggedIn||!paid||!phantomSdkReady?.45:1}]}><Text style={s.btnText}>{tradeOrderBusy?"PROCESSING…":"BUY WITH PHANTOM · SOL"}</Text></Pressable>
+  <Pressable disabled={tradeOrderBusy||!isLoggedIn||!paid||!phantomSdkReady} onPress={()=>executeWalletOrder("BUY")} style={[s.button,{marginTop:6,opacity:(tradeOrderBusy||!isLoggedIn||!paid||!phantomSdkReady)?0.45:1}]}><Text style={s.btnText}>{tradeOrderBusy?"PROCESSING…":"BUY WITH PHANTOM · SOL"}</Text></Pressable>
   <TextInput value={tradeTokenAmount} onChangeText={setTradeTokenAmount} keyboardType="decimal-pad" placeholder="SELL token quantity" placeholderTextColor="#68839a" style={s.input}/>
   <Pressable disabled={tradeOrderBusy||!isLoggedIn||!paid||!phantomSdkReady} onPress={()=>executeWalletOrder("SELL")} style={[s.button,{marginTop:6,backgroundColor:"#18344a",opacity:tradeOrderBusy||!isLoggedIn||!paid||!phantomSdkReady?.45:1}]}><Text style={[s.btnText,{color:"#d9f7ff"}]}>{tradeOrderBusy?"PROCESSING…":"SELL WITH PHANTOM · SOL"}</Text></Pressable>
   <Text style={s.scanStatus}>{tradeOrderStatus}</Text>
