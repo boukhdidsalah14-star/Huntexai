@@ -258,16 +258,19 @@ function AppContent(){
    if(side==="BUY"&&(!(Number(tradeAmountUsd)>0)||!Number.isFinite(Number(tradeAmountUsd)))){setTradeOrderStatus("Enter a positive USD buy amount.");return}
    if(side==="SELL"&&(!(Number(tradeTokenAmount)>0)||!Number.isFinite(Number(tradeTokenAmount)))){setTradeOrderStatus("Enter a positive token amount to sell.");return}
    setTradeOrderBusy(true);setTradeOrderStatus("Checking account entitlement, wallet balance and server risk limits…");
+   let pendingRequestId="";let executionSubmitted=false;
    try{
      const headers={Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"};
      const orderResponse=await fetch("https://huntx-ai-api.onrender.com/me/trading/order",{method:"POST",headers,body:JSON.stringify({wallet_address:walletAddress,token_mint:tradeTokenMint.trim(),side,amount_usd:side==="BUY"?Number(tradeAmountUsd):undefined,token_amount:side==="SELL"?Number(tradeTokenAmount):undefined})});
      const order=await orderResponse.json();
      if(!orderResponse.ok)throw new Error(typeof order.detail==="string"?order.detail:(order.detail?.message||"Jupiter could not prepare this order."));
      if(!order.transaction||!order.request_id)throw new Error("Jupiter did not return a signable transaction.");
+     pendingRequestId=order.request_id;
      setTradeOrderStatus("Review the transaction in Phantom. Nothing is sent until you approve it.");
      const unsigned=VersionedTransaction.deserialize(Buffer.from(order.transaction,"base64"));
      const signed=await phantom.providers.solana.signTransaction(unsigned);
      const signedTransaction=Buffer.from(signed.serialize()).toString("base64");
+     executionSubmitted=true;
      setTradeOrderStatus("Wallet signed. Sending through Jupiter and waiting for on-chain confirmation…");
      const executeResponse=await fetch("https://huntx-ai-api.onrender.com/me/trading/execute",{method:"POST",headers,body:JSON.stringify({request_id:order.request_id,signed_transaction:signedTransaction})});
      const execution=await executeResponse.json();
@@ -276,7 +279,7 @@ function AppContent(){
      setTradeOrderStatus("CONFIRMED ON-CHAIN · "+String(rec.side||side)+" "+String(rec.quantity||"")+" "+String(order.token_symbol||"TOKEN")+" · "+String(rec.tx_signature||"").slice(0,12)+"…");
      setTradeTokenAmount("");
      await loadTradeHistory(authToken);
-   }catch(error){setTradeOrderStatus(String(error.message||"Order cancelled or failed. No unverified trade was recorded."))}
+   }catch(error){if(pendingRequestId&&!executionSubmitted){try{await fetch("https://huntx-ai-api.onrender.com/me/trading/cancel",{method:"POST",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({request_id:pendingRequestId})})}catch(cancelError){}}setTradeOrderStatus(String(error.message||"Order cancelled or failed. No unverified trade was recorded."))}
    finally{setTradeOrderBusy(false)}
  }
  async function refreshLiveSignals(){
