@@ -25,7 +25,8 @@
     "react-native-get-random-values": "^1.11.0",
     "expo-linking": "~7.0.5",
     "expo-web-browser": "~13.0.3",
-    "react-native-mmkv": "^2.11.0"
+    "react-native-mmkv": "^2.11.0",
+    "expo-modules-core": "2.2.3"
   },
   "devDependencies": {
     "typescript": "~5.3.3"
