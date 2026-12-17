@@ -8,9 +8,12 @@ from urllib.request import Request, urlopen
 from urllib.error import URLError, HTTPError
 from urllib.parse import quote
 import re
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Header, Depends, HTTPException
 import json, time
 import os
+import jwt
+from jwt import PyJWKClient
+from sqlalchemy import text
 from sqlalchemy import create_engine, Column, Integer, String, Float, DateTime, UniqueConstraint, func, case
 from sqlalchemy.orm import declarative_base, sessionmaker
 
@@ -470,6 +473,38 @@ _DB_ENGINE = create_engine(
 _DB_BASE = declarative_base()
 _DB_SESSION = sessionmaker(bind=_DB_ENGINE, expire_on_commit=False)
 _DB_READY = False
+_NEON_AUTH_BASE_URL = os.getenv("NEON_AUTH_BASE_URL", "").rstrip("/")
+_NEON_AUTH_JWKS_URL = os.getenv("NEON_AUTH_JWKS_URL", "")
+_NEON_JWKS = PyJWKClient(_NEON_AUTH_JWKS_URL, cache_keys=True) if _NEON_AUTH_JWKS_URL else None
+
+def _require_active_premium(authorization: str | None = Header(default=None)):
+    if not _NEON_JWKS or not _NEON_AUTH_BASE_URL:
+        raise HTTPException(503, "Premium authentication is not configured.")
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(401, "Sign in with an active premium account to view trading signals.")
+    token = authorization.split(" ", 1)[1].strip()
+    try:
+        signing_key = _NEON_JWKS.get_signing_key_from_jwt(token).key
+        claims = jwt.decode(token, signing_key, algorithms=["EdDSA"],
+                            options={"verify_aud": False, "require": ["sub", "exp"]})
+        issuer = claims.get("iss")
+        if issuer and issuer.rstrip("/") != _NEON_AUTH_BASE_URL:
+            raise HTTPException(401, "Invalid authentication issuer.")
+        user_id = str(claims["sub"])
+        with _DB_ENGINE.connect() as connection:
+            row = connection.execute(text("SELECT paid_until FROM users WHERE id = :uid"), {"uid": user_id}).first()
+        if not row or not row[0]:
+            raise HTTPException(403, "Trading signals require an active premium subscription.")
+        paid_until = row[0]
+        if paid_until.tzinfo is None:
+            paid_until = paid_until.replace(tzinfo=timezone.utc)
+        if paid_until <= datetime.now(timezone.utc):
+            raise HTTPException(403, "Your premium subscription is not active.")
+        return user_id
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(401, "Your session is invalid or expired. Sign in again.")
 
 class _WalletObservation(_DB_BASE):
     __tablename__ = "wallet_observations"
@@ -734,6 +769,7 @@ def live_technical_signals(
     timeframe: str = Query("1h", pattern="^(15m|1h|4h|1d)$"),
     min_liquidity_usd: float = Query(20000, ge=0, le=10000000),
     min_volume_24h: float = Query(20000, ge=0, le=100000000),
+    premium_user: str = Depends(_require_active_premium),
 ):
     """Scan real OHLCV data for a recent SMA 9/21 crossover; this is not a forecast."""
     market = scan(limit=150, chain="all", q="")
