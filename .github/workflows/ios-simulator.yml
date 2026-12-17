@@ -1,4 +1,4 @@
-name: iOS Simulator Build # Phantom SDK 0.0.36 / Expo 52
+name: iOS Simulator Build # Expo SDK 52 / React Native 0.76
 on:
   workflow_dispatch:
   push:
@@ -31,24 +31,23 @@ jobs:
       - name: Build iOS Simulator app without signing
         working-directory: mobile/ios
         run: |
-          WORKSPACE="$(find . -maxdepth 1 -name '*.xcworkspace' -print -quit)"
-          if [ -z "$WORKSPACE" ]; then
-            echo "Expo did not generate an Xcode workspace."
+          PROJECT="$(find . -maxdepth 1 -name '*.xcodeproj' -print -quit)"
+          if [ -z "$PROJECT" ]; then
+            echo "Expo did not generate an Xcode project."
             exit 1
           fi
-          SCHEME="$(xcodebuild -list -workspace "$WORKSPACE" | awk '/Schemes:/{getline; gsub(/^[[:space:]]+|[[:space:]]+$/, ""); print; exit}')"
-          if [ -z "$SCHEME" ]; then
-            echo "Could not detect the Xcode scheme."
-            exit 1
-          fi
-          xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+          SCHEME="$(basename "$PROJECT" .xcodeproj)"
+          echo "Building app project $PROJECT with scheme $SCHEME"
+          xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$PWD/derived-data" CODE_SIGNING_ALLOWED=NO build
           mkdir -p ../ios-build-output
-          APP_PATH="$(find ~/Library/Developer/Xcode/DerivedData -name '*.app' -path '*/Build/Products/Release-iphonesimulator/*' -print -quit)"
+          APP_PATH="$(find "$PWD/derived-data/Build/Products/Release-iphonesimulator" -maxdepth 2 -type d -name '*.app' -print -quit)"
           if [ -z "$APP_PATH" ]; then
-            echo "Simulator .app was not produced."
+            echo "Simulator .app was not produced in the app project's derived-data output."
+            find "$PWD/derived-data/Build/Products/Release-iphonesimulator" -maxdepth 3 -print | head -80
             exit 1
           fi
           ditto "$APP_PATH" ../ios-build-output/HUNTX-AI.app
+          test -d ../ios-build-output/HUNTX-AI.app
       - uses: actions/upload-artifact@v4
         with:
           name: HUNTX-AI-iOS-Simulator-Build
