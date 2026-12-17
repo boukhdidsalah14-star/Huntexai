@@ -12,7 +12,7 @@ import math
 from decimal import Decimal, InvalidOperation, ROUND_DOWN
 from urllib.request import Request, urlopen
 from urllib.parse import urlencode
-import json, re
+import json, re, time
 
 DATABASE_URL=os.getenv("DATABASE_URL","sqlite:///./huntx.db")
 if DATABASE_URL.startswith("postgres://"): DATABASE_URL=DATABASE_URL.replace("postgres://","postgresql://",1)
@@ -170,7 +170,7 @@ def _premium_user(db, user_id):
     return user
 
 def _get_or_create_risk(db,user_id):
-    policy=db.get(RiskPolicy,user_id)
+    policy=db.query(RiskPolicy).filter_by(user_id=user_id).with_for_update().first()
     if not policy:
         policy=RiskPolicy(user_id=user_id)
         db.add(policy)
@@ -309,9 +309,12 @@ def create_trading_order(payload:dict=Body(...),identity:dict=Depends(current_us
         decimals=int(supply["value"]["decimals"])
         if decimals<0 or decimals>18: raise ValueError("unsupported decimals")
         sol_price=_sol_usd_price()
-        pair=_dex_pair(mint)
     except Exception as exc:
-        raise HTTPException(502,"Could not verify current Solana token/SOL market data: "+str(exc)[:160])
+        raise HTTPException(502,"Could not verify current SOL/USD market data: "+str(exc)[:160])
+    try:
+        pair=_dex_pair(mint)
+    except Exception:
+        pair=None
     symbol=((pair or {}).get("baseToken") or {}).get("symbol") or "TOKEN"
     name=((pair or {}).get("baseToken") or {}).get("name") or symbol
     logo=((pair or {}).get("info") or {}).get("imageUrl")
@@ -415,11 +418,18 @@ def confirm_trading_order(payload:dict=Body(...),identity:dict=Depends(current_u
         wallet=intent.wallet_address
         mint=intent.token_mint
         side=intent.side
-    try:
-        tx=_solana_rpc("getTransaction",[signature,{"encoding":"jsonParsed","commitment":"confirmed","maxSupportedTransactionVersion":0}])
-    except Exception as exc:
-        raise HTTPException(502,"Could not verify the on-chain transaction: "+str(exc)[:140])
-    if not tx: raise HTTPException(409,"Transaction is not confirmed/indexed yet. Retry verification shortly.")
+    tx=None
+    last_rpc_error=None
+    for attempt in range(6):
+        try:
+            tx=_solana_rpc("getTransaction",[signature,{"encoding":"jsonParsed","commitment":"confirmed","maxSupportedTransactionVersion":0}])
+            if tx: break
+        except Exception as exc:
+            last_rpc_error=exc
+        if attempt<5: time.sleep(1)
+    if not tx:
+        if last_rpc_error: raise HTTPException(502,"Could not verify the on-chain transaction: "+str(last_rpc_error)[:140])
+        raise HTTPException(409,"Jupiter completed the swap, but the Solana RPC has not indexed it yet. Retry verification shortly.")
     meta=tx.get("meta") or {}
     if meta.get("err") is not None:
         raise HTTPException(409,"The Solana transaction failed on-chain; no trade was recorded.")
