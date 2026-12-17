@@ -728,6 +728,92 @@ def historical_chart(
         raise HTTPException(502, "Live candle provider temporarily unavailable: " + str(exc)[:100])
 
 
+@router.get("/signals/live")
+def live_technical_signals(
+    limit: int = Query(12, ge=3, le=30),
+    timeframe: str = Query("1h", pattern="^(15m|1h|4h|1d)$"),
+    min_liquidity_usd: float = Query(20000, ge=0, le=10000000),
+    min_volume_24h: float = Query(20000, ge=0, le=100000000),
+):
+    """Scan real OHLCV data for a recent SMA 9/21 crossover; this is not a forecast."""
+    market = scan(limit=150, chain="all", q="")
+    candidates = []
+    for token in market.get("tokens", []):
+        try:
+            liquidity = float(token.get("liquidityUsd") or 0)
+            volume = float(token.get("volume24h") or 0)
+        except (TypeError, ValueError):
+            continue
+        pool = token.get("pairAddress") or token.get("poolAddress")
+        if pool and liquidity >= min_liquidity_usd and volume >= min_volume_24h:
+            candidates.append(token)
+    candidates.sort(key=lambda t: (
+        float(t.get("liquidityUsd") or 0),
+        float(t.get("volume24h") or 0)
+    ), reverse=True)
+    candidates = candidates[:limit]
+
+    def evaluate(token):
+        try:
+            chart = historical_chart(
+                str(token.get("chainId") or ""),
+                str(token.get("pairAddress") or token.get("poolAddress") or ""),
+                timeframe,
+                100,
+            )
+            candles = chart.get("candles") or []
+            closes = [float(c.get("close")) for c in candles if c.get("close") is not None]
+            if len(closes) < 24:
+                return None
+            fast_now = sum(closes[-9:]) / 9
+            slow_now = sum(closes[-21:]) / 21
+            fast_prev = sum(closes[-10:-1]) / 9
+            slow_prev = sum(closes[-22:-1]) / 21
+            direction = "LONG_SETUP" if fast_prev <= slow_prev and fast_now > slow_now else (
+                "EXIT_SETUP" if fast_prev >= slow_prev and fast_now < slow_now else None
+            )
+            if not direction:
+                return None
+            return {
+                "id": str(token.get("chainId")) + ":" + str(token.get("tokenAddress")),
+                "chainId": token.get("chainId"),
+                "tokenAddress": token.get("tokenAddress"),
+                "poolAddress": token.get("pairAddress") or token.get("poolAddress"),
+                "symbol": token.get("symbol") or token.get("name") or "Unknown",
+                "name": token.get("name"),
+                "logo": token.get("logo"),
+                "priceUsd": token.get("priceUsd"),
+                "change24h": token.get("change24h"),
+                "liquidityUsd": token.get("liquidityUsd"),
+                "volume24h": token.get("volume24h"),
+                "timeframe": timeframe,
+                "strategy": "SMA 9/21 crossover",
+                "setup": direction,
+                "candleTime": candles[-1].get("time"),
+                "fastSma": round(fast_now, 12),
+                "slowSma": round(slow_now, 12),
+                "riskFlags": token.get("riskFlags") or [],
+                "source": "GeckoTerminal OHLCV + public DEX market data",
+            }
+        except Exception:
+            return None
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(evaluate, candidates))
+    signals = [item for item in results if item]
+    signals.sort(key=lambda item: (item["setup"] == "LONG_SETUP", float(item.get("liquidityUsd") or 0)), reverse=True)
+    return {
+        "ok": True,
+        "strategy": "SMA 9/21 crossover on completed public OHLCV candles",
+        "timeframe": timeframe,
+        "scannedCandidates": len(candidates),
+        "signals": signals,
+        "count": len(signals),
+        "scannedAt": datetime.now(timezone.utc).isoformat(),
+        "notice": "A technical setup is not a prediction or recommendation. Public DEX data can be delayed, incomplete or manipulated. No win rate is implied; verify liquidity, contract risks and execution conditions independently. EXIT_SETUP is not a short-sale instruction.",
+    }
+
+
 @router.get("/backtest/{chain_id}/{pool_address}")
 def backtest_pair(
     chain_id: str,
