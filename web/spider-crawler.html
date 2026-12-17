@@ -79,6 +79,7 @@ let last=0;
 function frame(now){const dt=Math.min(.033,(now-last)/1000||.016);last=now;update(dt,now);g.setTransform(DPR,0,0,DPR,0,0);g.fillStyle='#000';g.fillRect(0,0,W,H);g.save();g.translate(0,-scroll);drawText(now);drawSpider(now);g.restore();pill();requestAnimationFrame(frame)}
 function reset(){DPR=Math.min(2,devicePixelRatio||1);W=innerWidth;H=innerHeight;S=Math.max(.8,Math.min(1.5,W/400));cv.width=W*DPR;cv.height=H*DPR;words=[];lines=[];fx=[];docH=0;scroll=0;wordCursor=0;targetCursor=0;fill();sp.x=W/2;sp.y=H*.45;sp.vx=sp.vy=0;makeLegs();newTarget()}
 function setDiscoveries(rows){if(!Array.isArray(rows))return;feedTokens=rows.filter(t=>t&&(t.symbol||t.name||t.tokenAddress));found=0;reset();if(feedTokens.length){const live=feedTokens.slice(0,100);feedTokens=live;fill();newTarget()} }
+window.huntxSetDiscoveries=setDiscoveries;
 window.addEventListener('message',e=>{if(e.origin!==location.origin||e.data?.type!=='huntx-discoveries')return;setDiscoveries(e.data.tokens||[])});
 cv.addEventListener('pointerdown',e=>{const x=e.clientX,y=e.clientY+scroll;const w=grab({x,y});if(w){sp.tx=w.x+w.w/2;sp.ty=w.y;highlight(w,performance.now())}});
 addEventListener('resize',reset);reset();requestAnimationFrame(frame);
