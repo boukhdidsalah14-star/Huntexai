@@ -371,6 +371,33 @@ def create_trading_order(payload:dict=Body(...),identity:dict=Depends(current_us
         "side":side,"expires_at":expires.isoformat(),"signing":"Sign this transaction in your own wallet. HUNTX never receives your private key."}
 
 
+
+@app.post("/me/trading/execute")
+def execute_trading_order(payload:dict=Body(...),identity:dict=Depends(current_user)):
+    request_id=str(payload.get("request_id") or "")
+    signed_transaction=str(payload.get("signed_transaction") or "")
+    if not request_id or len(signed_transaction)<80 or len(signed_transaction)>20000:
+        raise HTTPException(400,"A valid order ID and signed transaction are required.")
+    with Session(engine) as db:
+        _premium_user(db,identity["id"])
+        intent=db.query(TradeIntent).filter_by(user_id=identity["id"],request_id=request_id).first()
+        if not intent: raise HTTPException(404,"Trading order not found for this account.")
+        if intent.status!="ORDERED" or intent.expires_at<datetime.now(timezone.utc):
+            raise HTTPException(410,"This order has expired or was already processed.")
+    headers={}
+    if os.getenv("JUPITER_API_KEY"): headers["x-api-key"]=os.getenv("JUPITER_API_KEY")
+    try:
+        result=_json_request(JUPITER_SWAP_V2+"/execute","POST",{"signedTransaction":signed_transaction,"requestId":request_id},headers=headers,timeout=35)
+    except Exception as exc:
+        raise HTTPException(502,"Jupiter execution service could not be reached: "+str(exc)[:160])
+    if str(result.get("status") or "").lower()!="success" or not result.get("signature"):
+        with Session(engine) as db:
+            intent=db.query(TradeIntent).filter_by(user_id=identity["id"],request_id=request_id).first()
+            if intent and intent.status=="ORDERED": intent.status="FAILED";db.commit()
+        raise HTTPException(409,{"message":"Jupiter did not confirm a successful swap. No trade was recorded.","execution":result})
+    recorded=confirm_trading_order({"request_id":request_id,"signature":result["signature"]},identity)
+    return {"ok":True,"execution":result,"record":recorded}
+
 @app.post("/me/trading/confirm")
 def confirm_trading_order(payload:dict=Body(...),identity:dict=Depends(current_user)):
     request_id=str(payload.get("request_id") or "")
