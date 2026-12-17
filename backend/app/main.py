@@ -389,6 +389,19 @@ def create_trading_order(payload:dict=Body(...),identity:dict=Depends(current_us
 
 
 
+@app.post("/me/trading/cancel")
+def cancel_trading_order(payload:dict=Body(...),identity:dict=Depends(current_user)):
+    request_id=str(payload.get("request_id") or "")
+    if not request_id: raise HTTPException(400,"Order ID is required.")
+    with Session(engine) as db:
+        _premium_user(db,identity["id"])
+        intent=db.query(TradeIntent).filter_by(user_id=identity["id"],request_id=request_id).with_for_update().first()
+        if not intent: raise HTTPException(404,"Trading order not found.")
+        if intent.status=="ORDERED":
+            intent.status="CANCELLED"
+            db.commit()
+        return {"ok":True,"status":intent.status}
+
 @app.post("/me/trading/execute")
 def execute_trading_order(payload:dict=Body(...),identity:dict=Depends(current_user)):
     request_id=str(payload.get("request_id") or "")
