@@ -106,7 +106,9 @@ window.huntxCrawlerFrameReady=()=>{const frame=document.getElementById('liveSpid
 function render(){
  cloud.innerHTML='';
  const searchActive=document.getElementById('spiderQuery').value.trim().length>0;
- let list=tokens.filter(t=>searchActive?true:mode==='gain'?Number.isFinite(t.change24h)&&t.change24h>0:mode==='loss'?Number.isFinite(t.change24h)&&t.change24h<0:t.isNew);
+ let list=tokens.filter(t=>searchActive?true:mode==='gain'?Number.isFinite(Number(t.change24h))&&Number(t.change24h)>0:mode==='loss'?Number.isFinite(Number(t.change24h))&&Number(t.change24h)<0:t.isNew);
+ let unranked=false;
+ if(!list.length&&tokens.length){list=tokens.slice();unranked=true;}
  list.sort((a,b)=>searchActive?Number(b.opportunityScore||0)-Number(a.opportunityScore||0):mode==='gain'?Number(b.change24h)-Number(a.change24h):mode==='loss'?Number(a.change24h)-Number(b.change24h):Number(a.ageMinutes??999999)-Number(b.ageMinutes??999999));
  list=list.slice(0,36);
  const discoveries=document.getElementById('latestDiscoveries');
@@ -115,12 +117,12 @@ function render(){
 
  if(!list.length){cloud.innerHTML='<div class="bubbleLoading">No matching tokens in this live scan. Try another category or search term.</div>';return}
  list.forEach(t=>{
-  const b=document.createElement('button'),col=mode==='loss'?'#ff4568':mode==='new'?'#49cfff':'#00e6a0';
+  const b=document.createElement('button'),col=unranked?'#7d9bb3':mode==='loss'?'#ff4568':mode==='new'?'#49cfff':'#00e6a0';
   b.type='button';b.className='tokenbubble';b.style.setProperty('--bc',col);
   b.setAttribute('aria-label','Open '+(t.symbol||t.name)+' token details');
   const icon=t.logo?'<img loading="lazy" src="'+esc(t.logo)+'" onerror="this.style.display=\'none\'">':'<span style="font-size:18px;color:#bdefff">✦</span>';
   const change=Number(t.change24h);
-  b.innerHTML=icon+'<span class="bs">'+esc(t.symbol||t.name)+'</span><span class="bp" style="color:'+col+'">'+(mode==='new'?'NEW':(change>=0?'+':'')+change.toFixed(1)+'%')+'</span>';
+  b.innerHTML=icon+'<span class="bs">'+esc(t.symbol||t.name)+'</span><span class="bp" style="color:'+col+'">'+(unranked?'DATA PENDING':mode==='new'?'NEW':(change>=0?'+':'')+change.toFixed(1)+'%')+'</span>';
   b.addEventListener('click',()=>{
    const old=bm.querySelector('.bubbleDetail');if(old)old.remove();
    const d=document.createElement('div');d.className='bubbleDetail';d.style.display='block';
@@ -158,8 +160,10 @@ async function loadTokenChart(token,detail,timeframe='1h'){
  target.textContent='Loading real '+timeframe+' candles from market data…';
  try{
   const url=API_BASE+'/crawler/chart/'+encodeURIComponent(token.chainId)+'/'+encodeURIComponent(token.pairAddress)+'?timeframe='+encodeURIComponent(timeframe)+'&limit=240';
-  const response=await fetch(url,{cache:'no-store'});
-  const data=await response.json();
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),45000);
+  let response,data;
+  try{response=await fetch(url,{cache:'no-store',signal:controller.signal});data=await response.json();}
+  finally{clearTimeout(timeout)}
   if(requestId!==detail._chartRequestId)return;
   if(!response.ok)throw Error(data.detail||'Chart feed HTTP '+response.status);
   const candles=(data.candles||[]).filter(x=>[x.open,x.high,x.low,x.close].every(v=>Number.isFinite(Number(v))));
@@ -233,7 +237,7 @@ async function refreshTokens(){
   render();
  }catch(error){
   console.warn('HUNTX crawler scan failed',error);
-  status.textContent='SPIDER CRAWLER · LIVE SCAN UNAVAILABLE · TAP SCAN TO RETRY';
+  status.textContent='SPIDER CRAWLER · '+(error.name==='AbortError'?'REQUEST TIMED OUT AFTER 45s':'API ERROR: '+String(error.message||'unknown error').slice(0,90))+' · TAP SCAN TO RETRY';
   cloud.innerHTML='<div class="bubbleLoading">Live discovery API unavailable. Check connection and tap Scan to retry.</div>';
   const live=document.getElementById('crawlLive');if(live)live.textContent='DISCOVERY API CONNECTION FAILED';
  }finally{document.getElementById('spiderScan').disabled=false}
