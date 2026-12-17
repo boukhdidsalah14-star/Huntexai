@@ -9,6 +9,8 @@ jobs:
   build-ios-simulator:
     runs-on: macos-latest
     timeout-minutes: 45
+    env:
+      EXPO_PUBLIC_PHANTOM_SDK_KEY: ${{ secrets.PHANTOM_SDK_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
