@@ -598,7 +598,7 @@ class StartupErrorBoundary extends React.Component {
   }
 }
 const phantomConfig={redirectURI:ExpoLinking.createURL(""),sdkKey:process.env.EXPO_PUBLIC_PHANTOM_SDK_KEY||"huntx-ai-sdk-key-not-configured",autoShowLoginIfNeeded:false};
-export default function App(){return <PhantomProvider config={phantomConfig}><StartupErrorBoundary><AppContent/></StartupErrorBoundary></PhantomProvider>;}
+export default function App(){return <StartupErrorBoundary><PhantomProvider config={phantomConfig}><AppContent/></PhantomProvider></StartupErrorBoundary>;}
 
 const spider=StyleSheet.create({
  container:{width:100,height:94,alignItems:"center",justifyContent:"center"},
