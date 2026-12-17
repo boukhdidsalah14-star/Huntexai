@@ -145,8 +145,18 @@ function AppContent(){
  }
  function updateRiskSetting(key,value){const next={maxTradeUsd,maxOpenPositions,dailyLossLimitUsd,dailyProfitTargetUsd,[key]:value};if(key==="maxTradeUsd")setMaxTradeUsd(value);if(key==="maxOpenPositions")setMaxOpenPositions(value);if(key==="dailyLossLimitUsd")setDailyLossLimitUsd(value);if(key==="dailyProfitTargetUsd")setDailyProfitTargetUsd(value);saveRiskSettings(next);}
  async function loadAccountRiskSettings(token){
-   try{const response=await fetch("https://huntx-ai-api.onrender.com/me/risk-settings",{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});const data=await response.json();if(!response.ok)throw new Error(data.detail||"Risk settings are not synced");const v=data.settings;if(v){setMaxTradeUsd(Number(v.max_trade_usd));setMaxOpenPositions(Number(v.max_open_positions));setDailyLossLimitUsd(Number(v.daily_loss_limit_usd));setDailyProfitTargetUsd(Number(v.daily_profit_target_usd));await AsyncStorage.setItem("huntx_risk_settings_v1",JSON.stringify({maxTradeUsd:Number(v.max_trade_usd),maxOpenPositions:Number(v.max_open_positions),dailyLossLimitUsd:Number(v.daily_loss_limit_usd),dailyProfitTargetUsd:Number(v.daily_profit_target_usd)}));setRiskSettingsSaved(true);setRiskSettingsScope("ACCOUNT SYNC");}}
-   catch(e){setRiskSettingsScope(String(e.message||"ACCOUNT RISK SETTINGS NOT SYNCED"));}
+   try{
+     const response=await fetch("https://huntx-ai-api.onrender.com/me/risk-settings",{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});
+     const data=await response.json();if(!response.ok)throw new Error(data.detail||"Risk settings are not synced");
+     let v=data.settings;
+     if(!data.configured){
+       const raw=await AsyncStorage.getItem("huntx_risk_settings_v1");
+       if(raw){const local=JSON.parse(raw);v={max_trade_usd:Number(local.maxTradeUsd),max_open_positions:Number(local.maxOpenPositions),daily_loss_limit_usd:Number(local.dailyLossLimitUsd),daily_profit_target_usd:Number(local.dailyProfitTargetUsd)};}
+       const save=await fetch("https://huntx-ai-api.onrender.com/me/risk-settings",{method:"PUT",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify(v)});
+       const saved=await save.json();if(!save.ok)throw new Error(saved.detail||"Could not migrate risk settings to your account");v=saved.settings;
+     }
+     if(v){setMaxTradeUsd(Number(v.max_trade_usd));setMaxOpenPositions(Number(v.max_open_positions));setDailyLossLimitUsd(Number(v.daily_loss_limit_usd));setDailyProfitTargetUsd(Number(v.daily_profit_target_usd));await AsyncStorage.setItem("huntx_risk_settings_v1",JSON.stringify({maxTradeUsd:Number(v.max_trade_usd),maxOpenPositions:Number(v.max_open_positions),dailyLossLimitUsd:Number(v.daily_loss_limit_usd),dailyProfitTargetUsd:Number(v.daily_profit_target_usd)}));setRiskSettingsSaved(true);setRiskSettingsScope("ACCOUNT SYNC");}
+   }catch(e){setRiskSettingsScope(String(e.message||"ACCOUNT RISK SETTINGS NOT SYNCED"));}
  }
  async function savePortfolio(next){setPortfolio(next);try{await AsyncStorage.setItem("huntx_portfolio_v1",JSON.stringify(next));setPortfolioStatus("PORTFOLIO SAVED ON THIS DEVICE");}catch(e){setPortfolioStatus("Could not save portfolio on this device.");}}
  async function addPortfolioAsset(){
@@ -181,7 +191,7 @@ function AppContent(){
      await savePortfolio(next);setPortfolioStatus("Prices refreshed where live market data was available.");
    }finally{setPortfolioBusy(false)}
  }
- useEffect(()=>{if(authToken){loadSignalHistory(authToken);if(paid){loadTradeHistory(authToken);loadAccountRiskSettings(authToken)}}},[authToken,paid]);
+ useEffect(()=>{if(authToken&&paid){loadSignalHistory(authToken);loadTradeHistory(authToken);loadAccountRiskSettings(authToken)}},[authToken,paid]);
  useEffect(()=>{if(!selectedTrade){setTradeCandles([]);setTradeChartStatus("");return}let active=true;setTradeCandles([]);setTradeChartStatus("Loading real trade candles…");const pool=selectedTrade.pool_address||selectedTrade.poolAddress;const chain=selectedTrade.chain_id||selectedTrade.chainId;if(!pool||!chain){setTradeChartStatus("No indexed pool is linked to this trade.");return()=>{active=false}}const controller=new AbortController();fetch("https://huntx-ai-api.onrender.com/crawler/chart/"+encodeURIComponent(chain)+"/"+encodeURIComponent(pool)+"?timeframe="+encodeURIComponent(tradeTimeframe)+"&limit=120",{headers:{Accept:"application/json"},cache:"no-store",signal:controller.signal}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Chart unavailable");return d}).then(d=>{if(active){const rows=(d.candles||[]).filter(c=>[c.open,c.high,c.low,c.close].every(v=>Number.isFinite(Number(v))));setTradeCandles(rows);setTradeChartStatus(rows.length?"REAL "+tradeTimeframe.toUpperCase()+" CANDLES":"No historical candles available.")}}).catch(e=>{if(active)setTradeChartStatus(String(e.message||"Trade chart unavailable"))});return()=>{active=false;controller.abort()}},[selectedTrade,tradeTimeframe]);
  const portfolioValue=portfolio.reduce((sum,item)=>sum+(Number(item.amount)||0)*(Number(item.priceUsd)||0),0);
  const allowed=paid||trial;
