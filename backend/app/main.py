@@ -1,9 +1,9 @@
 from datetime import datetime, timezone, timedelta
-from fastapi import FastAPI, HTTPException, Header, Depends
+from fastapi import FastAPI, HTTPException, Header, Depends, Body
 from fastapi.middleware.cors import CORSMiddleware
 from app.crawler import router as crawler_router
 from app.wallet import router as wallet_router
-from sqlalchemy import create_engine, String, DateTime, Boolean
+from sqlalchemy import create_engine, String, DateTime, Boolean, Integer, Float, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, mapped_column, Session
 import os
 import jwt
@@ -20,6 +20,44 @@ class User(Base):
     trial_started_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
     paid_until=mapped_column(DateTime(timezone=True),nullable=True)
     trial_disabled=mapped_column(Boolean,default=False)
+class SignalHistory(Base):
+    __tablename__="signal_history"
+    __table_args__=(UniqueConstraint("user_id","signal_id",name="uq_signal_history_user_signal"),)
+    id=mapped_column(Integer,primary_key=True,autoincrement=True)
+    user_id=mapped_column(String,index=True,nullable=False)
+    signal_id=mapped_column(String,nullable=False)
+    symbol=mapped_column(String,nullable=False)
+    chain_id=mapped_column(String,nullable=True)
+    token_address=mapped_column(String,nullable=True)
+    pool_address=mapped_column(String,nullable=True)
+    setup=mapped_column(String,nullable=False)
+    timeframe=mapped_column(String,nullable=False)
+    strategy=mapped_column(String,nullable=True)
+    reference_price=mapped_column(Float,nullable=True)
+    logo=mapped_column(String,nullable=True)
+    detected_at=mapped_column(DateTime(timezone=True),nullable=True)
+    created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class TradeRecord(Base):
+    __tablename__="trade_records"
+    id=mapped_column(Integer,primary_key=True,autoincrement=True)
+    user_id=mapped_column(String,index=True,nullable=False)
+    external_id=mapped_column(String,unique=True,nullable=True)
+    symbol=mapped_column(String,nullable=False)
+    name=mapped_column(String,nullable=True)
+    logo=mapped_column(String,nullable=True)
+    chain_id=mapped_column(String,nullable=True)
+    token_address=mapped_column(String,nullable=True)
+    pool_address=mapped_column(String,nullable=True)
+    side=mapped_column(String,nullable=False,default="BUY")
+    status=mapped_column(String,nullable=False,default="OPEN")
+    entry_price=mapped_column(Float,nullable=True)
+    exit_price=mapped_column(Float,nullable=True)
+    quantity=mapped_column(Float,nullable=True)
+    pnl_usd=mapped_column(Float,nullable=True)
+    tx_signature=mapped_column(String,nullable=True)
+    opened_at=mapped_column(DateTime(timezone=True),nullable=True)
+    closed_at=mapped_column(DateTime(timezone=True),nullable=True)
+    created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
 Base.metadata.create_all(engine)
 NEON_AUTH_BASE_URL=os.getenv("NEON_AUTH_BASE_URL","").rstrip("/")
 NEON_AUTH_JWKS_URL=os.getenv("NEON_AUTH_JWKS_URL","")
@@ -86,6 +124,43 @@ def my_entitlements(identity: dict = Depends(current_user)):
     with Session(engine) as db:
         user=db.get(User,identity["id"])
         return {"id":user.id,"email":user.email,**entitlement(user)}
+
+@app.get("/me/signals/history")
+def my_signal_history(limit:int=100, identity:dict=Depends(current_user)):
+    limit=max(1,min(int(limit),200))
+    with Session(engine) as db:
+        rows=db.query(SignalHistory).filter(SignalHistory.user_id==identity["id"]).order_by(SignalHistory.created_at.desc()).limit(limit).all()
+        return {"ok":True,"count":len(rows),"items":[{"id":r.id,"signal_id":r.signal_id,"symbol":r.symbol,"chain_id":r.chain_id,"token_address":r.token_address,"pool_address":r.pool_address,"setup":r.setup,"timeframe":r.timeframe,"strategy":r.strategy,"reference_price":r.reference_price,"logo":r.logo,"detected_at":r.detected_at.isoformat() if r.detected_at else None,"created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]}
+
+@app.post("/me/signals/history")
+def save_signal_history(payload:dict=Body(...), identity:dict=Depends(current_user)):
+    items=payload.get("items") or []
+    if not isinstance(items,list) or len(items)>50: raise HTTPException(400,"Send at most 50 signal records.")
+    saved=0
+    with Session(engine) as db:
+        for item in items:
+            if not isinstance(item,dict): continue
+            signal_id=str(item.get("id") or "")
+            setup=str(item.get("setup") or "")
+            if not signal_id or setup not in ("LONG_SETUP","EXIT_SETUP"): continue
+            if db.query(SignalHistory).filter_by(user_id=identity["id"],signal_id=signal_id).first(): continue
+            try: price=float(item.get("referencePrice")) if item.get("referencePrice") is not None else None
+            except (TypeError,ValueError): price=None
+            detected=None
+            try:
+                if item.get("detectedAt"): detected=datetime.fromisoformat(str(item["detectedAt"]).replace("Z","+00:00"))
+            except ValueError: pass
+            db.add(SignalHistory(user_id=identity["id"],signal_id=signal_id,symbol=str(item.get("symbol") or item.get("name") or "Unknown")[:100],chain_id=str(item.get("chainId") or "")[:80],token_address=str(item.get("tokenAddress") or "")[:200],pool_address=str(item.get("poolAddress") or "")[:200],setup=setup,timeframe=str(item.get("timeframe") or "")[:12],strategy=str(item.get("strategy") or "")[:100],reference_price=price,logo=str(item.get("logo") or "")[:1000] or None,detected_at=detected))
+            saved+=1
+        db.commit()
+    return {"ok":True,"saved":saved}
+
+@app.get("/me/trades")
+def my_trade_history(limit:int=100, identity:dict=Depends(current_user)):
+    limit=max(1,min(int(limit),200))
+    with Session(engine) as db:
+        rows=db.query(TradeRecord).filter(TradeRecord.user_id==identity["id"]).order_by(TradeRecord.created_at.desc()).limit(limit).all()
+        return {"ok":True,"count":len(rows),"items":[{"id":r.id,"external_id":r.external_id,"symbol":r.symbol,"name":r.name,"logo":r.logo,"chain_id":r.chain_id,"token_address":r.token_address,"pool_address":r.pool_address,"side":r.side,"status":r.status,"entry_price":r.entry_price,"exit_price":r.exit_price,"quantity":r.quantity,"pnl_usd":r.pnl_usd,"tx_signature":r.tx_signature,"opened_at":r.opened_at.isoformat() if r.opened_at else None,"closed_at":r.closed_at.isoformat() if r.closed_at else None,"created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]}
 
 @app.get("/users/{user_id}/entitlements")
 def get_entitlements(user_id:str, identity: dict = Depends(current_user)):
