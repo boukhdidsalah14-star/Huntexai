@@ -137,6 +137,10 @@ function AppContent(){
  }
  const portfolioValue=portfolio.reduce((sum,item)=>sum+(Number(item.amount)||0)*(Number(item.priceUsd)||0),0);
  const allowed=paid||trial;
+ const marketFilteredTokens=crawlerTokens.filter(t=>marketMode==="gain"?Number.isFinite(Number(t.change24h))&&Number(t.change24h)>0:marketMode==="loss"?Number.isFinite(Number(t.change24h))&&Number(t.change24h)<0:(t.isNew===true||(Number.isFinite(Number(t.ageMinutes))&&Number(t.ageMinutes)<=1440)));
+ const marketUnranked=marketFilteredTokens.length===0&&crawlerTokens.length>0;
+ const marketRows=(marketUnranked?crawlerTokens:marketFilteredTokens).slice(0,30);
+
  async function analyzeWallet(){
    if(!allowed){setWalletStatus("Your 10-day trial has ended. Subscribe to restore wallet analysis.");return}
    const address=walletAddress.trim();
@@ -184,16 +188,22 @@ function AppContent(){
  async function scanSpider(){
    if(!allowed){setCrawlerStatus("Your 10-day trial has ended. Subscribe to restore spider search.");return}
    if(crawlerBusy)return;
-   setCrawlerBusy(true);setCrawlerStatus("Spider crawling public launch and DEX feeds…");
+   setCrawlerBusy(true);setCrawlerStatus("Connecting to HUNTX live discovery API…");
+   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),45000);
    try{
-     const base="https://huntx-ai-api.onrender.com/crawler/";const url=spiderQuery.trim()?base+"search?q="+encodeURIComponent(spiderQuery.trim())+"&chain=all&limit=80":base+"scan?limit=80&chain=all";
-     const response=await fetch(url,{headers:{Accept:"application/json"}});
-     if(!response.ok)throw new Error("Crawler API "+response.status);
+     const base="https://huntx-ai-api.onrender.com/crawler/";
+     const url=spiderQuery.trim()?base+"search?q="+encodeURIComponent(spiderQuery.trim())+"&chain=all&limit=80":base+"scan?limit=80&chain=all";
+     const response=await fetch(url,{headers:{Accept:"application/json"},signal:controller.signal});
      const data=await response.json();
-     setCrawlerTokens(data.tokens||[]);
-     setCrawlerStatus("LIVE "+(spiderQuery.trim()?"TOKEN SEARCH":"MULTI-CHAIN SCAN")+" · "+(data.count||0)+" TOKENS");
-   }catch(error){setCrawlerStatus("Crawler is waking up or a public feed is unavailable. Tap Scan to retry.");}
-   finally{setCrawlerBusy(false);}
+     if(!response.ok)throw new Error(data.detail||"Crawler API HTTP "+response.status);
+     if(data.ok===false)throw new Error(data.detail||"No public discovery feeds responded");
+     const rows=Array.isArray(data.tokens)?data.tokens:[];
+     setCrawlerTokens(rows);
+     setCrawlerStatus("LIVE "+(spiderQuery.trim()?"TOKEN SEARCH":"MULTI-CHAIN SCAN")+" · "+rows.length+" TOKENS · "+(data.sourceCount??"")+" FEEDS · "+(data.durationMs??"")+"ms");
+   }catch(error){
+     const message=error.name==="AbortError"?"API request timed out after 45 seconds":String(error.message||"Unknown crawler error");
+     setCrawlerStatus("CRAWLER ERROR · "+message);
+   }finally{clearTimeout(timeout);setCrawlerBusy(false)}
  }
 
  useEffect(()=>{
@@ -221,14 +231,14 @@ function AppContent(){
    {[["gain","GAINERS"],["loss","LOSERS"],["new","NEW LAUNCHES"]].map(([mode,label])=><Pressable key={mode} onPress={()=>setMarketMode(mode)} style={{flex:1,paddingVertical:9,paddingHorizontal:4,borderRadius:9,borderWidth:1,borderColor:marketMode===mode?"#00cfff":"#1b354a",backgroundColor:marketMode===mode?"#07304a":"#081522",alignItems:"center"}}><Text style={{fontSize:9,fontWeight:"900",color:marketMode===mode?"#8defff":"#9bb5c8"}}>{label}</Text></Pressable>)}
   </View>
   <View style={{flexDirection:"row",flexWrap:"wrap",justifyContent:"center",gap:9,minHeight:95}}>
-   {crawlerTokens.filter(t=>marketMode==="gain"?Number(t.change24h)>0:marketMode==="loss"?Number(t.change24h)<0:(t.isNew===true||(Number.isFinite(Number(t.ageMinutes))&&Number(t.ageMinutes)<=1440))).sort((a,b)=>marketMode==="gain"?Number(b.change24h)-Number(a.change24h):marketMode==="loss"?Number(a.change24h)-Number(b.change24h):Number(a.ageMinutes??999999)-Number(b.ageMinutes??999999)).slice(0,30).map((t,i)=>{
+   {marketRows.slice().sort((a,b)=>marketUnranked?0:marketMode==="gain"?Number(b.change24h)-Number(a.change24h):marketMode==="loss"?Number(a.change24h)-Number(b.change24h):Number(a.ageMinutes??999999)-Number(b.ageMinutes??999999)).map((t,i)=>{
     const selected=selectedToken&&selectedToken.chainId===t.chainId&&selectedToken.tokenAddress===t.tokenAddress;
     const positive=Number(t.change24h)>=0;
-    const tone=marketMode==="loss"?"#ff5575":marketMode==="new"?"#55dfff":"#00e6a0";
+    const tone=marketUnranked?"#7d9bb3":marketMode==="loss"?"#ff5575":marketMode==="new"?"#55dfff":"#00e6a0";
     return <Pressable key={String(t.chainId)+":"+String(t.tokenAddress||i)} onPress={()=>{setSelectedToken(t);setSelectedTimeframe("1h")}} style={{width:78,height:78,borderRadius:40,borderWidth:selected?3:1.5,borderColor:selected?"#ffffff":tone,backgroundColor:"#071523",alignItems:"center",justifyContent:"center",padding:5,shadowColor:tone,shadowOpacity:.55,shadowRadius:7,elevation:3}}>
      {t.logo?<Image source={{uri:t.logo}} style={{width:27,height:27,borderRadius:14,marginBottom:2}}/>:<Text style={{color:"#8cecff",fontSize:18}}>✦</Text>}
      <Text numberOfLines={1} style={{color:"#e9faff",fontSize:10,fontWeight:"900",maxWidth:66}}>{t.symbol||t.name||"TOKEN"}</Text>
-     <Text style={{color:t.isNew&&marketMode==="new"?"#55dfff":positive?"#00e6a0":"#ff6680",fontSize:9,fontWeight:"900"}}>{marketMode==="new"&&t.isNew?"NEW":(positive?"+":"")+Number(t.change24h||0).toFixed(1)+"%"}</Text>
+     <Text style={{color:t.isNew&&marketMode==="new"?"#55dfff":positive?"#00e6a0":"#ff6680",fontSize:9,fontWeight:"900"}}>{marketUnranked?"DATA PENDING":marketMode==="new"&&t.isNew?"NEW":(positive?"+":"")+Number(t.change24h||0).toFixed(1)+"%"}</Text>
     </Pressable>
    })}
    {!crawlerTokens.length&&<Text style={s.mutedSmall}>Waiting for the first live market scan. Use SCAN above to retry.</Text>}
