@@ -1,3 +1,8 @@
+import "react-native-get-random-values";
+import {Buffer} from "buffer";
+import * as Linking from "expo-linking";
+import {PhantomProvider,usePhantom} from "@phantom/react-native-wallet-sdk";
+import {VersionedTransaction} from "@solana/web3.js";
 import React,{useState,useEffect,useRef} from "react";
 import {SafeAreaView,ScrollView,View,Text,Image,Pressable,TextInput,Linking,BackHandler,StyleSheet,Animated,Easing,Modal} from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -65,6 +70,14 @@ function SpiderRadar({tokens=[],records=null,mode="token"}){
 }
 
 function AppContent(){
+ const {phantom,isLoggedIn,addresses,showLoginOptions,logout}=usePhantom();
+ const phantomSdkReady=!!process.env.EXPO_PUBLIC_PHANTOM_SDK_KEY;
+ const [tradeTokenMint,setTradeTokenMint]=useState("");
+ const [tradeAmountUsd,setTradeAmountUsd]=useState("2");
+ const [tradeTokenAmount,setTradeTokenAmount]=useState("");
+ const [tradeOrderBusy,setTradeOrderBusy]=useState(false);
+ const [tradeOrderStatus,setTradeOrderStatus]=useState("CONNECT A SOLANA WALLET TO PREPARE A VERIFIED ORDER.");
+ useEffect(()=>{const address=addresses?.find?.(x=>x?.solana)?.solana||addresses?.[0]?.solana||"";setWalletAddress(address)},[addresses]);
  const [activeTab,setActiveTab]=useState("home");
  const [activeIntelPage,setActiveIntelPage]=useState("wallet");
  const [globalQuery,setGlobalQuery]=useState("");
@@ -235,6 +248,36 @@ function AppContent(){
    if(!token){setTradeHistoryStatus("Sign in with premium access to view trade history.");return}
    try{const r=await fetch("https://huntx-ai-api.onrender.com/me/trades?limit=100",{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.detail||"Trade history unavailable");setTradeHistory(Array.isArray(d.items)?d.items:[]);setTradeHistoryStatus("ACCOUNT SYNC · "+Number(d.count||0)+" CONFIRMED TRADE RECORDS")}
    catch(e){setTradeHistoryStatus(String(e.message||"Trade history unavailable"))}
+ }
+ async function executeWalletOrder(side){
+   if(!paid||!authToken){setTradeOrderStatus("Verified premium sign-in is required for trading.");return}
+   if(!phantomSdkReady){setTradeOrderStatus("Wallet connection is not configured yet. HUNTX needs its Phantom SDK key from the Phantom developer portal.");return}
+   if(!isLoggedIn||!phantom){showLoginOptions();return}
+   if(!walletAddress){setTradeOrderStatus("No Solana account was returned by Phantom.");return}
+   if(!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(tradeTokenMint.trim())){setTradeOrderStatus("Enter a valid Solana token mint address.");return}
+   if(side==="BUY"&&(!(Number(tradeAmountUsd)>0)||!Number.isFinite(Number(tradeAmountUsd)))){setTradeOrderStatus("Enter a positive USD buy amount.");return}
+   if(side==="SELL"&&(!(Number(tradeTokenAmount)>0)||!Number.isFinite(Number(tradeTokenAmount)))){setTradeOrderStatus("Enter a positive token amount to sell.");return}
+   setTradeOrderBusy(true);setTradeOrderStatus("Checking account entitlement, wallet balance and server risk limits…");
+   try{
+     const headers={Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"};
+     const orderResponse=await fetch("https://huntx-ai-api.onrender.com/me/trading/order",{method:"POST",headers,body:JSON.stringify({wallet_address:walletAddress,token_mint:tradeTokenMint.trim(),side,amount_usd:side==="BUY"?Number(tradeAmountUsd):undefined,token_amount:side==="SELL"?Number(tradeTokenAmount):undefined})});
+     const order=await orderResponse.json();
+     if(!orderResponse.ok)throw new Error(typeof order.detail==="string"?order.detail:(order.detail?.message||"Jupiter could not prepare this order."));
+     if(!order.transaction||!order.request_id)throw new Error("Jupiter did not return a signable transaction.");
+     setTradeOrderStatus("Review the transaction in Phantom. Nothing is sent until you approve it.");
+     const unsigned=VersionedTransaction.deserialize(Buffer.from(order.transaction,"base64"));
+     const signed=await phantom.providers.solana.signTransaction(unsigned);
+     const signedTransaction=Buffer.from(signed.serialize()).toString("base64");
+     setTradeOrderStatus("Wallet signed. Sending through Jupiter and waiting for on-chain confirmation…");
+     const executeResponse=await fetch("https://huntx-ai-api.onrender.com/me/trading/execute",{method:"POST",headers,body:JSON.stringify({request_id:order.request_id,signed_transaction:signedTransaction})});
+     const execution=await executeResponse.json();
+     if(!executeResponse.ok)throw new Error(typeof execution.detail==="string"?execution.detail:(execution.detail?.message||"Jupiter could not confirm this trade."));
+     const rec=execution.record||{};
+     setTradeOrderStatus("CONFIRMED ON-CHAIN · "+String(rec.side||side)+" "+String(rec.quantity||"")+" "+String(order.token_symbol||"TOKEN")+" · "+String(rec.tx_signature||"").slice(0,12)+"…");
+     setTradeTokenAmount("");
+     await loadTradeHistory(authToken);
+   }catch(error){setTradeOrderStatus(String(error.message||"Order cancelled or failed. No unverified trade was recorded."))}
+   finally{setTradeOrderBusy(false)}
  }
  async function refreshLiveSignals(){
    if(!paid){setSignalStatus("Signals unlock after verified premium subscription. The 10-day trial covers research features only.");return}
@@ -450,7 +493,23 @@ function AppContent(){
  </View>}
 {activeTab==="auto"&&<View style={s.hero}>
   <Text style={s.h2}>Automatic Trading</Text><Text style={s.muted}>You control your own risk settings. Choose the maximum amount per trade, how many positions can be open at once, and your daily loss stop.</Text>
-  <View style={s.statusPanel}><Text style={s.statusEyebrow}>EXECUTION STATUS</Text><Text style={s.statusTitle}>NO WALLET CONNECTED</Text><Text style={s.mutedSmall}>Your limits can be configured now. Live order execution stays disabled until a Solana wallet, Jupiter/Pump.fun routing, and server-enforced safety checks are connected.</Text></View>
+  <View style={s.statusPanel}><Text style={s.statusEyebrow}>EXECUTION STATUS</Text><Text style={s.statusTitle}>NO WALLET CONNECTED</Text><Text style={s.mutedSmall}>Your limits can be configured now. Wallet-approved Jupiter swaps are available after Phantom SDK setup. Background unattended automation is still disabled.</Text></View>
+  <Text style={s.section}>SOLANA WALLET · PHANTOM</Text>
+  <View style={s.statusPanel}>
+   <Text style={s.statusEyebrow}>SELF-CUSTODY WALLET</Text>
+   <Text style={s.statusTitle}>{isLoggedIn&&walletAddress?"WALLET CONNECTED":"WALLET NOT CONNECTED"}</Text>
+   <Text style={s.mutedSmall}>{isLoggedIn&&walletAddress?walletAddress:phantomSdkReady?"Connect your Phantom wallet to approve Solana swaps.":"Wallet provider is integrated, but the Phantom SDK key has not been configured."}</Text>
+   {!isLoggedIn?<Pressable style={[s.button,{marginTop:12}]} disabled={!phantomSdkReady} onPress={()=>showLoginOptions()}><Text style={s.btnText}>{phantomSdkReady?"CONNECT PHANTOM WALLET":"PHANTOM SETUP REQUIRED"}</Text></Pressable>:<Pressable style={[s.button,{marginTop:12,backgroundColor:"#152b3e"}]} onPress={async()=>{try{await logout();setWalletAddress("");setTradeOrderStatus("Wallet disconnected.")}catch(e){setTradeOrderStatus(String(e.message||"Could not disconnect wallet."))}}}><Text style={[s.btnText,{color:"#d6f5ff"}]}>DISCONNECT WALLET</Text></Pressable>}
+  </View>
+  <Text style={s.section}>WALLET-APPROVED SOLANA SWAP</Text>
+  <Text style={s.mutedSmall}>Paste a Solana token mint. HUNTX requests a Jupiter route, checks your server risk limits for buys, and asks Phantom to sign. Sell orders remain available to reduce risk. Unsupported pump.fun bonding-curve tokens may not have a Jupiter route yet.</Text>
+  <TextInput value={tradeTokenMint} onChangeText={setTradeTokenMint} autoCapitalize="none" autoCorrect={false} placeholder="Solana token mint address" placeholderTextColor="#68839a" style={s.input}/>
+  <TextInput value={tradeAmountUsd} onChangeText={setTradeAmountUsd} keyboardType="decimal-pad" placeholder="BUY amount in USD" placeholderTextColor="#68839a" style={s.input}/>
+  <Pressable disabled={tradeOrderBusy||!isLoggedIn||!paid||!phantomSdkReady} onPress={()=>executeWalletOrder("BUY")} style={[s.button,{marginTop:6,opacity:tradeOrderBusy||!isLoggedIn||!paid||!phantomSdkReady?.45:1}]}><Text style={s.btnText}>{tradeOrderBusy?"PROCESSING…":"BUY WITH PHANTOM · SOL"}</Text></Pressable>
+  <TextInput value={tradeTokenAmount} onChangeText={setTradeTokenAmount} keyboardType="decimal-pad" placeholder="SELL token quantity" placeholderTextColor="#68839a" style={s.input}/>
+  <Pressable disabled={tradeOrderBusy||!isLoggedIn||!paid||!phantomSdkReady} onPress={()=>executeWalletOrder("SELL")} style={[s.button,{marginTop:6,backgroundColor:"#18344a",opacity:tradeOrderBusy||!isLoggedIn||!paid||!phantomSdkReady?.45:1}]}><Text style={[s.btnText,{color:"#d9f7ff"}]}>{tradeOrderBusy?"PROCESSING…":"SELL WITH PHANTOM · SOL"}</Text></Pressable>
+  <Text style={s.scanStatus}>{tradeOrderStatus}</Text>
+  <Text style={s.mutedSmall}>Each swap requires your wallet's approval. HUNTX never asks for or stores a recovery phrase. These wallet-approved trades work while the app is active; unattended background trading is not enabled.</Text>
   <Text style={s.section}>YOUR RISK SETTINGS</Text>
   <View style={{padding:13,backgroundColor:"#061321",borderWidth:1,borderColor:"#1c435a",borderRadius:13,marginBottom:12}}>
    <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center"}}><Text style={s.feature}>MAXIMUM PER TRADE</Text><Text style={{color:"#55eaff",fontSize:18,fontWeight:"900"}}>{"$"+maxTradeUsd.toFixed(2)}</Text></View>
@@ -474,7 +533,7 @@ function AppContent(){
    <TextInput value={String(dailyProfitTargetUsd)} onChangeText={v=>{const n=Number(v);if(v===""){setDailyProfitTargetUsd(0);setRiskSettingsSaved(false);return;}if(Number.isFinite(n)&&n>0)updateRiskSetting("dailyProfitTargetUsd",n);}} keyboardType="decimal-pad" placeholder="Daily profit target in USD" placeholderTextColor="#68839a" style={[s.input,{marginTop:10,marginBottom:0}]}/>
   </View>
   <Text style={s.scanStatus}>{riskSettingsSaved?"RISK PREFERENCES SAVED · "+riskSettingsScope:"Choose your limits — changes save automatically."}</Text>
-  <Text style={s.mutedSmall}>The server now stores these limits and provides a pre-trade risk check. Live execution must call that check before every order; automatic trading is not active yet.</Text>
+  <Text style={s.mutedSmall}>The server stores these limits and checks every BUY before preparing a Jupiter order. SELL orders remain available to reduce risk.</Text>
   <Text style={s.section}>OPEN POSITIONS & TRADE HISTORY</Text><Text style={s.scanStatus}>{tradeHistoryStatus}</Text>
   <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center",marginBottom:8}}><Text style={s.feature}>ALL TRADE RECORDS</Text><Pressable onPress={()=>loadTradeHistory()}><Text style={{color:"#55eaff",fontSize:10,fontWeight:"900"}}>REFRESH</Text></Pressable></View>
   {tradeHistory.map((t,i)=><Pressable key={String(t.id||t.external_id||i)} onPress={()=>{setSelectedTrade(t);setTradeTimeframe("15m")}} style={s.tokenRow}>{t.logo?<Image source={{uri:t.logo}} style={{width:36,height:36,borderRadius:18}}/>:<View style={s.tokenLogo}><Text style={s.check}>◈</Text></View>}<View style={{flex:1}}><Text style={s.feature}>{t.symbol||t.name||"Unknown coin"}</Text><Text style={s.mutedSmall}>{String(t.side||"BUY").toUpperCase()} · {String(t.status||"UNKNOWN").toUpperCase()} · {t.opened_at||t.created_at||"Time unavailable"}</Text><Text style={s.mutedSmall}>Entry {t.entry_price!=null?"$"+Number(t.entry_price).toPrecision(8):"—"} · Exit {t.exit_price!=null?"$"+Number(t.exit_price).toPrecision(8):"OPEN"}</Text></View><View style={{alignItems:"flex-end"}}><Text style={{color:Number(t.pnl_usd||0)>=0?"#00e6a0":"#ff6680",fontWeight:"900"}}>{t.pnl_usd==null?"—":(Number(t.pnl_usd)>=0?"+":"")+"$"+Number(t.pnl_usd).toFixed(2)}</Text><Text style={s.mutedSmall}>CHART ›</Text></View></Pressable>)}
@@ -482,7 +541,7 @@ function AppContent(){
   {selectedTrade&&<View style={{marginTop:14,padding:12,borderRadius:13,borderWidth:1,borderColor:"#176083",backgroundColor:"#040d18"}}><View style={{flexDirection:"row",alignItems:"center"}}><View style={{flex:1}}><Text style={s.h2}>{selectedTrade.symbol||selectedTrade.name||"TRADE CHART"}</Text><Text style={s.mutedSmall}>{selectedTrade.chain_id||selectedTrade.chainId} · {String(selectedTrade.status||"").toUpperCase()}</Text></View><Pressable onPress={()=>setSelectedTrade(null)}><Text style={{color:"#55eaff",fontWeight:"900"}}>CLOSE ✕</Text></Pressable></View><Text style={s.mutedSmall}>Recorded entry: {selectedTrade.entry_price!=null?"$"+Number(selectedTrade.entry_price).toPrecision(9):"Not recorded"} · Quantity: {selectedTrade.quantity??"—"}</Text><View style={{flexDirection:"row",flexWrap:"wrap",gap:5,marginTop:10}}>{["1m","5m","15m","30m","1h","4h","12h","1d"].map(f=><Pressable key={f} onPress={()=>setTradeTimeframe(f)} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:7,borderWidth:1,borderColor:tradeTimeframe===f?"#00cfff":"#24435a",backgroundColor:tradeTimeframe===f?"#075078":"#071827"}}><Text style={{color:"#d9f6ff",fontSize:10,fontWeight:"900"}}>{f}</Text></Pressable>)}</View><Text style={s.scanStatus}>{tradeChartStatus}</Text><View style={{height:170,marginTop:8,borderRadius:10,backgroundColor:"#061321",borderWidth:1,borderColor:"#173b52",padding:7,overflow:"hidden"}}>{tradeCandles.length?<View style={{height:154,flexDirection:"row",alignItems:"stretch",justifyContent:"space-between",overflow:"hidden"}}>{tradeCandles.slice(-65).map((c,i,visible)=>{const high=Math.max(...visible.map(x=>Number(x.high)),Number(selectedTrade.entry_price||0)),low=Math.min(...visible.map(x=>Number(x.low)),Number(selectedTrade.entry_price||Infinity)),span=high-low||Math.max(Math.abs(high)*.01,1e-12),y=v=>148-((Number(v)-low)/span)*140,top=Math.min(y(c.open),y(c.close)),body=Math.max(2,Math.abs(y(c.open)-y(c.close))),color=Number(c.close)>=Number(c.open)?"#00e6a0":"#ff5575";return <View key={String(c.time||i)} style={{flex:1,position:"relative",height:150}}><View style={{position:"absolute",left:"48%",top:y(c.high),height:Math.max(1,y(c.low)-y(c.high)),width:1.2,backgroundColor:color}}/><View style={{position:"absolute",left:"20%",top,height:body,width:"60%",backgroundColor:color}}/></View>})}</View>:<Text style={[s.mutedSmall,{textAlign:"center",marginTop:55}]}>{tradeChartStatus||"Waiting for candles…"}</Text>}{Number(selectedTrade.entry_price)>0&&tradeCandles.length>0&&(()=>{const visible=tradeCandles.slice(-65),entry=Number(selectedTrade.entry_price),hi=Math.max(...visible.map(x=>Number(x.high)),entry),lo=Math.min(...visible.map(x=>Number(x.low)),entry),top=7+(1-(entry-lo)/(hi-lo||1))*140;return <View pointerEvents="none" style={{position:"absolute",left:8,right:8,top,borderTopWidth:1,borderStyle:"dashed",borderColor:"#ffcc66"}}/>})()}</View><Text style={s.mutedSmall}>Gold dashed line marks the recorded execution entry. Exit {selectedTrade.exit_price!=null?"$"+Number(selectedTrade.exit_price).toPrecision(9):"still open"} · P/L {selectedTrade.pnl_usd!=null?"$"+Number(selectedTrade.pnl_usd).toFixed(2):"not realised"}.</Text></View>}
   <Text style={s.section}>AUTOMATION SAFETY</Text>
   {["Wallet permissions and delegated trading approval","Enforce these limits on the server before every order","Pause automation and emergency stop","Show confirmed transactions and full trade history"].map(x=><View style={s.row} key={x}><Text style={s.check}>◈</Text><Text style={s.feature}>{x}</Text></View>)}
-  <Text style={s.mutedSmall}>These are your selected preferences, not active trading protections yet. HUNTX must enforce the same limits server-side and verify actual on-chain execution before automatic trading can be enabled.</Text>
+  <Text style={s.mutedSmall}>BUY risk checks run on the server before an order is prepared. Trade history is written only after Jupiter reports success and Solana confirms the signed transaction. Unattended trading is not enabled.</Text>
  </View>}
 {activeTab==="account"&&<> 
  <View style={s.hero}>
@@ -538,7 +597,8 @@ class StartupErrorBoundary extends React.Component {
     return this.props.children;
   }
 }
-export default function App(){return <StartupErrorBoundary><AppContent/></StartupErrorBoundary>;}
+const phantomConfig={redirectURI:Linking.createURL(""),sdkKey:process.env.EXPO_PUBLIC_PHANTOM_SDK_KEY||"huntx-ai-sdk-key-not-configured",autoShowLoginIfNeeded:false};
+export default function App(){return <PhantomProvider config={phantomConfig}><StartupErrorBoundary><AppContent/></StartupErrorBoundary></PhantomProvider>;}
 
 const spider=StyleSheet.create({
  container:{width:100,height:94,alignItems:"center",justifyContent:"center"},
