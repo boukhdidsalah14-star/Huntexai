@@ -1,4 +1,4 @@
-name: iOS Simulator Build
+name: iOS Simulator Build # Phantom SDK 0.0.36 / Expo 52
 on:
   workflow_dispatch:
   push:
