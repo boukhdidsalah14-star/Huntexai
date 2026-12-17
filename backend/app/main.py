@@ -158,7 +158,10 @@ def _get_or_create_risk(db,user_id):
 def get_my_risk_settings(identity:dict=Depends(current_user)):
     with Session(engine) as db:
         _premium_user(db,identity["id"])
-        return {"ok":True,"settings":_risk_payload(_get_or_create_risk(db,identity["id"]))}
+        policy=db.get(RiskPolicy,identity["id"])
+        if not policy:
+            return {"ok":True,"configured":False,"settings":{"max_trade_usd":2.0,"max_open_positions":3,"daily_loss_limit_usd":10.0,"daily_profit_target_usd":20.0}}
+        return {"ok":True,"configured":True,"settings":_risk_payload(policy)}
 
 @app.put("/me/risk-settings")
 def update_my_risk_settings(payload:dict=Body(...),identity:dict=Depends(current_user)):
