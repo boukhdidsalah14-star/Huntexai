@@ -99,6 +99,8 @@ function AppContent(){
  const [portfolioAmount,setPortfolioAmount]=useState("");
  const [portfolioStatus,setPortfolioStatus]=useState("");
  const [portfolioBusy,setPortfolioBusy]=useState(false);
+ const [maxTradeUsd,setMaxTradeUsd]=useState(2),[maxOpenPositions,setMaxOpenPositions]=useState(3),[dailyLossLimitUsd,setDailyLossLimitUsd]=useState(10);
+ const [riskSettingsSaved,setRiskSettingsSaved]=useState(false);
  const [paid,setPaid]=useState(false),[trial,setTrial]=useState(false),[daysLeft,setDaysLeft]=useState(0);
  const [authOpen,setAuthOpen]=useState(false),[authUrl,setAuthUrl]=useState("https://huntx-ai-visual-preview.onrender.com/auth.html");
  const [authToken,setAuthToken]=useState(""),[authUser,setAuthUser]=useState(null),[authStatus,setAuthStatus]=useState("Sign in to start your secure 10-day research trial.");
@@ -127,6 +129,9 @@ function AppContent(){
    }catch(error){if(alive){await SecureStore.deleteItemAsync("huntx_auth_token");setAuthToken("");setAuthUser(null);setPaid(false);setTrial(false);setDaysLeft(0);setAuthStatus("Your session expired. Sign in again.");}}
  })();return()=>{alive=false}},[]);
  useEffect(()=>{AsyncStorage.getItem("huntx_portfolio_v1").then(raw=>{if(raw){const parsed=JSON.parse(raw);if(Array.isArray(parsed))setPortfolio(parsed)}}).catch(()=>{});},[]);
+ useEffect(()=>{AsyncStorage.getItem("huntx_risk_settings_v1").then(raw=>{if(!raw)return;const v=JSON.parse(raw);if(Number.isFinite(v.maxTradeUsd)&&v.maxTradeUsd>=0.5&&v.maxTradeUsd<=6)setMaxTradeUsd(v.maxTradeUsd);if(Number.isInteger(v.maxOpenPositions)&&v.maxOpenPositions>=1&&v.maxOpenPositions<=10)setMaxOpenPositions(v.maxOpenPositions);if(Number.isFinite(v.dailyLossLimitUsd)&&v.dailyLossLimitUsd>=1&&v.dailyLossLimitUsd<=100)setDailyLossLimitUsd(v.dailyLossLimitUsd);}).catch(()=>{});},[]);
+ async function saveRiskSettings(next){try{await AsyncStorage.setItem("huntx_risk_settings_v1",JSON.stringify(next));setRiskSettingsSaved(true);}catch(e){setRiskSettingsSaved(false);}}
+ function updateRiskSetting(key,value){const next={maxTradeUsd,maxOpenPositions,dailyLossLimitUsd,[key]:value};if(key==="maxTradeUsd")setMaxTradeUsd(value);if(key==="maxOpenPositions")setMaxOpenPositions(value);if(key==="dailyLossLimitUsd")setDailyLossLimitUsd(value);saveRiskSettings(next);}
  async function savePortfolio(next){setPortfolio(next);try{await AsyncStorage.setItem("huntx_portfolio_v1",JSON.stringify(next));setPortfolioStatus("PORTFOLIO SAVED ON THIS DEVICE");}catch(e){setPortfolioStatus("Could not save portfolio on this device.");}}
  async function addPortfolioAsset(){
    if(!allowed){setPortfolioStatus("Your 10-day trial has ended. Subscribe to restore portfolio access.");return}
@@ -400,11 +405,31 @@ function AppContent(){
   <Text style={s.mutedSmall}>Signals are technical observations, not financial advice or guaranteed outcomes. Public DEX data can be delayed or manipulated. EXIT SETUP is not a short-sale instruction. Automatic execution is not connected.</Text>
  </View>}
 {activeTab==="auto"&&<View style={s.hero}>
-  <Text style={s.h2}>Automatic Trading</Text><Text style={s.muted}>Connect a supported exchange securely, define risk limits and monitor every authorised order from one place.</Text>
-  <View style={s.statusPanel}><Text style={s.statusEyebrow}>EXECUTION STATUS</Text><Text style={s.statusTitle}>NO EXCHANGE CONNECTED</Text><Text style={s.mutedSmall}>Live order execution is not configured in this build. No trades will be placed and no simulated execution history is shown.</Text></View>
-  <Text style={s.section}>SAFETY CONTROLS REQUIRED</Text>
-  {["Read-only connection until permissions are verified","Per-trade and daily loss limits","Pause and emergency stop controls","Live order status and trade history"].map(x=><View style={s.row} key={x}><Text style={s.check}>◈</Text><Text style={s.feature}>{x}</Text></View>)}
-  <Text style={s.mutedSmall}>Automatic trading remains unavailable until secure exchange authorisation, risk controls and order monitoring are implemented and tested.</Text>
+  <Text style={s.h2}>Automatic Trading</Text><Text style={s.muted}>You control your own risk settings. Choose the maximum amount per trade, how many positions can be open at once, and your daily loss stop.</Text>
+  <View style={s.statusPanel}><Text style={s.statusEyebrow}>EXECUTION STATUS</Text><Text style={s.statusTitle}>NO WALLET CONNECTED</Text><Text style={s.mutedSmall}>Your limits can be configured now. Live order execution stays disabled until a Solana wallet, Jupiter/Pump.fun routing, and server-enforced safety checks are connected.</Text></View>
+  <Text style={s.section}>YOUR RISK SETTINGS</Text>
+  <View style={{padding:13,backgroundColor:"#061321",borderWidth:1,borderColor:"#1c435a",borderRadius:13,marginBottom:12}}>
+   <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center"}}><Text style={s.feature}>MAXIMUM PER TRADE</Text><Text style={{color:"#55eaff",fontSize:18,fontWeight:"900"}}>{"$"+maxTradeUsd.toFixed(2)}</Text></View>
+   <Text style={s.mutedSmall}>Choose any amount up to the $6 maximum.</Text>
+   <View style={{flexDirection:"row",gap:5,marginTop:13}}>{[0.5,1,2,3,4,5,6].map(v=><Pressable key={v} onPress={()=>updateRiskSetting("maxTradeUsd",v)} style={{flex:1,height:34,borderRadius:7,alignItems:"center",justifyContent:"center",backgroundColor:maxTradeUsd===v?"#31d9ee":"#10283b",borderWidth:1,borderColor:maxTradeUsd===v?"#7cf2ff":"#25445a"}}><Text style={{fontSize:9,fontWeight:"900",color:maxTradeUsd===v?"#04101b":"#b7ccdc"}}>{v===0.5?"0.5":v}</Text></Pressable>)}</View>
+   <View style={{height:5,backgroundColor:"#18364a",borderRadius:4,marginTop:8,overflow:"hidden"}}><View style={{height:5,width:(maxTradeUsd/6*100)+"%",backgroundColor:"#31d9ee",borderRadius:4}}/></View>
+  </View>
+  <View style={{padding:13,backgroundColor:"#061321",borderWidth:1,borderColor:"#1c435a",borderRadius:13,marginBottom:12}}>
+   <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center"}}><Text style={s.feature}>MAXIMUM OPEN POSITIONS</Text><Text style={{color:"#55eaff",fontSize:18,fontWeight:"900"}}>{maxOpenPositions}</Text></View>
+   <Text style={s.mutedSmall}>Choose how many trades may be open simultaneously.</Text>
+   <View style={{flexDirection:"row",gap:5,marginTop:13}}>{[1,2,3,4,5,6,7,8,9,10].map(v=><Pressable key={v} onPress={()=>updateRiskSetting("maxOpenPositions",v)} style={{flex:1,height:34,borderRadius:7,alignItems:"center",justifyContent:"center",backgroundColor:maxOpenPositions===v?"#31d9ee":"#10283b",borderWidth:1,borderColor:maxOpenPositions===v?"#7cf2ff":"#25445a"}}><Text style={{fontSize:10,fontWeight:"900",color:maxOpenPositions===v?"#04101b":"#b7ccdc"}}>{v}</Text></Pressable>)}</View>
+   <View style={{height:5,backgroundColor:"#18364a",borderRadius:4,marginTop:8,overflow:"hidden"}}><View style={{height:5,width:(maxOpenPositions/10*100)+"%",backgroundColor:"#31d9ee",borderRadius:4}}/></View>
+  </View>
+  <View style={{padding:13,backgroundColor:"#061321",borderWidth:1,borderColor:"#1c435a",borderRadius:13,marginBottom:12}}>
+   <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center"}}><Text style={s.feature}>DAILY LOSS LIMIT</Text><Text style={{color:"#ff9aab",fontSize:18,fontWeight:"900"}}>{"$"+dailyLossLimitUsd}</Text></View>
+   <Text style={s.mutedSmall}>Pause new trades when your daily realised loss reaches this amount.</Text>
+   <View style={{flexDirection:"row",gap:5,marginTop:13}}>{[1,5,10,20,30,50,75,100].map(v=><Pressable key={v} onPress={()=>updateRiskSetting("dailyLossLimitUsd",v)} style={{flex:1,height:34,borderRadius:7,alignItems:"center",justifyContent:"center",backgroundColor:dailyLossLimitUsd===v?"#ff718b":"#10283b",borderWidth:1,borderColor:dailyLossLimitUsd===v?"#ffafbd":"#25445a"}}><Text style={{fontSize:9,fontWeight:"900",color:dailyLossLimitUsd===v?"#1b0710":"#b7ccdc"}}>{v}</Text></Pressable>)}</View>
+   <View style={{height:5,backgroundColor:"#18364a",borderRadius:4,marginTop:8,overflow:"hidden"}}><View style={{height:5,width:(dailyLossLimitUsd/100*100)+"%",backgroundColor:"#ff718b",borderRadius:4}}/></View>
+  </View>
+  <Text style={s.scanStatus}>{riskSettingsSaved?"RISK PREFERENCES SAVED ON THIS DEVICE":"Choose your limits — changes save automatically."}</Text>
+  <Text style={s.section}>AUTOMATION SAFETY</Text>
+  {["Wallet permissions and delegated trading approval","Enforce these limits on the server before every order","Pause automation and emergency stop","Show confirmed transactions and full trade history"].map(x=><View style={s.row} key={x}><Text style={s.check}>◈</Text><Text style={s.feature}>{x}</Text></View>)}
+  <Text style={s.mutedSmall}>These are your selected preferences, not active trading protections yet. HUNTX must enforce the same limits server-side and verify actual on-chain execution before automatic trading can be enabled.</Text>
  </View>}
 {activeTab==="account"&&<> 
  <View style={s.hero}>
