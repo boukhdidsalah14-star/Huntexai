@@ -129,6 +129,8 @@ def my_entitlements(identity: dict = Depends(current_user)):
 def my_signal_history(limit:int=100, identity:dict=Depends(current_user)):
     limit=max(1,min(int(limit),200))
     with Session(engine) as db:
+        user=db.get(User,identity["id"])
+        if not user or not entitlement(user)["premium_access"]: raise HTTPException(403,"Signal history requires an active premium subscription.")
         rows=db.query(SignalHistory).filter(SignalHistory.user_id==identity["id"]).order_by(SignalHistory.created_at.desc()).limit(limit).all()
         return {"ok":True,"count":len(rows),"items":[{"id":r.id,"signal_id":r.signal_id,"symbol":r.symbol,"chain_id":r.chain_id,"token_address":r.token_address,"pool_address":r.pool_address,"setup":r.setup,"timeframe":r.timeframe,"strategy":r.strategy,"reference_price":r.reference_price,"logo":r.logo,"detected_at":r.detected_at.isoformat() if r.detected_at else None,"created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]}
 
@@ -138,6 +140,8 @@ def save_signal_history(payload:dict=Body(...), identity:dict=Depends(current_us
     if not isinstance(items,list) or len(items)>50: raise HTTPException(400,"Send at most 50 signal records.")
     saved=0
     with Session(engine) as db:
+        user=db.get(User,identity["id"])
+        if not user or not entitlement(user)["premium_access"]: raise HTTPException(403,"Saving signal history requires an active premium subscription.")
         for item in items:
             if not isinstance(item,dict): continue
             signal_id=str(item.get("id") or "")
@@ -159,6 +163,8 @@ def save_signal_history(payload:dict=Body(...), identity:dict=Depends(current_us
 def my_trade_history(limit:int=100, identity:dict=Depends(current_user)):
     limit=max(1,min(int(limit),200))
     with Session(engine) as db:
+        user=db.get(User,identity["id"])
+        if not user or not entitlement(user)["premium_access"]: raise HTTPException(403,"Trade history requires an active premium subscription.")
         rows=db.query(TradeRecord).filter(TradeRecord.user_id==identity["id"]).order_by(TradeRecord.created_at.desc()).limit(limit).all()
         return {"ok":True,"count":len(rows),"items":[{"id":r.id,"external_id":r.external_id,"symbol":r.symbol,"name":r.name,"logo":r.logo,"chain_id":r.chain_id,"token_address":r.token_address,"pool_address":r.pool_address,"side":r.side,"status":r.status,"entry_price":r.entry_price,"exit_price":r.exit_price,"quantity":r.quantity,"pnl_usd":r.pnl_usd,"tx_signature":r.tx_signature,"opened_at":r.opened_at.isoformat() if r.opened_at else None,"closed_at":r.closed_at.isoformat() if r.closed_at else None,"created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]}
 
