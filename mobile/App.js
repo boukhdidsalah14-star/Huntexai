@@ -1,6 +1,6 @@
 import "./setupPolyfill";
 import {Buffer} from "buffer";
-import * as Linking from "expo-linking";
+import * as ExpoLinking from "expo-linking";
 import {PhantomProvider,usePhantom} from "@phantom/react-native-wallet-sdk";
 import {VersionedTransaction} from "@solana/web3.js";
 import React,{useState,useEffect,useRef} from "react";
@@ -597,7 +597,7 @@ class StartupErrorBoundary extends React.Component {
     return this.props.children;
   }
 }
-const phantomConfig={redirectURI:Linking.createURL(""),sdkKey:process.env.EXPO_PUBLIC_PHANTOM_SDK_KEY||"huntx-ai-sdk-key-not-configured",autoShowLoginIfNeeded:false};
+const phantomConfig={redirectURI:ExpoLinking.createURL(""),sdkKey:process.env.EXPO_PUBLIC_PHANTOM_SDK_KEY||"huntx-ai-sdk-key-not-configured",autoShowLoginIfNeeded:false};
 export default function App(){return <PhantomProvider config={phantomConfig}><StartupErrorBoundary><AppContent/></StartupErrorBoundary></PhantomProvider>;}
 
 const spider=StyleSheet.create({
