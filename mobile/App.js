@@ -213,11 +213,13 @@ function AppContent(){
    setChartStatus("Loading real "+selectedTimeframe+" OHLCV candles…");
    if(!selectedToken.pairAddress){setChartStatus("No indexed liquidity pool is available for this token yet.");return()=>{active=false}}
    const url="https://huntx-ai-api.onrender.com/crawler/chart/"+encodeURIComponent(selectedToken.chainId)+"/"+encodeURIComponent(selectedToken.pairAddress)+"?timeframe="+encodeURIComponent(selectedTimeframe)+"&limit=120";
-   fetch(url,{headers:{Accept:"application/json"},cache:"no-store"})
+   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),25000);
+   fetch(url,{headers:{Accept:"application/json"},cache:"no-store",signal:controller.signal})
     .then(async response=>{const data=await response.json();if(!response.ok)throw new Error(data.detail||"Chart feed HTTP "+response.status);return data})
     .then(data=>{if(!active)return;const rows=(data.candles||[]).filter(c=>[c.open,c.high,c.low,c.close].every(v=>Number.isFinite(Number(v))));setChartCandles(rows);setChartStatus(rows.length?"REAL "+selectedTimeframe.toUpperCase()+" HISTORY · "+rows.length+" CANDLES":"No completed "+selectedTimeframe+" candle history is available for this pool yet.")})
-    .catch(error=>{if(active)setChartStatus(String(error.message||"Historical chart feed unavailable."))});
-   return()=>{active=false};
+    .catch(error=>{if(active)setChartStatus(error.name==="AbortError"?"Chart request timed out after 25 seconds":String(error.message||"Historical chart feed unavailable."))})
+    .finally(()=>clearTimeout(timeout));
+   return()=>{active=false;clearTimeout(timeout);controller.abort()};
  },[selectedToken,selectedTimeframe]);
  useEffect(()=>{scanSpider();const timer=setInterval(()=>{if(!spiderQuery.trim())scanSpider()},90000);return()=>clearInterval(timer)},[]);
  return <SafeAreaView style={s.root}><ScrollView contentContainerStyle={s.pad}>
