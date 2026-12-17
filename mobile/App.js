@@ -222,7 +222,7 @@ function AppContent(){
      const data=await response.json();
      if(!response.ok)throw new Error(data.detail||"Signal scan unavailable");
      setLiveSignals(Array.isArray(data.signals)?data.signals:[]);
-     const signalItems=(Array.isArray(data.signals)?data.signals:[]).map(item=>({...item,referencePrice:Number(item.priceUsd)||null,detectedAt:item.candleTime||data.scannedAt||new Date().toISOString()}));
+     const signalItems=(Array.isArray(data.signals)?data.signals:[]).map(item=>({...item,id:String(item.id)+":"+String(item.setup)+":"+String(item.candleTime||data.scannedAt||Date.now()),referencePrice:Number(item.priceUsd)||null,detectedAt:item.candleTime||data.scannedAt||new Date().toISOString()}));
      if(signalItems.length){const saved=await fetch("https://huntx-ai-api.onrender.com/me/signals/history",{method:"POST",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({items:signalItems})});const sd=await saved.json();if(!saved.ok)throw new Error(sd.detail||"Could not save signal history")}
      await loadSignalHistory(authToken);
      setSignalStatus("LIVE SCAN · "+Number(data.scannedCandidates||0)+" CANDIDATES · "+Number(data.count||0)+" SETUPS");
