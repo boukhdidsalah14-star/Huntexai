@@ -56,7 +56,7 @@ function SpiderRadar({tokens=[],records=null,mode="token"}){
  const [loaded,setLoaded]=useState(false);
  const feed=Array.isArray(records)?records:tokens;
  const payload=JSON.stringify(feed.slice(0,100)).replace(/</g,"\\u003c");
- const sendFeed=()=>webRef.current?.injectJavaScript(`if(window.huntxSetDiscoveries){window.huntxSetDiscoveries(${payload});}true;`);
+ const sendFeed=()=>webRef.current?.injectJavaScript(`if(window.huntxSetDiscoveries){window.huntxSetDiscoveries(${payload},${JSON.stringify(mode)});}true;`);
  useEffect(()=>{if(loaded)sendFeed()},[loaded,records,tokens,mode]);
  return <View style={{height:300,width:"100%",overflow:"hidden",borderRadius:14,backgroundColor:"#000",borderWidth:1,borderColor:"#173247"}}>
   <WebView ref={webRef} source={{uri:"https://huntx-ai-visual-preview.onrender.com/spider-crawler.html"}} style={{backgroundColor:"#000"}} javaScriptEnabled domStorageEnabled scrollEnabled={false} bounces={false} originWhitelist={["*"]} onLoadEnd={()=>{setLoaded(true);setTimeout(sendFeed,120)}} />
