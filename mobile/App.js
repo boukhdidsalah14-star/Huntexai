@@ -1,5 +1,5 @@
 import React,{useState,useEffect,useRef} from "react";
-import {SafeAreaView,ScrollView,View,Text,Image,Pressable,TextInput,Linking,StyleSheet,Animated,Easing} from "react-native";
+import {SafeAreaView,ScrollView,View,Text,Image,Pressable,TextInput,Linking,BackHandler,StyleSheet,Animated,Easing} from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const standard=["AI Spider Search Engine","Meme Coin Discovery","Wallet Analysis","Token Research","Market Intelligence","Portfolio Tools"];
@@ -185,20 +185,26 @@ function AppContent(){
      setXStatus(String(error.message||"X search unavailable"));
    }finally{setXBusy(false)}
  }
- async function scanSpider(){
+ function setTokens(rows){
+   const normalized=(Array.isArray(rows)?rows:[]).map(token=>({...token,pool:token.pool||token.pairAddress||token.poolAddress||token.pair_address||null}));
+   setCrawlerTokens(normalized);
+ }
+
+ async function scanSpider(modeOverride){
+   const activeMode=modeOverride||marketMode;
    if(!allowed){setCrawlerStatus("Your 10-day trial has ended. Subscribe to restore spider search.");return}
    if(crawlerBusy)return;
    setCrawlerBusy(true);setCrawlerStatus("Connecting to HUNTX live discovery API…");
    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),45000);
    try{
      const base="https://huntx-ai-api.onrender.com/crawler/";
-     const url=spiderQuery.trim()?base+"search?q="+encodeURIComponent(spiderQuery.trim())+"&chain=all&limit=80":base+"scan?limit=80&chain=all";
+     const url=spiderQuery.trim()?base+"search?q="+encodeURIComponent(spiderQuery.trim())+"&chain=all&limit=80":activeMode==="new"?base+"new-launches?limit=80&chain=all&max_age_hours=24":base+"scan?limit=80&chain=all";
      const response=await fetch(url,{headers:{Accept:"application/json"},signal:controller.signal});
      const data=await response.json();
      if(!response.ok)throw new Error(data.detail||"Crawler API HTTP "+response.status);
      if(data.ok===false)throw new Error(data.detail||"No public discovery feeds responded");
      const rows=Array.isArray(data.tokens)?data.tokens:[];
-     setCrawlerTokens(rows);
+     setTokens(rows);
      setCrawlerStatus("LIVE "+(spiderQuery.trim()?"TOKEN SEARCH":"MULTI-CHAIN SCAN")+" · "+rows.length+" TOKENS · "+(data.sourceCount??"")+" FEEDS · "+(data.durationMs??"")+"ms");
    }catch(error){
      const message=error.name==="AbortError"?"API request timed out after 45 seconds":String(error.message||"Unknown crawler error");
@@ -211,8 +217,9 @@ function AppContent(){
    let active=true;
    setChartCandles([]);
    setChartStatus("Loading real "+selectedTimeframe+" OHLCV candles…");
-   if(!selectedToken.pairAddress){setChartStatus("No indexed liquidity pool is available for this token yet.");return()=>{active=false}}
-   const url="https://huntx-ai-api.onrender.com/crawler/chart/"+encodeURIComponent(selectedToken.chainId)+"/"+encodeURIComponent(selectedToken.pairAddress)+"?timeframe="+encodeURIComponent(selectedTimeframe)+"&limit=120";
+   const pool=selectedToken.pool||selectedToken.pairAddress||selectedToken.poolAddress;
+   if(!pool){setChartStatus("No indexed liquidity pool is available for this token yet.");return()=>{active=false}}
+   const url="https://huntx-ai-api.onrender.com/crawler/chart/"+encodeURIComponent(selectedToken.chainId)+"/"+encodeURIComponent(pool)+"?timeframe="+encodeURIComponent(selectedTimeframe)+"&limit=120";
    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),25000);
    fetch(url,{headers:{Accept:"application/json"},cache:"no-store",signal:controller.signal})
     .then(async response=>{const data=await response.json();if(!response.ok)throw new Error(data.detail||"Chart feed HTTP "+response.status);return data})
@@ -222,6 +229,13 @@ function AppContent(){
    return()=>{active=false;clearTimeout(timeout);controller.abort()};
  },[selectedToken,selectedTimeframe]);
  useEffect(()=>{scanSpider();const timer=setInterval(()=>{if(!spiderQuery.trim())scanSpider()},90000);return()=>clearInterval(timer)},[]);
+ useEffect(()=>{
+   if(!selectedToken)return;
+   const subscription=BackHandler.addEventListener("hardwareBackPress",()=>{
+     setSelectedToken(null);setChartCandles([]);setChartStatus("");return true;
+   });
+   return()=>subscription.remove();
+ },[selectedToken]);
  return <SafeAreaView style={s.root}><ScrollView horizontal={false} directionalLockEnabled={true} nestedScrollEnabled={true} showsHorizontalScrollIndicator={false} contentContainerStyle={[s.pad,{width:"100%",alignSelf:"stretch"}]}>
  <BrandLogo/><Text style={s.sub}>MULTI-CHAIN INTELLIGENCE · MOBILE</Text>
  <View style={s.hero}><Text style={s.h1}>Your on-chain radar.</Text><Text style={s.muted}>A living AI scout crawls the network, tracing signals between discovery points.</Text><SpiderRadar tokens={crawlerTokens}/></View>
@@ -231,7 +245,7 @@ function AppContent(){
   <Text style={s.muted}>Live multi-chain memecoin bubbles from public DEX discovery feeds. Tap any coin to inspect its market data and real historical candles.</Text>
   <View style={s.searchRow}><TextInput value={spiderQuery} onChangeText={setSpiderQuery} placeholder="Search token / contract" placeholderTextColor="#68839a" style={[s.input,{flex:1,marginBottom:0,marginTop:10}]}/><Pressable style={[s.scanButton,crawlerBusy&&{opacity:.55}]} disabled={crawlerBusy} onPress={scanSpider}><Text style={s.btnText}>{crawlerBusy?"…":"SCAN"}</Text></Pressable></View>
   <View style={{flexDirection:"row",gap:7,marginVertical:12}}>
-   {[["gain","GAINERS"],["loss","LOSERS"],["new","NEW LAUNCHES"]].map(([mode,label])=><Pressable key={mode} onPress={()=>setMarketMode(mode)} style={{flex:1,paddingVertical:9,paddingHorizontal:4,borderRadius:13,borderWidth:1,borderColor:marketMode===mode?"#4cc9f0":"#1b354a",backgroundColor:marketMode===mode?"#4cc9f0":"#071827",alignItems:"center",shadowColor:marketMode===mode?"#4cc9f0":"#000",shadowOpacity:marketMode===mode?.35:0,shadowRadius:8,elevation:marketMode===mode?2:0}}><Text style={{fontSize:9,fontWeight:"900",color:marketMode===mode?"#04101f":"#9bb5c8"}}>{label}</Text></Pressable>)}
+   {[["gain","GAINERS"],["loss","LOSERS"],["new","NEW"]].map(([mode,label])=><Pressable key={mode} onPress={()=>{setMarketMode(mode);setSelectedToken(null);scanSpider(mode)}} style={{flex:1,minWidth:0,paddingVertical:10,paddingHorizontal:3,borderRadius:13,borderWidth:1,borderColor:marketMode===mode?"#4cc9f0":"#1b354a",backgroundColor:marketMode===mode?"#4cc9f0":"#071827",alignItems:"center",justifyContent:"center",shadowColor:marketMode===mode?"#4cc9f0":"#000",shadowOpacity:marketMode===mode?.35:0,shadowRadius:8,elevation:marketMode===mode?2:0}}><Text numberOfLines={1} adjustsFontSizeToFit style={{fontSize:9,fontWeight:"900",color:marketMode===mode?"#04101f":"#9bb5c8"}}>{label}</Text></Pressable>)}
   </View>
   <View style={{flexDirection:"row",flexWrap:"wrap",justifyContent:"center",gap:9,minHeight:95}}>
    {marketRows.slice().sort((a,b)=>marketUnranked?0:marketMode==="gain"?Number(b.change24h)-Number(a.change24h):marketMode==="loss"?Number(a.change24h)-Number(b.change24h):Number(a.ageMinutes??999999)-Number(b.ageMinutes??999999)).map((t,i)=>{
@@ -258,11 +272,11 @@ function AppContent(){
     {["1m","5m","15m","30m","1h","4h","12h","1d"].map(frame=><Pressable key={frame} onPress={()=>setSelectedTimeframe(frame)} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:7,borderWidth:1,borderColor:selectedTimeframe===frame?"#00cfff":"#24435a",backgroundColor:selectedTimeframe===frame?"#075078":"#071827"}}><Text style={{color:"#d9f6ff",fontSize:10,fontWeight:"900"}}>{frame}</Text></Pressable>)}
    </View>
    <Text style={[s.scanStatus,{marginTop:8}]}>{chartStatus}</Text>
-   <View style={{width:"100%",minWidth:0,minHeight:116,marginTop:8,borderRadius:8,backgroundColor:"#061321",borderWidth:1,borderColor:"#173b52",padding:7,overflow:"hidden"}}>{chartCandles.length===0?<View style={{height:100,alignItems:"center",justifyContent:"center",paddingHorizontal:12}}><Text style={{color:"#73dfff",fontSize:11,fontWeight:"800",textAlign:"center"}}>{chartStatus||"Select a token to load its real chart"}</Text><Text style={{color:"#7894aa",fontSize:9,textAlign:"center",marginTop:7}}>Candles appear here when the selected pool has historical OHLCV data.</Text></View>:<View style={{height:116,flexDirection:"row",alignItems:"stretch",justifyContent:"space-between",overflow:"hidden",borderRadius:8,backgroundColor:"#061321",paddingHorizontal:5}}>
-    {chartCandles.slice(-48).map((c,i)=>{const rows=chartCandles.slice(-48),high=Math.max(...rows.map(x=>Number(x.high))),low=Math.min(...rows.map(x=>Number(x.low))),span=high-low||Math.max(Math.abs(high)*.01,1e-12),y=v=>108-((Number(v)-low)/span)*100,top=Math.min(y(c.open),y(c.close)),body=Math.max(2,Math.abs(y(c.open)-y(c.close))),color=Number(c.close)>=Number(c.open)?"#00e6a0":"#ff5575";return <View key={String(c.time||i)} style={{flex:1,position:"relative",height:110}}><View style={{position:"absolute",left:"48%",top:y(c.high),height:Math.max(1,y(c.low)-y(c.high)),width:1.3,backgroundColor:color}}/><View style={{position:"absolute",left:"20%",top,height:body,width:"60%",backgroundColor:color,borderRadius:1}}/></View>})}
+   <View style={{width:"100%",minWidth:0,minHeight:116,marginTop:8,borderRadius:12,backgroundColor:"#061321",borderWidth:1,borderColor:"#173b52",padding:7,overflow:"hidden"}}>{chartCandles.length===0?<View style={{height:100,alignItems:"center",justifyContent:"center",paddingHorizontal:12}}><Text style={{color:"#73dfff",fontSize:11,fontWeight:"800",textAlign:"center"}}>{chartStatus||"Select a token to load its real chart"}</Text><Text style={{color:"#7894aa",fontSize:9,textAlign:"center",marginTop:7}}>Candles appear here when the selected pool has historical OHLCV data.</Text></View>:<View style={{height:116,flexDirection:"row",alignItems:"stretch",justifyContent:"space-between",overflow:"hidden",borderRadius:8,backgroundColor:"#061321",paddingHorizontal:5}}>
+    {chartCandles.slice(-48).map((c,i,visible)=>{const high=Math.max(...visible.map(x=>Number(x.high))),low=Math.min(...visible.map(x=>Number(x.low))),span=high-low||Math.max(Math.abs(high)*.01,1e-12),y=v=>108-((Number(v)-low)/span)*100,top=Math.min(y(c.open),y(c.close)),body=Math.max(2,Math.abs(y(c.open)-y(c.close))),color=Number(c.close)>=Number(c.open)?"#00e6a0":"#ff5575";return <View key={String(c.time||i)} style={{flex:1,position:"relative",height:110}}><View style={{position:"absolute",left:"48%",top:y(c.high),height:Math.max(1,y(c.low)-y(c.high)),width:1.3,backgroundColor:color}}/><View style={{position:"absolute",left:"20%",top,height:body,width:"60%",backgroundColor:color,borderRadius:1}}/></View>})}
    </View>}</View>
    <Text style={s.mutedSmall}>Real OHLCV data from the public market-data provider. Missing history is shown as unavailable; no candles are fabricated.</Text>
-   <Text style={s.mutedSmall}>Contract: {String(selectedToken.tokenAddress||"Not supplied")}</Text>
+   <Text style={s.mutedSmall}>Pool: {String(selectedToken.pool||selectedToken.pairAddress||"Not supplied")}</Text>
   </View>}
   <Text style={[s.mutedSmall,{marginTop:10}]}>Source data may be incomplete or delayed. Market bubbles are discovery indicators, not investment recommendations.</Text>
  </View>
