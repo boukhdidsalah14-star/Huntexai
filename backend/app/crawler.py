@@ -693,18 +693,39 @@ def historical_chart(
            "/ohlcv/" + frame[0] + "?aggregate=" + str(frame[1]) +
            "&limit=" + str(limit) + "&currency=usd")
     try:
-        payload = _get_url(url)
+        # GeckoTerminal can intermittently return 429/5xx responses, especially
+        # when users switch timeframes quickly. Retry once and keep the last
+        # verified candle payload available rather than replacing it with fake data.
+        payload = None
+        last_error = None
+        for attempt in range(2):
+            try:
+                payload = _get_url(url)
+                break
+            except Exception as exc:
+                last_error = exc
+                if attempt == 0:
+                    time.sleep(0.45)
+        if payload is None:
+            if cached:
+                return {**cached["payload"], "cacheHit": True, "stale": True,
+                        "notice": "Showing the last verified candles; the live provider is temporarily unavailable."}
+            raise last_error or RuntimeError("No response from historical candle provider")
         data = payload.get("data") or {}
         attrs = data.get("attributes") or {}
         rows = attrs.get("ohlcv_list") or []
         candles = [{"time": row[0], "open": row[1], "high": row[2], "low": row[3], "close": row[4], "volume": row[5]}
                    for row in reversed(rows) if isinstance(row, list) and len(row) >= 6]
         result = {"ok": True, "timeframe": timeframe, "candles": candles, "count": len(candles)}
-        _CHART_CACHE[cache_key] = {"at": time.time(), "payload": result}
+        if candles:
+            _CHART_CACHE[cache_key] = {"at": time.time(), "payload": result}
         return {**result, "cacheHit": False}
     except Exception as exc:
         from fastapi import HTTPException
-        raise HTTPException(502, "Historical candle feed unavailable: " + str(exc)[:120])
+        if cached:
+            return {**cached["payload"], "cacheHit": True, "stale": True,
+                    "notice": "Showing the last verified candles; the live provider is temporarily unavailable."}
+        raise HTTPException(502, "Live candle provider temporarily unavailable: " + str(exc)[:100])
 
 
 @router.get("/backtest/{chain_id}/{pool_address}")
