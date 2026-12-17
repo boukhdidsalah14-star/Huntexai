@@ -67,6 +67,9 @@ class SignalHistory(Base):
     timeframe=mapped_column(String,nullable=False)
     strategy=mapped_column(String,nullable=True)
     reference_price=mapped_column(Float,nullable=True)
+    current_price=mapped_column(Float,nullable=True)
+    return_percent=mapped_column(Float,nullable=True)
+    outcome_status=mapped_column(String,nullable=True)
     logo=mapped_column(String,nullable=True)
     detected_at=mapped_column(DateTime(timezone=True),nullable=True)
     created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
@@ -92,6 +95,17 @@ class TradeRecord(Base):
     closed_at=mapped_column(DateTime(timezone=True),nullable=True)
     created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
 Base.metadata.create_all(engine)
+def _migrate_signal_history_outcomes():
+    columns={"current_price":"FLOAT","return_percent":"FLOAT","outcome_status":"VARCHAR(40)"}
+    with engine.begin() as conn:
+        if engine.dialect.name=="postgresql":
+            for name,kind in columns.items():
+                conn.exec_driver_sql("ALTER TABLE signal_history ADD COLUMN IF NOT EXISTS "+name+" "+kind)
+        elif engine.dialect.name=="sqlite":
+            existing={row[1] for row in conn.exec_driver_sql("PRAGMA table_info(signal_history)").fetchall()}
+            for name,kind in columns.items():
+                if name not in existing: conn.exec_driver_sql("ALTER TABLE signal_history ADD COLUMN "+name+" "+kind)
+_migrate_signal_history_outcomes()
 NEON_AUTH_BASE_URL=os.getenv("NEON_AUTH_BASE_URL","").rstrip("/")
 NEON_AUTH_JWKS_URL=os.getenv("NEON_AUTH_JWKS_URL","")
 _jwks=PyJWKClient(NEON_AUTH_JWKS_URL,cache_keys=True) if NEON_AUTH_JWKS_URL else None
@@ -517,7 +531,43 @@ def my_signal_history(limit:int=100, identity:dict=Depends(current_user)):
         user=db.get(User,identity["id"])
         if not user or not entitlement(user)["premium_access"]: raise HTTPException(403,"Signal history requires an active premium subscription.")
         rows=db.query(SignalHistory).filter(SignalHistory.user_id==identity["id"]).order_by(SignalHistory.created_at.desc()).limit(limit).all()
-        return {"ok":True,"count":len(rows),"items":[{"id":r.id,"signal_id":r.signal_id,"symbol":r.symbol,"chain_id":r.chain_id,"token_address":r.token_address,"pool_address":r.pool_address,"setup":r.setup,"timeframe":r.timeframe,"strategy":r.strategy,"reference_price":r.reference_price,"logo":r.logo,"detected_at":r.detected_at.isoformat() if r.detected_at else None,"created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]}
+        groups={}
+        for row in rows:
+            if row.token_address and row.chain_id:
+                groups.setdefault(str(row.chain_id),set()).add(str(row.token_address))
+        prices={}
+        for chain,mints in groups.items():
+            values=list(mints)
+            for offset in range(0,len(values),30):
+                batch=values[offset:offset+30]
+                try:
+                    pairs=_json_request("https://api.dexscreener.com/tokens/v1/"+chain+"/"+",".join(batch),timeout=12)
+                    for pair in pairs if isinstance(pairs,list) else []:
+                        base=pair.get("baseToken") or {}
+                        mint=str(base.get("address") or "")
+                        price=float(pair.get("priceUsd") or 0)
+                        key=(chain,mint)
+                        old=prices.get(key)
+                        liquidity=float((pair.get("liquidity") or {}).get("usd") or 0)
+                        if mint and price>0 and (not old or liquidity>old[1]): prices[key]=(price,liquidity)
+                except Exception:
+                    continue
+        changed=False
+        for row in rows:
+            market=prices.get((str(row.chain_id),str(row.token_address)))
+            row.current_price=market[0] if market else None
+            if row.setup=="LONG_SETUP" and market and row.reference_price and row.reference_price>0:
+                row.return_percent=(market[0]-row.reference_price)/row.reference_price*100
+                row.outcome_status="ABOVE ENTRY" if row.return_percent>=0 else "BELOW ENTRY"
+            elif row.setup=="EXIT_SETUP":
+                row.return_percent=None
+                row.outcome_status="EXIT REVIEW"
+            else:
+                row.return_percent=None
+                row.outcome_status="PRICE UNAVAILABLE" if not market else "TRACKING"
+            changed=True
+        if changed: db.commit()
+        return {"ok":True,"count":len(rows),"items":[{"id":r.id,"signal_id":r.signal_id,"symbol":r.symbol,"chain_id":r.chain_id,"token_address":r.token_address,"pool_address":r.pool_address,"setup":r.setup,"timeframe":r.timeframe,"strategy":r.strategy,"reference_price":r.reference_price,"current_price":r.current_price,"return_percent":r.return_percent,"outcome_status":r.outcome_status,"logo":r.logo,"detected_at":r.detected_at.isoformat() if r.detected_at else None,"created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]}
 
 @app.post("/me/signals/history")
 def save_signal_history(payload:dict=Body(...), identity:dict=Depends(current_user)):
