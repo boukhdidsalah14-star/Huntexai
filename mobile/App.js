@@ -87,6 +87,9 @@ function AppContent(){
 
  const [backtestResults,setBacktestResults]=useState({});
  const [liveSignals,setLiveSignals]=useState([]);
+ const [signalHistory,setSignalHistory]=useState([]),[signalHistoryStatus,setSignalHistoryStatus]=useState("SIGN IN TO SYNC SIGNAL HISTORY");
+ const [tradeHistory,setTradeHistory]=useState([]),[tradeHistoryStatus,setTradeHistoryStatus]=useState("PREMIUM ACCOUNT REQUIRED");
+ const [selectedTrade,setSelectedTrade]=useState(null),[tradeTimeframe,setTradeTimeframe]=useState("15m"),[tradeCandles,setTradeCandles]=useState([]),[tradeChartStatus,setTradeChartStatus]=useState("");
  const [signalStatus,setSignalStatus]=useState("PREMIUM ACCESS REQUIRED");
  const [signalBusy,setSignalBusy]=useState(false);
  const [backtestBusy,setBacktestBusy]=useState({});
@@ -165,6 +168,8 @@ function AppContent(){
      await savePortfolio(next);setPortfolioStatus("Prices refreshed where live market data was available.");
    }finally{setPortfolioBusy(false)}
  }
+ useEffect(()=>{if(authToken){loadSignalHistory(authToken);if(paid)loadTradeHistory(authToken)}},[authToken,paid]);
+ useEffect(()=>{if(!selectedTrade){setTradeCandles([]);setTradeChartStatus("");return}let active=true;setTradeCandles([]);setTradeChartStatus("Loading real trade candles…");const pool=selectedTrade.pool_address||selectedTrade.poolAddress;const chain=selectedTrade.chain_id||selectedTrade.chainId;if(!pool||!chain){setTradeChartStatus("No indexed pool is linked to this trade.");return()=>{active=false}}const controller=new AbortController();fetch("https://huntx-ai-api.onrender.com/crawler/chart/"+encodeURIComponent(chain)+"/"+encodeURIComponent(pool)+"?timeframe="+encodeURIComponent(tradeTimeframe)+"&limit=120",{headers:{Accept:"application/json"},cache:"no-store",signal:controller.signal}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Chart unavailable");return d}).then(d=>{if(active){const rows=(d.candles||[]).filter(c=>[c.open,c.high,c.low,c.close].every(v=>Number.isFinite(Number(v))));setTradeCandles(rows);setTradeChartStatus(rows.length?"REAL "+tradeTimeframe.toUpperCase()+" CANDLES":"No historical candles available.")}}).catch(e=>{if(active)setTradeChartStatus(String(e.message||"Trade chart unavailable"))});return()=>{active=false;controller.abort()}},[selectedTrade,tradeTimeframe]);
  const portfolioValue=portfolio.reduce((sum,item)=>sum+(Number(item.amount)||0)*(Number(item.priceUsd)||0),0);
  const allowed=paid||trial;
  const marketFilteredTokens=crawlerTokens.filter(t=>marketMode==="gain"?t.change24h!=null&&Number.isFinite(Number(t.change24h))&&Number(t.change24h)>0:marketMode==="loss"?t.change24h!=null&&Number.isFinite(Number(t.change24h))&&Number(t.change24h)<0:(t.isNew===true||(t.ageMinutes!=null&&Number.isFinite(Number(t.ageMinutes))&&Number(t.ageMinutes)<=1440)));
@@ -198,15 +203,28 @@ function AppContent(){
    finally{setBacktestBusy(old=>({...old,[key]:false}))}
  }
 
+ async function loadSignalHistory(token=authToken){
+   if(!token){setSignalHistoryStatus("Sign in to sync signal history.");return}
+   try{const r=await fetch("https://huntx-ai-api.onrender.com/me/signals/history?limit=100",{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.detail||"Signal history unavailable");setSignalHistory(Array.isArray(d.items)?d.items:[]);setSignalHistoryStatus("ACCOUNT SYNC · "+Number(d.count||0)+" SAVED SIGNALS")}
+   catch(e){setSignalHistoryStatus(String(e.message||"Signal history unavailable"))}
+ }
+ async function loadTradeHistory(token=authToken){
+   if(!token){setTradeHistoryStatus("Sign in with premium access to view trade history.");return}
+   try{const r=await fetch("https://huntx-ai-api.onrender.com/me/trades?limit=100",{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.detail||"Trade history unavailable");setTradeHistory(Array.isArray(d.items)?d.items:[]);setTradeHistoryStatus("ACCOUNT SYNC · "+Number(d.count||0)+" CONFIRMED TRADE RECORDS")}
+   catch(e){setTradeHistoryStatus(String(e.message||"Trade history unavailable"))}
+ }
  async function refreshLiveSignals(){
    if(!paid){setSignalStatus("Signals unlock after verified premium subscription. The 10-day trial covers research features only.");return}
    if(signalBusy)return;
    setSignalBusy(true);setSignalStatus("Scanning real market candles for technical setups…");
    try{
-     const response=await fetch("https://huntx-ai-api.onrender.com/crawler/signals/live?limit=12&timeframe=1h",{headers:{Accept:"application/json"},cache:"no-store"});
+     const response=await fetch("https://huntx-ai-api.onrender.com/crawler/signals/live?limit=12&timeframe=1h",{headers:{Accept:"application/json",Authorization:"Bearer "+authToken},cache:"no-store"});
      const data=await response.json();
      if(!response.ok)throw new Error(data.detail||"Signal scan unavailable");
      setLiveSignals(Array.isArray(data.signals)?data.signals:[]);
+     const signalItems=(Array.isArray(data.signals)?data.signals:[]).map(item=>({...item,referencePrice:Number(item.priceUsd)||null,detectedAt:item.candleTime||data.scannedAt||new Date().toISOString()}));
+     if(signalItems.length){const saved=await fetch("https://huntx-ai-api.onrender.com/me/signals/history",{method:"POST",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({items:signalItems})});const sd=await saved.json();if(!saved.ok)throw new Error(sd.detail||"Could not save signal history")}
+     await loadSignalHistory(authToken);
      setSignalStatus("LIVE SCAN · "+Number(data.scannedCandidates||0)+" CANDIDATES · "+Number(data.count||0)+" SETUPS");
    }catch(error){setLiveSignals([]);setSignalStatus(String(error.message||"Signal scan unavailable"))}
    finally{setSignalBusy(false)}
@@ -401,7 +419,10 @@ function AppContent(){
   <Pressable disabled={!paid||signalBusy} onPress={refreshLiveSignals} style={[s.button,(!paid||signalBusy)&&{opacity:.5}]}><Text style={s.btnText}>{signalBusy?"SCANNING…":"SCAN LIVE TECHNICAL SETUPS"}</Text></Pressable>
   <Text style={s.scanStatus}>{signalStatus}</Text>
   {liveSignals.map(item=><View key={item.id} style={s.row}>{item.logo?<Image source={{uri:item.logo}} style={{width:34,height:34,borderRadius:17,marginRight:9}}/>:null}<View style={{flex:1}}><Text style={s.feature}>{item.symbol} · {item.setup==="LONG_SETUP"?"LONG SETUP":"EXIT SETUP"}</Text><Text style={s.mutedSmall}>{item.chainId} · {item.timeframe} · {item.strategy}</Text><Text style={s.mutedSmall}>Liquidity ${Number(item.liquidityUsd||0).toLocaleString()} · 24h volume ${Number(item.volume24h||0).toLocaleString()}</Text>{item.riskFlags?.map(flag=><Text key={flag} style={{color:"#ffb36b",fontSize:9}}>⚠ {flag}</Text>)}</View></View>)}
-  {paid&&!signalBusy&&!liveSignals.length&&<Text style={s.mutedSmall}>No confirmed crossover setups returned by the latest scan. This is not an error and no sample signals are inserted.</Text>}
+  {paid&&!signalBusy&&!liveSignals.length&&<Text style={s.mutedSmall}>No confirmed crossover setups returned by the latest scan. No sample signals are inserted.</Text>}
+  <Text style={s.section}>SIGNAL HISTORY</Text><Text style={s.scanStatus}>{signalHistoryStatus}</Text>
+  {signalHistory.map(item=><View key={String(item.signal_id||item.id)} style={s.row}>{item.logo?<Image source={{uri:item.logo}} style={{width:32,height:32,borderRadius:16,marginRight:9}}/>:null}<View style={{flex:1}}><Text style={s.feature}>{item.symbol||"Unknown"} · {item.setup==="LONG_SETUP"?"LONG":"EXIT"}</Text><Text style={s.mutedSmall}>{item.chain_id} · {item.timeframe} · {item.strategy||"SMA 9/21"}</Text><Text style={s.mutedSmall}>Reference price {item.reference_price?"$"+Number(item.reference_price).toPrecision(7):"—"} · {item.detected_at||item.created_at||"Time unavailable"}</Text></View><Text style={[s.status,{color:"#55eaff"}]}>DETECTED</Text></View>)}
+  {!signalHistory.length&&<Text style={s.mutedSmall}>No saved signals yet. Each successful scan adds its actual detections. A signal is not an executed trade.</Text>}
   <Text style={s.mutedSmall}>Signals are technical observations, not financial advice or guaranteed outcomes. Public DEX data can be delayed or manipulated. EXIT SETUP is not a short-sale instruction. Automatic execution is not connected.</Text>
  </View>}
 {activeTab==="auto"&&<View style={s.hero}>
@@ -430,6 +451,11 @@ function AppContent(){
    <TextInput value={String(dailyProfitTargetUsd)} onChangeText={v=>{const n=Number(v);if(v===""){setDailyProfitTargetUsd(0);setRiskSettingsSaved(false);return;}if(Number.isFinite(n)&&n>0)updateRiskSetting("dailyProfitTargetUsd",n);}} keyboardType="decimal-pad" placeholder="Daily profit target in USD" placeholderTextColor="#68839a" style={[s.input,{marginTop:10,marginBottom:0}]}/>
   </View>
   <Text style={s.scanStatus}>{riskSettingsSaved?"RISK PREFERENCES SAVED ON THIS DEVICE":"Choose your limits — changes save automatically."}</Text>
+  <Text style={s.section}>OPEN POSITIONS & TRADE HISTORY</Text><Text style={s.scanStatus}>{tradeHistoryStatus}</Text>
+  <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center",marginBottom:8}}><Text style={s.feature}>ALL TRADE RECORDS</Text><Pressable onPress={()=>loadTradeHistory()}><Text style={{color:"#55eaff",fontSize:10,fontWeight:"900"}}>REFRESH</Text></Pressable></View>
+  {tradeHistory.map((t,i)=><Pressable key={String(t.id||t.external_id||i)} onPress={()=>{setSelectedTrade(t);setTradeTimeframe("15m")}} style={s.tokenRow}>{t.logo?<Image source={{uri:t.logo}} style={{width:36,height:36,borderRadius:18}}/>:<View style={s.tokenLogo}><Text style={s.check}>◈</Text></View>}<View style={{flex:1}}><Text style={s.feature}>{t.symbol||t.name||"Unknown coin"}</Text><Text style={s.mutedSmall}>{String(t.side||"BUY").toUpperCase()} · {String(t.status||"UNKNOWN").toUpperCase()} · {t.opened_at||t.created_at||"Time unavailable"}</Text><Text style={s.mutedSmall}>Entry {t.entry_price!=null?"$"+Number(t.entry_price).toPrecision(8):"—"} · Exit {t.exit_price!=null?"$"+Number(t.exit_price).toPrecision(8):"OPEN"}</Text></View><View style={{alignItems:"flex-end"}}><Text style={{color:Number(t.pnl_usd||0)>=0?"#00e6a0":"#ff6680",fontWeight:"900"}}>{t.pnl_usd==null?"—":(Number(t.pnl_usd)>=0?"+":"")+"$"+Number(t.pnl_usd).toFixed(2)}</Text><Text style={s.mutedSmall}>CHART ›</Text></View></Pressable>)}
+  {!tradeHistory.length&&<Text style={s.mutedSmall}>No confirmed executions recorded yet. Each real executed position will appear here with its actual entry. No demo trades are shown.</Text>}
+  {selectedTrade&&<View style={{marginTop:14,padding:12,borderRadius:13,borderWidth:1,borderColor:"#176083",backgroundColor:"#040d18"}}><View style={{flexDirection:"row",alignItems:"center"}}><View style={{flex:1}}><Text style={s.h2}>{selectedTrade.symbol||selectedTrade.name||"TRADE CHART"}</Text><Text style={s.mutedSmall}>{selectedTrade.chain_id||selectedTrade.chainId} · {String(selectedTrade.status||"").toUpperCase()}</Text></View><Pressable onPress={()=>setSelectedTrade(null)}><Text style={{color:"#55eaff",fontWeight:"900"}}>CLOSE ✕</Text></Pressable></View><Text style={s.mutedSmall}>Recorded entry: {selectedTrade.entry_price!=null?"$"+Number(selectedTrade.entry_price).toPrecision(9):"Not recorded"} · Quantity: {selectedTrade.quantity??"—"}</Text><View style={{flexDirection:"row",flexWrap:"wrap",gap:5,marginTop:10}}>{["1m","5m","15m","30m","1h","4h","12h","1d"].map(f=><Pressable key={f} onPress={()=>setTradeTimeframe(f)} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:7,borderWidth:1,borderColor:tradeTimeframe===f?"#00cfff":"#24435a",backgroundColor:tradeTimeframe===f?"#075078":"#071827"}}><Text style={{color:"#d9f6ff",fontSize:10,fontWeight:"900"}}>{f}</Text></Pressable>)}</View><Text style={s.scanStatus}>{tradeChartStatus}</Text><View style={{height:170,marginTop:8,borderRadius:10,backgroundColor:"#061321",borderWidth:1,borderColor:"#173b52",padding:7,overflow:"hidden"}}>{tradeCandles.length?<View style={{height:154,flexDirection:"row",alignItems:"stretch",justifyContent:"space-between",overflow:"hidden"}}>{tradeCandles.slice(-65).map((c,i,visible)=>{const high=Math.max(...visible.map(x=>Number(x.high)),Number(selectedTrade.entry_price||0)),low=Math.min(...visible.map(x=>Number(x.low)),Number(selectedTrade.entry_price||Infinity)),span=high-low||Math.max(Math.abs(high)*.01,1e-12),y=v=>148-((Number(v)-low)/span)*140,top=Math.min(y(c.open),y(c.close)),body=Math.max(2,Math.abs(y(c.open)-y(c.close))),color=Number(c.close)>=Number(c.open)?"#00e6a0":"#ff5575";return <View key={String(c.time||i)} style={{flex:1,position:"relative",height:150}}><View style={{position:"absolute",left:"48%",top:y(c.high),height:Math.max(1,y(c.low)-y(c.high)),width:1.2,backgroundColor:color}}/><View style={{position:"absolute",left:"20%",top,height:body,width:"60%",backgroundColor:color}}/></View>})}</View>:<Text style={[s.mutedSmall,{textAlign:"center",marginTop:55}]}>{tradeChartStatus||"Waiting for candles…"}</Text>}{Number(selectedTrade.entry_price)>0&&<View pointerEvents="none" style={{position:"absolute",left:8,right:8,top:82,borderTopWidth:1,borderStyle:"dashed",borderColor:"#ffcc66"}}/>}</View><Text style={s.mutedSmall}>Gold dashed line marks the recorded execution entry. Exit {selectedTrade.exit_price!=null?"$"+Number(selectedTrade.exit_price).toPrecision(9):"still open"} · P/L {selectedTrade.pnl_usd!=null?"$"+Number(selectedTrade.pnl_usd).toFixed(2):"not realised"}.</Text></View>}
   <Text style={s.section}>AUTOMATION SAFETY</Text>
   {["Wallet permissions and delegated trading approval","Enforce these limits on the server before every order","Pause automation and emergency stop","Show confirmed transactions and full trade history"].map(x=><View style={s.row} key={x}><Text style={s.check}>◈</Text><Text style={s.feature}>{x}</Text></View>)}
   <Text style={s.mutedSmall}>These are your selected preferences, not active trading protections yet. HUNTX must enforce the same limits server-side and verify actual on-chain execution before automatic trading can be enabled.</Text>
