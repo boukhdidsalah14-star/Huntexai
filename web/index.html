@@ -25,6 +25,44 @@ img,svg,canvas,video{max-width:100%}
  .moduleForm{width:100%;max-width:100%;min-width:0}
  .moduleInput{min-width:0;width:100%}
 }
+</style><style id="huntx-bubble-map-v2">
+/* HUNTX live bubble market — visual direction from user's reference */
+body{background:radial-gradient(120% 60% at 50% 0,#10264a 0,var(--bg) 60%) fixed}
+.hero{position:relative;overflow:hidden;border:1px solid var(--line);border-radius:22px;background:linear-gradient(180deg,#071629,#030914 72%);box-shadow:0 12px 34px #0008,inset 0 0 35px #0a2b4b55}
+.heroTitle{display:flex;align-items:center;gap:8px;color:var(--text);font-size:12px;font-weight:900;letter-spacing:1.2px;padding:14px 16px}
+#bubbleMap{position:absolute;inset:48px 10px 35px;display:block;overflow:hidden;border:1px solid #183653;border-radius:17px;background:radial-gradient(120% 85% at 50% 0,#10264a 0,#071426 52%,#030914 100%);box-shadow:inset 0 0 32px #07527a30}
+#bubbleMap .marketToolbar{background:#030a18e8!important;border:1px solid #183653;border-radius:16px;padding:5px!important;gap:5px!important;backdrop-filter:blur(10px)}
+#bubbleMap .marketFilter{border:1px solid #1a4562!important;border-radius:13px!important;background:#071827!important;color:#a8c7db!important;padding:8px 11px!important;font-size:9px!important;font-weight:850!important;letter-spacing:.4px}
+#bubbleMap .marketFilter[aria-pressed=true]{background:linear-gradient(135deg,#4cc9f0,#7b6cff)!important;color:#04101f!important;border-color:transparent!important;box-shadow:0 4px 14px #4cc9f044}
+#bubbleMap #spiderScan{background:#4cc9f022!important;color:#65e5ff!important;border-color:#4cc9f077!important}
+#bubbleMap #spiderQuery{border-radius:13px!important;background:#061526!important;border:1px solid #24506d!important;color:#e8faff!important;outline:none}
+#bubbleMap #spiderQuery:focus{border-color:#4cc9f0!important;box-shadow:0 0 0 2px #4cc9f022}
+#bubbleMap #crawlerStatus{top:47px!important;color:#72dfff!important;font-size:8px!important;letter-spacing:1px;text-shadow:0 0 9px #4cc9f066}
+#bubbleMap .bubbleCloud{inset:76px 7px 5px!important;display:grid!important;grid-template-columns:repeat(6,minmax(0,1fr));grid-auto-rows:76px;align-content:start;justify-items:center;gap:5px;width:auto;height:auto;overflow-y:auto;overflow-x:hidden;padding:8px 4px 14px;scrollbar-width:thin;overscroll-behavior:contain}
+#bubbleMap .tokenbubble{position:relative;flex:none!important;width:66px!important;height:66px!important;min-width:66px!important;min-height:66px!important;padding:5px!important;gap:2px!important;border:1.5px solid var(--bc)!important;border-radius:50%!important;background:radial-gradient(circle at 32% 24%,#ffffff30,transparent 34%),radial-gradient(circle,var(--bc) 0%,#07101f 68%)!important;box-shadow:0 0 18px -4px var(--bc),inset 0 0 18px -6px var(--bc)!important;transition:transform .18s ease,box-shadow .18s ease;touch-action:manipulation}
+#bubbleMap .tokenbubble:active{transform:scale(.94)}
+#bubbleMap .tokenbubble img{width:27px!important;height:27px!important;flex:0 0 27px!important;border:1px solid #ffffff35;box-shadow:0 0 12px #ffffff20}
+#bubbleMap .tokenbubble .bs{font-size:9px!important;line-height:11px!important;max-width:58px!important;font-weight:800;opacity:.9}
+#bubbleMap .tokenbubble .bp{font-size:9px!important;line-height:10px!important;font-weight:900}
+#bubbleMap .bubbleLoading{grid-column:1/-1;margin:auto;max-width:280px;color:#80dfff;background:#071827cc;border:1px solid #1b506c;border-radius:14px;padding:16px;line-height:1.6}
+#bubbleMap .bubbleDetail{inset:8px!important;border:1px solid #32bfe8!important;border-radius:18px!important;background:#040c18f7!important;box-shadow:0 18px 50px #000b,inset 0 0 25px #0a345044;backdrop-filter:blur(14px)}
+#bubbleMap .bubbleDetail h3{color:#dffaff;font-size:16px}
+#bubbleMap .bubbleDetail p{color:#a8bfd0;font-size:11px;line-height:1.5}
+#bubbleMap .bubbleDetail .tokenChart{height:190px!important;min-height:190px!important;border-radius:12px!important;background:linear-gradient(180deg,#061524,#030a14)!important}
+#bubbleMap .bubbleDetail .chartFrame[aria-pressed=true]{background:linear-gradient(135deg,#4cc9f0,#7b6cff)!important;color:#04101f!important}
+.bubbleFooter{z-index:5;color:#79a8c4;letter-spacing:1px;font-size:8px}
+@media(max-width:700px){
+ .hero{height:560px;border-radius:18px}
+ .heroTitle{font-size:10px;padding:12px 10px;letter-spacing:.7px}
+ #bubbleMap{inset:43px 6px 31px}
+ #bubbleMap .marketToolbar{gap:4px!important;justify-content:space-around!important}
+ #bubbleMap .marketFilter{padding:7px 8px!important;font-size:8px!important}
+ #bubbleMap #spiderQuery{width:112px!important;max-width:35vw;font-size:9px!important}
+ #bubbleMap .bubbleCloud{inset:76px 3px 3px!important;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:75px;gap:3px;padding:7px 2px 10px}
+ #bubbleMap .tokenbubble{width:62px!important;height:62px!important;min-width:62px!important;min-height:62px!important}
+ #bubbleMap .tokenbubble img{width:25px!important;height:25px!important;flex-basis:25px!important}
+ #bubbleMap .bubbleDetail{inset:5px!important;padding:12px!important}
+}
 </style></head><body><div class="app"><aside class="sidebar"><div class="brand"><img class="brandmark" src="/spider-mark.svg" alt="HUNTX AI spider logo"><div><div class="brandname">HUNTX <span>AI</span></div><div class="tag">AI WEB CRAWLER · MEMECOIN SEARCHER</div></div></div><div id="nav"></div><div class="spacer"></div><div class="sidefoot">◉ SYSTEM ONLINE<br><br>NEURAL CORE · v1.0 preview</div></aside><main class="main"><div class="mobilehead"><div class="brand"><img class="brandmark" src="/spider-mark.svg" alt="HUNTX AI spider logo"><div><div class="brandname">HUNTX <span>AI</span></div><div class="tag">NEURAL INTELLIGENCE</div></div></div><button class="circle" onclick="document.querySelector('.sidebar').style.display='flex';document.querySelector('.sidebar').style.position='fixed';document.querySelector('.sidebar').style.zIndex=10;document.querySelector('.sidebar').style.height='100dvh';document.querySelector('.sidebar').style.overflowY='auto';document.querySelector('.sidebar').style.display='flex'">☰</button></div><header class="top"><div class="live"><span class="dot"></span><b style="color:#00e68a">LIVE</b>　 Real-Time Search Engine</div><div class="topright"><div class="pill premium">♛ Premium Active</div><button class="circle">♧</button><button class="circle">⚙</button></div></header><div class="grid"><section><div class="spiderStage"><div class="stageTitle">AI SPIDER SEARCH ENGINE · LIVE CRAWL PATH</div><div class="stageHint">TAP A COIN TO SCAN</div><button class="featuredNode" style="left:8%;top:28%" data-symbol="SHIB" aria-label="Search SHIB"><img src="https://assets.coingecko.com/coins/images/11939/large/shiba.png" alt="SHIB"><span>SHIB</span></button><button class="featuredNode" style="left:25%;top:70%" data-symbol="DOGE" aria-label="Search DOGE"><img src="https://assets.coingecko.com/coins/images/5/large/dogecoin.png" alt="DOGE"><span>DOGE</span></button><button class="featuredNode" style="left:42%;top:28%" data-symbol="FLOKI" aria-label="Search FLOKI"><img src="https://assets.coingecko.com/coins/images/16746/large/PNG_image.png" alt="FLOKI"><span>FLOKI</span></button><button class="featuredNode" style="left:59%;top:70%" data-symbol="PEPE" aria-label="Search PEPE"><img src="https://assets.coingecko.com/coins/images/29850/large/pepe-token.jpeg" alt="PEPE"><span>PEPE</span></button><button class="featuredNode" style="left:76%;top:28%" data-symbol="BONK" aria-label="Search BONK"><img src="https://assets.coingecko.com/coins/images/28600/large/bonk.jpg" alt="BONK"><span>BONK</span></button><button class="featuredNode" style="left:92%;top:70%" data-symbol="WIF" aria-label="Search WIF"><img src="https://assets.coingecko.com/coins/images/33566/large/dogwifhat.jpg" alt="WIF"><span>WIF</span></button><div class="crawlerSpider" aria-hidden="true"><svg viewBox="0 0 100 100"><g class="spiderLeg"><path d="M40 43L22 27 8 30M38 49L18 45 5 55M40 56L21 68 12 83M44 60L35 79 34 94M60 43L78 27 92 30M62 49L82 45 95 55M60 56L79 68 88 83M56 60L65 79 66 94"/></g><ellipse class="spiderBody" cx="49" cy="53" rx="17" ry="24"/><ellipse class="spiderBody" cx="67" cy="49" rx="11" ry="13"/><path class="spiderHourglass" d="M45 45l5 7-5 8 9-5-2-7 4-6z"/><circle cx="71" cy="45" r="2" fill="#ff5277"/><circle cx="64" cy="45" r="2" fill="#ff5277"/></svg></div><div class="crawlerScanLine"></div></div><section class="crawlLab" aria-label="Live web crawler visualization"><div class="crawlHead"><strong>◉ LIVE WEB TRACE · AI SPIDER CRAWLER</strong><span class="crawlLive" id="crawlLive">CONNECTING TO DISCOVERY FEEDS</span></div><div class="crawlViewport"><iframe id="liveSpiderCrawler" title="Live HUNTX spider crawler" src="/spider-crawler.html" onload="if(window.huntxCrawlerFrameReady)window.huntxCrawlerFrameReady()" style="position:absolute;inset:0;width:100%;height:100%;border:0;background:#000"></iframe></div><div class="crawlFeed" id="crawlFeed"><span class="crawlChip">TOKEN DISCOVERY · WAITING</span><span class="crawlChip">WALLET SIGNALS · PUBLIC DATA</span><span class="crawlChip">MARKET TRENDS · WAITING</span><span class="crawlChip">X INTELLIGENCE · API REQUIRED</span></div><div class="crawlNote">The spider follows returned discovery records. Wallet identity searches and automatic X ingestion only appear when their supported data sources are available.</div></section><div class="hero"><div class="heroTitle">✦ MEMECOIN GAINERS & LOSERS · LIVE BUBBLE MAP</div><div id="bubbleMap" class="bubblemap"><div class="bubbleLoading">Loading live token market movers…</div></div><div class="bubbleFooter">LIVE GAINERS / LOSERS · CLICK ANY BUBBLE FOR DETAILS</div></div><div class="sectionTitle">INTELLIGENCE MODULES</div><div class="quick" id="quick"></div></section><aside class="right"><div class="panel"><div class="panelhead">▥ Latest Discoveries <span class="view" onclick="selectNav('Memecoin Discovery')">View All ›</span></div><div id="latestDiscoveries"><div class="sub">Waiting for crawler scan…</div></div><div class="sub" style="margin-top:10px">Live public discovery feed</div></div><div class="panel"><div class="panelhead">▥ Crawler Intelligence <span class="view">LIVE</span></div><div class="marketnum" id="crawlerCount">—</div><div class="sub">Tokens discovered in the latest scan</div><div style="display:flex;justify-content:space-between;margin-top:18px"><div><b>Public feeds</b><div class="sub" id="crawlerSources">Connecting…</div></div><div style="text-align:right"><b>Scan time</b><div class="sub" id="crawlerDuration">—</div></div></div><div class="sub" id="crawlerNotice" style="margin-top:14px">Market data is fetched from public sources when the crawler runs.</div></div></aside></div><div class="premiumbar"><div class="crown">♛</div><div><strong>Unlock Full Power with <span style="color:#d48bff">Premium</span></strong><p>Signals · Auto Trading · Advanced Analytics · More Intelligence</p></div><button class="cta" onclick="alert('Subscription checkout will be integrated in a later build.')">Go Premium　→</button></div><div class="sectionTitle" id="sectionlabel">EXPLORE HUNTX AI</div><div class="sub" id="notice">Live Spider Search is connected to public token discovery feeds. Wallet intelligence, X ingestion, verified authentication, billing and trading integrations are still being built; no live orders are sent.</div><div id="modulePanel" style="display:none;margin-top:16px"></div></main></div><script>
 const items=[['⌂','Home'],['♧','Spider Search'],['🚀','Memecoin Discovery'],['▣','Wallet Finder'],['⌕','Token Research'],['▥','Market Intelligence'],['𝕏','X Intelligence'],['◴','Portfolio Tools'],['☆','Watchlists'],['ϟ','Trading Signals','PRO'],['♙','Automatic Trading','PRO'],['♛','Advanced Trading','PRO'],['◇','Premium Analytics','PRO'],['◷','Research History'],['♙','Account']];
 const nav=document.getElementById('nav');items.forEach(([ico,name,pro],i)=>{let b=document.createElement('button');b.className='nav'+(i===0?' active':'');b.innerHTML='<span class="ico">'+ico+'</span>'+name+(pro?'<span class="pro">PRO</span>':'');b.onclick=()=>selectNav(name);nav.appendChild(b)});
@@ -232,7 +270,82 @@ async function loadWalletActivity(token,detail){
    left.appendChild(link);
    const tag=document.createElement('span');const hist=w.allTimeObserved||{};tag.textContent=' · pool '+(w.tradeCount||0)+' trades · HUNTX '+(hist.totalTrades||0)+' tracked / '+(hist.poolsObserved||0)+' pools';tag.style.color='#9bb8c9';left.appendChild(tag);
    const right=document.createElement('span');
-   right.textContent='Tracked net 
+   right.textContent='Tracked net Number(((w.allTimeObserved||{}).netBuyVolumeUsd) ?? w.netBuyVolumeUsd ?? 0)>=0?'#00e6a0':'#ff7089';
+   row.append(left,right);target.appendChild(row);
+  });
+  const note=document.createElement('p');
+  note.style.cssText='font-size:9px;color:#8ba6b8;margin-top:8px';
+  note.textContent=data.notice||'Pool-level public wallet activity only; not a profitability record or smart-money rating.';
+  target.appendChild(note);
+ }catch(error){target.textContent=String(error.message||'Public wallet activity feed unavailable.')}
+}
+async function refreshTokens(){
+ const status=document.getElementById('crawlerStatus'),q=document.getElementById('spiderQuery').value.trim();
+ status.textContent=q?'SPIDER CRAWLER · SEARCHING LIVE DEX PAIRS…':'SPIDER CRAWLER · SCANNING MULTI-CHAIN DISCOVERY FEEDS…';
+ document.getElementById('spiderScan').disabled=true;
+ try{
+  const url=q?API_BASE+'/crawler/search?q='+encodeURIComponent(q)+'&chain=all&limit=100':mode==='new'?API_BASE+'/crawler/new-launches?limit=120&chain=all&max_age_hours=24':API_BASE+'/crawler/scan?limit=120&chain=all';
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),25000);
+  let response,data;
+  try{response=await fetch(url,{cache:'no-store',signal:controller.signal});data=await response.json();}
+  finally{clearTimeout(timeout)}
+  if(!response.ok)throw Error(data.detail||'Crawler API HTTP '+response.status);
+  if(data.ok===false)throw Error(data.detail||'No live source response');
+  tokens=(data.tokens||[]).map(t=>({...t,change24h:typeof t.change24h==='number'?t.change24h:Number(t.change24h)}));
+  lastScan=data;
+  renderTrace(tokens);
+  status.textContent='SPIDER CRAWLER · '+tokens.length+' TOKENS · '+(q?'LIVE QUERY':mode==='new'?'NEW LAUNCHES':'MULTI-CHAIN FEEDS')+' · '+new Date(data.scannedAt||Date.now()).toLocaleTimeString();
+  if(data.sourceErrors&&Object.keys(data.sourceErrors).length)status.textContent+=' · SOME FEEDS UNAVAILABLE';
+  render();
+ }catch(error){
+  console.warn('HUNTX crawler scan failed',error);
+  status.textContent='SPIDER CRAWLER · '+(error.name==='AbortError'?'REQUEST TIMED OUT AFTER 45s':'API ERROR: '+String(error.message||'unknown error').slice(0,90))+' · TAP SCAN TO RETRY';
+  cloud.innerHTML='<div class="bubbleLoading">Live discovery API unavailable. Check connection and tap Scan to retry.</div>';
+  const live=document.getElementById('crawlLive');if(live)live.textContent='DISCOVERY API CONNECTION FAILED';
+ }finally{document.getElementById('spiderScan').disabled=false}
+}
+document.getElementById('spiderScan').addEventListener('click',refreshTokens);
+document.getElementById('spiderQuery').addEventListener('keydown',e=>{if(e.key==='Enter')refreshTokens()});
+refreshTokens();
+setInterval(()=>{if(!document.hidden&&!document.getElementById('spiderQuery').value.trim())refreshTokens()},90000);
+</script></body></html>+Number(((w.allTimeObserved||{}).netBuyVolumeUsd) ?? w.netBuyVolumeUsd ?? 0).toFixed(2);
+   right.style.color=Number(w.netBuyVolumeUsd)>=0?'#00e6a0':'#ff7089';
+   row.append(left,right);target.appendChild(row);
+  });
+  const note=document.createElement('p');
+  note.style.cssText='font-size:9px;color:#8ba6b8;margin-top:8px';
+  note.textContent=data.notice||'Pool-level public wallet activity only; not a profitability record or smart-money rating.';
+  target.appendChild(note);
+ }catch(error){target.textContent=String(error.message||'Public wallet activity feed unavailable.')}
+}
+async function refreshTokens(){
+ const status=document.getElementById('crawlerStatus'),q=document.getElementById('spiderQuery').value.trim();
+ status.textContent=q?'SPIDER CRAWLER · SEARCHING LIVE DEX PAIRS…':'SPIDER CRAWLER · SCANNING MULTI-CHAIN DISCOVERY FEEDS…';
+ document.getElementById('spiderScan').disabled=true;
+ try{
+  const url=q?API_BASE+'/crawler/search?q='+encodeURIComponent(q)+'&chain=all&limit=100':mode==='new'?API_BASE+'/crawler/new-launches?limit=120&chain=all&max_age_hours=24':API_BASE+'/crawler/scan?limit=120&chain=all';
+  const response=await fetch(url,{cache:'no-store'});
+  const data=await response.json();
+  if(!response.ok)throw Error(data.detail||'Crawler API HTTP '+response.status);
+  if(data.ok===false)throw Error(data.detail||'No live source response');
+  tokens=(data.tokens||[]).map(t=>({...t,change24h:typeof t.change24h==='number'?t.change24h:Number(t.change24h)}));
+  lastScan=data;
+  renderTrace(tokens);
+  status.textContent='SPIDER CRAWLER · '+tokens.length+' TOKENS · '+(q?'LIVE QUERY':mode==='new'?'NEW LAUNCHES':'MULTI-CHAIN FEEDS')+' · '+new Date(data.scannedAt||Date.now()).toLocaleTimeString();
+  if(data.sourceErrors&&Object.keys(data.sourceErrors).length)status.textContent+=' · SOME FEEDS UNAVAILABLE';
+  render();
+ }catch(error){
+  console.warn('HUNTX crawler scan failed',error);
+  status.textContent='SPIDER CRAWLER · LIVE SCAN UNAVAILABLE · TAP SCAN TO RETRY';
+  cloud.innerHTML='<div class="bubbleLoading">Live discovery API unavailable. Check connection and tap Scan to retry.</div>';
+  const live=document.getElementById('crawlLive');if(live)live.textContent='DISCOVERY API CONNECTION FAILED';
+ }finally{document.getElementById('spiderScan').disabled=false}
+}
+document.getElementById('spiderScan').addEventListener('click',refreshTokens);
+document.getElementById('spiderQuery').addEventListener('keydown',e=>{if(e.key==='Enter')refreshTokens()});
+refreshTokens();
+setInterval(()=>{if(!document.hidden&&!document.getElementById('spiderQuery').value.trim())refreshTokens()},90000);
+</script></body></html>+Number(((w.allTimeObserved||{}).netBuyVolumeUsd) ?? w.netBuyVolumeUsd ?? 0).toFixed(2);
    right.style.color=Number(((w.allTimeObserved||{}).netBuyVolumeUsd) ?? w.netBuyVolumeUsd ?? 0)>=0?'#00e6a0':'#ff7089';
    row.append(left,right);target.appendChild(row);
   });
