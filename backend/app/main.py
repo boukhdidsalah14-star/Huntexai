@@ -8,6 +8,7 @@ from sqlalchemy.orm import DeclarativeBase, mapped_column, Session
 import os
 import jwt
 from jwt import PyJWKClient
+import math
 
 DATABASE_URL=os.getenv("DATABASE_URL","sqlite:///./huntx.db")
 if DATABASE_URL.startswith("postgres://"): DATABASE_URL=DATABASE_URL.replace("postgres://","postgresql://",1)
@@ -20,6 +21,14 @@ class User(Base):
     trial_started_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
     paid_until=mapped_column(DateTime(timezone=True),nullable=True)
     trial_disabled=mapped_column(Boolean,default=False)
+class RiskPolicy(Base):
+    __tablename__="risk_policies"
+    user_id=mapped_column(String,primary_key=True)
+    max_trade_usd=mapped_column(Float,nullable=False,default=2.0)
+    max_open_positions=mapped_column(Integer,nullable=False,default=3)
+    daily_loss_limit_usd=mapped_column(Float,nullable=False,default=10.0)
+    daily_profit_target_usd=mapped_column(Float,nullable=False,default=20.0)
+    updated_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),onupdate=lambda:datetime.now(timezone.utc))
 class SignalHistory(Base):
     __tablename__="signal_history"
     __table_args__=(UniqueConstraint("user_id","signal_id",name="uq_signal_history_user_signal"),)
@@ -124,6 +133,81 @@ def my_entitlements(identity: dict = Depends(current_user)):
     with Session(engine) as db:
         user=db.get(User,identity["id"])
         return {"id":user.id,"email":user.email,**entitlement(user)}
+
+def _risk_payload(policy):
+    return {"max_trade_usd":policy.max_trade_usd,"max_open_positions":policy.max_open_positions,
+            "daily_loss_limit_usd":policy.daily_loss_limit_usd,"daily_profit_target_usd":policy.daily_profit_target_usd,
+            "updated_at":policy.updated_at.isoformat() if policy.updated_at else None}
+
+def _premium_user(db, user_id):
+    user=db.get(User,user_id)
+    if not user or not entitlement(user)["premium_access"]:
+        raise HTTPException(403,"An active premium subscription is required for trading controls.")
+    return user
+
+def _get_or_create_risk(db,user_id):
+    policy=db.get(RiskPolicy,user_id)
+    if not policy:
+        policy=RiskPolicy(user_id=user_id)
+        db.add(policy)
+        db.commit()
+        db.refresh(policy)
+    return policy
+
+@app.get("/me/risk-settings")
+def get_my_risk_settings(identity:dict=Depends(current_user)):
+    with Session(engine) as db:
+        _premium_user(db,identity["id"])
+        return {"ok":True,"settings":_risk_payload(_get_or_create_risk(db,identity["id"]))}
+
+@app.put("/me/risk-settings")
+def update_my_risk_settings(payload:dict=Body(...),identity:dict=Depends(current_user)):
+    try:
+        max_trade=float(payload.get("max_trade_usd"))
+        max_positions=int(payload.get("max_open_positions"))
+        loss_limit=float(payload.get("daily_loss_limit_usd"))
+        profit_target=float(payload.get("daily_profit_target_usd"))
+    except (TypeError,ValueError,OverflowError):
+        raise HTTPException(400,"All four risk settings must be valid positive numbers.")
+    if not all(math.isfinite(x) and x>0 for x in (max_trade,loss_limit,profit_target)) or max_positions<1 or str(payload.get("max_open_positions")) not in (str(max_positions),str(max_positions)+".0"):
+        raise HTTPException(400,"Risk settings must be finite positive values and open positions must be a positive integer.")
+    with Session(engine) as db:
+        _premium_user(db,identity["id"])
+        policy=_get_or_create_risk(db,identity["id"])
+        policy.max_trade_usd=max_trade
+        policy.max_open_positions=max_positions
+        policy.daily_loss_limit_usd=loss_limit
+        policy.daily_profit_target_usd=profit_target
+        policy.updated_at=datetime.now(timezone.utc)
+        db.commit()
+        db.refresh(policy)
+        return {"ok":True,"settings":_risk_payload(policy)}
+
+@app.get("/me/trading/check")
+def check_trade_risk(amount_usd:float=0,identity:dict=Depends(current_user)):
+    if not math.isfinite(amount_usd) or amount_usd<=0:
+        raise HTTPException(400,"Trade amount must be a positive finite USD value.")
+    with Session(engine) as db:
+        _premium_user(db,identity["id"])
+        policy=_get_or_create_risk(db,identity["id"])
+        open_count=db.query(TradeRecord).filter(TradeRecord.user_id==identity["id"],TradeRecord.status=="OPEN").count()
+        today=datetime.now(timezone.utc).date()
+        closed=db.query(TradeRecord).filter(TradeRecord.user_id==identity["id"],TradeRecord.status!="OPEN",TradeRecord.closed_at.is_not(None)).all()
+        realised_today=0.0
+        for trade in closed:
+            closed_at=trade.closed_at
+            if closed_at and (closed_at.replace(tzinfo=timezone.utc) if closed_at.tzinfo is None else closed_at.astimezone(timezone.utc)).date()==today:
+                realised_today+=float(trade.pnl_usd or 0)
+        reasons=[]
+        if amount_usd>policy.max_trade_usd: reasons.append("TRADE_AMOUNT_EXCEEDS_USER_LIMIT")
+        if open_count>=policy.max_open_positions: reasons.append("MAX_OPEN_POSITIONS_REACHED")
+        if realised_today<=-policy.daily_loss_limit_usd: reasons.append("DAILY_LOSS_LIMIT_REACHED")
+        if realised_today>=policy.daily_profit_target_usd: reasons.append("DAILY_PROFIT_TARGET_REACHED")
+        return {"ok":True,"allowed":not reasons,"reasons":reasons,"open_positions":open_count,
+                "max_open_positions":policy.max_open_positions,"amount_usd":amount_usd,
+                "max_trade_usd":policy.max_trade_usd,"realised_pnl_today_usd":round(realised_today,8),
+                "daily_loss_limit_usd":policy.daily_loss_limit_usd,"daily_profit_target_usd":policy.daily_profit_target_usd,
+                "notice":"Pre-trade risk check only. The execution service must call this check immediately before every order; this endpoint does not execute trades."}
 
 @app.get("/me/signals/history")
 def my_signal_history(limit:int=100, identity:dict=Depends(current_user)):
