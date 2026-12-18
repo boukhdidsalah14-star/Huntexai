@@ -135,8 +135,37 @@ function AppContent(){
      if(Platform.OS==="android")await Notifications.setNotificationChannelAsync("huntx-alerts",{name:"HUNTX Alerts",importance:Notifications.AndroidImportance.HIGH,sound:"default"});
      await AsyncStorage.setItem("huntx_notifications_enabled","true");
      setNotificationsEnabled(true);setNotificationStatus("LOCAL ALERTS ENABLED · WHILE HUNTX IS RUNNING");
-     await Notifications.scheduleNotificationAsync({content:{title:"HUNTX AI alerts enabled",body:"You'll receive alerts for signal scans and confirmed wallet trades while the app is active.",sound:"default"},trigger:null});
+     await Notifications.scheduleNotificationAsync({content:{title:"HUNTX AI alerts enabled",body:"You'll receive alerts for signal scans and confirmed Phantom trades.",sound:"default"},trigger:null});
    }catch(error){setNotificationStatus(String(error.message||"Could not enable notifications."));}
+ }
+ async function scheduleTrialSignalReminders(){
+   try{
+     const scheduled=await Notifications.getAllScheduledNotificationsAsync();
+     for(const item of scheduled){if(item.content?.data?.huntxTrialSlot)await Notifications.cancelScheduledNotificationAsync(item.identifier);}
+     for(const slot of [{hour:10,minute:0,key:"10:00"},{hour:19,minute:0,key:"19:00"}]){
+       await Notifications.scheduleNotificationAsync({content:{title:"HUNTX · Daily trial signal",body:"Your local-time signal window is open. Open HUNTX to fetch today's high-priority market setup.",sound:"default",data:{huntxTrialSlot:slot.key}},trigger:{hour:slot.hour,minute:slot.minute,repeats:true}});
+     }
+   }catch(error){setNotificationStatus("LOCAL REMINDERS COULD NOT BE SCHEDULED · "+String(error.message||""));}
+ }
+ async function fetchTrialRecommendations(token=authToken){
+   if(!token||!trial)return;
+   try{
+     const zone=Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC";
+     const response=await fetch("https://huntx-ai-api.onrender.com/me/trial/recommendations?timezone="+encodeURIComponent(zone),{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});
+     const data=await response.json();if(!response.ok)throw new Error(data.detail||"Trial signal check unavailable");
+     const items=Array.isArray(data.recommendations)?data.recommendations:[];
+     setTrialRecommendations(items);
+     const seenRaw=await AsyncStorage.getItem("huntx_trial_signal_alerts_v1");
+     const seen=new Set(seenRaw?JSON.parse(seenRaw):[]);
+     const fresh=items.filter(item=>item.signal&&!seen.has(data.local_date+":"+item.slot));
+     for(const item of fresh){
+       const signal=item.signal;
+       await sendLocalAlert("HUNTX · "+item.slot+" trial signal",String(signal.symbol||"Token")+" · "+String(signal.setup||"LONG_SETUP").replace("_"," ")+" · "+String(signal.timeframe||"1h"));
+       seen.add(data.local_date+":"+item.slot);
+     }
+     await AsyncStorage.setItem("huntx_trial_signal_alerts_v1",JSON.stringify(Array.from(seen).slice(-40)));
+     setTrialSignalStatus(items.length?"TODAY'S TRIAL SIGNALS · "+items.length+" OF 2 SLOTS AVAILABLE":"WAITING FOR A QUALIFIED LIVE SETUP · NO SIGNALS ARE FABRICATED");
+   }catch(error){setTrialSignalStatus(String(error.message||"Trial recommendations unavailable"));}
  }
  async function sendLocalAlert(title,body){
    if(!notificationsEnabled)return;
@@ -145,6 +174,14 @@ function AppContent(){
  useEffect(()=>{AsyncStorage.getItem("huntx_notifications_enabled").then(async value=>{
    if(value==="true"){const p=await Notifications.getPermissionsAsync();if(p.granted){setNotificationsEnabled(true);setNotificationStatus("LOCAL ALERTS ENABLED · WHILE HUNTX IS RUNNING");}}
  }).catch(()=>{});},[]);
+ useEffect(()=>{
+   if(!authToken||!trial)return;
+   fetchTrialRecommendations(authToken);
+   const subscription=AppState.addEventListener("change",state=>{if(state==="active")fetchTrialRecommendations(authToken);});
+   const timer=setInterval(()=>{if(AppState.currentState==="active")fetchTrialRecommendations(authToken);},60000);
+   if(notificationsEnabled)scheduleTrialSignalReminders();
+   return()=>{subscription.remove();clearInterval(timer);};
+ },[authToken,trial,notificationsEnabled]);
  useEffect(()=>{
    if(activeTab!=="signals"||!paid||!authToken)return;
    loadSignalHistory(authToken);
