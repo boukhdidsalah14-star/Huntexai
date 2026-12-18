@@ -280,11 +280,14 @@ def _sol_usd_price():
     if not math.isfinite(price) or price<=0: raise RuntimeError("Could not verify live SOL/USD price.")
     return price
 
-def _risk_guard(db,user_id,amount_usd):
+def _risk_guard(db,user_id,amount_usd,exclude_request_id=None):
     policy=_get_or_create_risk(db,user_id)
     now=datetime.now(timezone.utc)
     open_count=db.query(TradeRecord).filter(TradeRecord.user_id==user_id,TradeRecord.status=="OPEN").count()
-    pending=db.query(TradeIntent).filter(TradeIntent.user_id==user_id,TradeIntent.side=="BUY",TradeIntent.status=="ORDERED",TradeIntent.expires_at>now).count()
+    pending_query=db.query(TradeIntent).filter(TradeIntent.user_id==user_id,TradeIntent.side=="BUY",TradeIntent.status=="ORDERED",TradeIntent.expires_at>now)
+    if exclude_request_id:
+        pending_query=pending_query.filter(TradeIntent.request_id!=exclude_request_id)
+    pending=pending_query.count()
     closed=db.query(TradeRecord).filter(TradeRecord.user_id==user_id,TradeRecord.side=="SELL",TradeRecord.closed_at.is_not(None)).all()
     realised=0.0
     for row in closed:
@@ -414,6 +417,10 @@ def execute_trading_order(payload:dict=Body(...),identity:dict=Depends(current_u
         if not intent: raise HTTPException(404,"Trading order not found for this account.")
         if intent.status!="ORDERED" or intent.expires_at<datetime.now(timezone.utc):
             raise HTTPException(410,"This order has expired or was already processed.")
+        if intent.side=="BUY":
+            _,guard=_risk_guard(db,identity["id"],float(intent.amount_usd),exclude_request_id=request_id)
+            if not guard["allowed"]:
+                raise HTTPException(409,{"message":"Trade blocked by your current risk settings. No order was submitted.","risk":guard})
     headers={}
     if os.getenv("JUPITER_API_KEY"): headers["x-api-key"]=os.getenv("JUPITER_API_KEY")
     try:
