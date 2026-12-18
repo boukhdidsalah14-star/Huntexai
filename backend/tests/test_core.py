@@ -1,7 +1,11 @@
 import unittest
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 
 from app.crawler import _pair_token, _normalise_profile, _score_token
-from app.main import app, health
+from app.main import Base, RiskPolicy, TradeIntent, _risk_guard, app, health
 
 
 class CrawlerCoreTests(unittest.TestCase):
@@ -77,6 +81,42 @@ class ApiSmokeTests(unittest.TestCase):
             ("GET", "/me/trades"),
         }
         self.assertTrue(expected.issubset(routes), f"Missing routes: {expected - routes}")
+
+    def test_prepared_buy_is_excluded_from_its_own_pending_slot_recheck(self):
+        test_engine = create_engine("sqlite://")
+        Base.metadata.create_all(test_engine)
+        with Session(test_engine) as db:
+            db.add(RiskPolicy(
+                user_id="risk-test",
+                max_trade_usd=2.0,
+                max_open_positions=1,
+                daily_loss_limit_usd=5.0,
+                daily_profit_target_usd=10.0,
+            ))
+            db.add(TradeIntent(
+                user_id="risk-test",
+                request_id="pending-buy-1",
+                wallet_address="wallet",
+                token_mint="mint",
+                side="BUY",
+                amount_usd=1.0,
+                amount_atomic="10000000",
+                token_decimals=6,
+                sol_price_usd=100.0,
+                expires_at=datetime.now(timezone.utc) + timedelta(minutes=2),
+            ))
+            db.commit()
+
+            _, rechecked = _risk_guard(
+                db, "risk-test", 1.0, exclude_request_id="pending-buy-1"
+            )
+            _, ordinary = _risk_guard(db, "risk-test", 1.0)
+
+            self.assertTrue(rechecked["allowed"])
+            self.assertEqual(rechecked["pending_orders"], 0)
+            self.assertFalse(ordinary["allowed"])
+            self.assertIn("MAX_OPEN_POSITIONS_REACHED", ordinary["reasons"])
+        test_engine.dispose()
 
 
 if __name__ == "__main__":
