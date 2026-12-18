@@ -514,7 +514,7 @@ function AppContent(){
   <Text style={s.section}>YOUR RISK SETTINGS</Text>
   <View style={{padding:13,backgroundColor:"#100d24",borderWidth:1,borderColor:"#1c435a",borderRadius:13,marginBottom:12}}>
    <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center"}}><Text style={s.feature}>MAXIMUM PER TRADE</Text><Text style={{color:"#b8d8ff",fontSize:18,fontWeight:"900"}}>{"$"+maxTradeUsd.toFixed(2)}</Text></View>
-   <Text style={s.mutedSmall}>Set your own maximum. There is no fixed $6 cap; enter the amount you want HUNTX to use as the per-trade ceiling.</Text>
+   <Text style={s.mutedSmall}>Set your own maximum. HUNTX does not hardcode a per-trade dollar cap; enter the amount you want it to use as the ceiling.</Text>
    <TextInput value={riskDraft.maxTradeUsd} onChangeText={v=>{setRiskDraft(d=>({...d,maxTradeUsd:v}));setRiskSettingsSaved(false);}} keyboardType="decimal-pad" placeholder="Enter your maximum in USD" placeholderTextColor="#68839a" style={[s.input,{marginTop:10,marginBottom:0}]}/>
    <Text style={s.mutedSmall}>Enter any positive USD amount. Your available wallet balance and execution checks will still apply.</Text>
   </View>
