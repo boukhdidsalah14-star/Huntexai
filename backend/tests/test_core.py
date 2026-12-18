@@ -85,7 +85,7 @@ class ApiSmokeTests(unittest.TestCase):
         self.assertTrue(expected.issubset(routes), f"Missing routes: {expected - routes}")
 
     def test_trial_signal_slots_follow_each_users_local_timezone(self):
-        utc_now = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
+        utc_now = datetime(2026, 12, 18, 10, 0, tzinfo=timezone.utc)
         new_york = utc_now.astimezone(ZoneInfo("America/New_York"))
         tokyo = utc_now.astimezone(ZoneInfo("Asia/Tokyo"))
         self.assertEqual(_trial_due_slots(new_york), [])
