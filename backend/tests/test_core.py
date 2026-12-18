@@ -1,11 +1,12 @@
 import unittest
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.crawler import _pair_token, _normalise_profile, _score_token
-from app.main import Base, RiskPolicy, TradeIntent, TradeRecord, _risk_guard, app, health
+from app.main import Base, RiskPolicy, TradeIntent, TradeRecord, _risk_guard, _trial_due_slots, _high_priority_trial_signals, app, health
 
 
 class CrawlerCoreTests(unittest.TestCase):
@@ -73,6 +74,7 @@ class ApiSmokeTests(unittest.TestCase):
             ("GET", "/crawler/chart/{chain_id}/{pool_address}"),
             ("GET", "/crawler/signals/live"),
             ("GET", "/me/entitlements"),
+            ("GET", "/me/trial/recommendations"),
             ("GET", "/me/risk-settings"),
             ("PUT", "/me/risk-settings"),
             ("POST", "/me/trading/order"),
@@ -81,6 +83,23 @@ class ApiSmokeTests(unittest.TestCase):
             ("GET", "/me/trades"),
         }
         self.assertTrue(expected.issubset(routes), f"Missing routes: {expected - routes}")
+
+    def test_trial_signal_slots_follow_each_users_local_timezone(self):
+        utc_now = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
+        new_york = utc_now.astimezone(ZoneInfo("America/New_York"))
+        tokyo = utc_now.astimezone(ZoneInfo("Asia/Tokyo"))
+        self.assertEqual(_trial_due_slots(new_york), [])
+        self.assertEqual(_trial_due_slots(tokyo), ["19:00"])
+
+    def test_trial_recommendations_require_real_high_liquidity_clean_long_setups(self):
+        payload = {"signals": [
+            {"symbol":"GOOD","setup":"LONG_SETUP","liquidityUsd":90000,"volume24h":80000,"priceUsd":0.01,"riskFlags":[]},
+            {"symbol":"LOWVOL","setup":"LONG_SETUP","liquidityUsd":90000,"volume24h":1000,"priceUsd":0.01,"riskFlags":[]},
+            {"symbol":"FLAGGED","setup":"LONG_SETUP","liquidityUsd":90000,"volume24h":80000,"priceUsd":0.01,"riskFlags":["RISK"]},
+            {"symbol":"EXIT","setup":"EXIT_SETUP","liquidityUsd":90000,"volume24h":80000,"priceUsd":0.01,"riskFlags":[]},
+        ]}
+        picks = _high_priority_trial_signals(payload)
+        self.assertEqual([item["symbol"] for item in picks], ["GOOD"])
 
     def test_prepared_buy_is_excluded_from_its_own_pending_slot_recheck(self):
         test_engine = create_engine("sqlite://")
