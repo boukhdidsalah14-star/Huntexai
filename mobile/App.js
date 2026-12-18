@@ -134,7 +134,7 @@ function AppContent(){
      if(!permission.granted){setNotificationStatus("PERMISSION NOT GRANTED");return;}
      if(Platform.OS==="android")await Notifications.setNotificationChannelAsync("huntx-alerts",{name:"HUNTX Alerts",importance:Notifications.AndroidImportance.HIGH,sound:"default"});
      await AsyncStorage.setItem("huntx_notifications_enabled","true");
-     setNotificationsEnabled(true);setNotificationStatus("LOCAL ALERTS ENABLED · WHILE HUNTX IS RUNNING");
+     setNotificationsEnabled(true);setNotificationStatus("LOCAL ALERTS + TRIAL REMINDERS ENABLED");
      await Notifications.scheduleNotificationAsync({content:{title:"HUNTX AI alerts enabled",body:"You'll receive alerts for signal scans and confirmed Phantom trades.",sound:"default"},trigger:null});
    }catch(error){setNotificationStatus(String(error.message||"Could not enable notifications."));}
  }
@@ -172,7 +172,7 @@ function AppContent(){
    try{await Notifications.scheduleNotificationAsync({content:{title,body,sound:"default"},trigger:null});}catch(error){}
  }
  useEffect(()=>{AsyncStorage.getItem("huntx_notifications_enabled").then(async value=>{
-   if(value==="true"){const p=await Notifications.getPermissionsAsync();if(p.granted){setNotificationsEnabled(true);setNotificationStatus("LOCAL ALERTS ENABLED · WHILE HUNTX IS RUNNING");}}
+   if(value==="true"){const p=await Notifications.getPermissionsAsync();if(p.granted){setNotificationsEnabled(true);setNotificationStatus("LOCAL ALERTS + TRIAL REMINDERS ENABLED");}}
  }).catch(()=>{});},[]);
  useEffect(()=>{
    if(!authToken||!trial)return;
