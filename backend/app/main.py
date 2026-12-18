@@ -1,5 +1,6 @@
 from datetime import datetime, timezone, timedelta
-from fastapi import FastAPI, HTTPException, Header, Depends, Body
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from fastapi import FastAPI, HTTPException, Header, Depends, Body, Query
 from fastapi.middleware.cors import CORSMiddleware
 from app.crawler import router as crawler_router
 from app.wallet import router as wallet_router
@@ -73,6 +74,17 @@ class SignalHistory(Base):
     logo=mapped_column(String,nullable=True)
     detected_at=mapped_column(DateTime(timezone=True),nullable=True)
     created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class TrialSignalDelivery(Base):
+    __tablename__="trial_signal_deliveries"
+    __table_args__=(UniqueConstraint("user_id","local_date","slot",name="uq_trial_signal_user_date_slot"),)
+    id=mapped_column(Integer,primary_key=True,autoincrement=True)
+    user_id=mapped_column(String,index=True,nullable=False)
+    local_date=mapped_column(String,nullable=False)
+    slot=mapped_column(String,nullable=False)
+    timezone_name=mapped_column(String,nullable=False)
+    signal_json=mapped_column(String,nullable=False)
+    created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+
 class TradeRecord(Base):
     __tablename__="trade_records"
     id=mapped_column(Integer,primary_key=True,autoincrement=True)
@@ -165,6 +177,67 @@ def current_user(claims: dict = Depends(authenticated_claims)):
             user.email=email
             db.commit()
         return {"id":uid,"email":email}
+
+
+def _trial_due_slots(local_now):
+    slots=[]
+    if (local_now.hour,local_now.minute)>=(10,0): slots.append("10:00")
+    if (local_now.hour,local_now.minute)>=(19,0): slots.append("19:00")
+    return slots
+
+def _high_priority_trial_signals(payload):
+    """Only surface real LONG crossovers with strong liquidity/volume and no flagged risks."""
+    rows=payload.get("signals") or []
+    eligible=[]
+    for item in rows:
+        try:
+            liquidity=float(item.get("liquidityUsd") or 0)
+            volume=float(item.get("volume24h") or 0)
+            price=float(item.get("priceUsd") or 0)
+        except (TypeError,ValueError):
+            continue
+        if item.get("setup")!="LONG_SETUP" or liquidity<50000 or volume<50000 or price<=0:
+            continue
+        if item.get("riskFlags"):
+            continue
+        eligible.append(item)
+    eligible.sort(key=lambda x:(float(x.get("liquidityUsd") or 0),float(x.get("volume24h") or 0)),reverse=True)
+    return eligible[:1]
+
+@app.get("/me/trial/recommendations")
+def my_trial_recommendations(timezone_name:str=Query("UTC",alias="timezone",max_length=80),identity:dict=Depends(current_user)):
+    try:
+        tz=ZoneInfo(timezone_name)
+    except (ZoneInfoNotFoundError,ValueError):
+        raise HTTPException(400,"Provide a valid IANA time zone, such as Europe/Paris.")
+    with Session(engine) as db:
+        user=db.get(User,identity["id"])
+        if not user or not entitlement(user)["trial_active"] or entitlement(user)["paid"]:
+            raise HTTPException(403,"Daily trial recommendations are available during the 10-day free trial.")
+        local_now=datetime.now(timezone.utc).astimezone(tz)
+        due=_trial_due_slots(local_now)
+        delivered=[]
+        for slot in due:
+            existing=db.query(TrialSignalDelivery).filter_by(user_id=identity["id"],local_date=local_now.date().isoformat(),slot=slot).first()
+            if existing:
+                delivered.append({"slot":slot,"timezone":timezone_name,"signal":json.loads(existing.signal_json),"already_delivered":True})
+                continue
+            from app.crawler import live_technical_signals
+            scanned=live_technical_signals(limit=30,timeframe="1h",min_liquidity_usd=50000,min_volume_24h=50000,premium_user="trial")
+            picks=_high_priority_trial_signals(scanned)
+            if not picks:
+                continue
+            signal=picks[0]
+            delivery=TrialSignalDelivery(user_id=identity["id"],local_date=local_now.date().isoformat(),slot=slot,timezone_name=timezone_name,signal_json=json.dumps(signal))
+            db.add(delivery)
+            try:
+                db.commit()
+            except Exception:
+                db.rollback()
+                delivery=db.query(TrialSignalDelivery).filter_by(user_id=identity["id"],local_date=local_now.date().isoformat(),slot=slot).first()
+                if not delivery: raise
+            delivered.append({"slot":slot,"timezone":timezone_name,"signal":signal,"already_delivered":False})
+        return {"ok":True,"local_date":local_now.date().isoformat(),"timezone":timezone_name,"due_slots":due,"recommendations":delivered,"count":len(delivered),"notice":"Only verified live LONG technical crossovers meeting the liquidity, volume and risk-flag filters are included. If no setup qualifies, no signal is fabricated; retry later."}
 
 @app.get("/me/entitlements")
 def my_entitlements(identity: dict = Depends(current_user)):
