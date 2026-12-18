@@ -7,7 +7,11 @@ import React,{useState,useEffect,useRef} from "react";
 import {SafeAreaView,ScrollView,View,Text,Image,Pressable,TextInput,Linking,BackHandler,StyleSheet,Animated,Easing,Modal} from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
+import * as Notifications from "expo-notifications";
+import { AppState } from "react-native";
 import { WebView } from "react-native-webview";
+
+Notifications.setNotificationHandler({handleNotification:async()=>({shouldShowAlert:true,shouldPlaySound:true,shouldSetBadge:false})});
 
 const standard=["AI Spider Search Engine","Meme Coin Discovery","Wallet Analysis","Token Research","Market Intelligence","Portfolio Tools"];
 const premium=["Trading Signals","Automatic Trading","Advanced Trading","Premium Analytics"];
@@ -118,8 +122,33 @@ function AppContent(){
  const [riskDraft,setRiskDraft]=useState({maxTradeUsd:"2",maxOpenPositions:"3",dailyLossLimitUsd:"10",dailyProfitTargetUsd:"20"});
  const [riskSettingsSaved,setRiskSettingsSaved]=useState(false),[riskSettingsScope,setRiskSettingsScope]=useState("DEVICE ONLY");
  const [paid,setPaid]=useState(false),[trial,setTrial]=useState(false),[daysLeft,setDaysLeft]=useState(0);
+ const [notificationsEnabled,setNotificationsEnabled]=useState(false),[notificationStatus,setNotificationStatus]=useState("NOTIFICATIONS OFF");
  const [authOpen,setAuthOpen]=useState(false),[authUrl,setAuthUrl]=useState("https://huntx-ai-visual-preview.onrender.com/auth.html");
  const [authToken,setAuthToken]=useState(""),[authUser,setAuthUser]=useState(null),[authStatus,setAuthStatus]=useState("Sign in to start your secure 10-day research trial.");
+ async function enableNotifications(){
+   try{
+     let permission=await Notifications.getPermissionsAsync();
+     if(!permission.granted)permission=await Notifications.requestPermissionsAsync();
+     if(!permission.granted){setNotificationStatus("PERMISSION NOT GRANTED");return;}
+     if(Platform.OS==="android")await Notifications.setNotificationChannelAsync("huntx-alerts",{name:"HUNTX Alerts",importance:Notifications.AndroidImportance.HIGH,sound:"default"});
+     await AsyncStorage.setItem("huntx_notifications_enabled","true");
+     setNotificationsEnabled(true);setNotificationStatus("LOCAL ALERTS ENABLED · WHILE HUNTX IS RUNNING");
+     await Notifications.scheduleNotificationAsync({content:{title:"HUNTX AI alerts enabled",body:"You'll receive alerts for signal scans and confirmed wallet trades while the app is active.",sound:"default"},trigger:null});
+   }catch(error){setNotificationStatus(String(error.message||"Could not enable notifications."));}
+ }
+ async function sendLocalAlert(title,body){
+   if(!notificationsEnabled)return;
+   try{await Notifications.scheduleNotificationAsync({content:{title,body,sound:"default"},trigger:null});}catch(error){}
+ }
+ useEffect(()=>{AsyncStorage.getItem("huntx_notifications_enabled").then(async value=>{
+   if(value==="true"){const p=await Notifications.getPermissionsAsync();if(p.granted){setNotificationsEnabled(true);setNotificationStatus("LOCAL ALERTS ENABLED · WHILE HUNTX IS RUNNING");}}
+ }).catch(()=>{});},[]);
+ useEffect(()=>{
+   if(activeTab!=="auto"||!paid||!authToken)return;
+   loadTradeHistory(authToken);
+   const timer=setInterval(()=>{if(AppState.currentState==="active")loadTradeHistory(authToken);},30000);
+   return()=>clearInterval(timer);
+ },[activeTab,paid,authToken]);
  async function loadEntitlements(token){
    const response=await fetch("https://huntx-ai-api.onrender.com/me/entitlements",{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});
    const data=await response.json();if(!response.ok)throw new Error(data.detail||"Could not verify account access.");
@@ -288,6 +317,7 @@ function AppContent(){
      const rec=execution.record||{};
      setTradeOrderStatus("CONFIRMED ON-CHAIN · "+String(rec.side||side)+" "+String(rec.quantity||"")+" "+String(order.token_symbol||"TOKEN")+" · "+String(rec.tx_signature||"").slice(0,12)+"…");
      setTradeTokenAmount("");
+     await sendLocalAlert("HUNTX trade confirmed",String(rec.side||side)+" "+String(order.token_symbol||"TOKEN")+" was confirmed on Solana.");
      await loadTradeHistory(authToken);
    }catch(error){if(pendingRequestId&&!executionSubmitted){try{await fetch("https://huntx-ai-api.onrender.com/me/trading/cancel",{method:"POST",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({request_id:pendingRequestId})})}catch(cancelError){}}setTradeOrderStatus(String(error.message||"Order cancelled or failed. No unverified trade was recorded."))}
    finally{setTradeOrderBusy(false)}
@@ -301,6 +331,7 @@ function AppContent(){
      const data=await response.json();
      if(!response.ok)throw new Error(data.detail||"Signal scan unavailable");
      setLiveSignals(Array.isArray(data.signals)?data.signals:[]);
+     if(Array.isArray(data.signals)&&data.signals.length)await sendLocalAlert("HUNTX signal scan",data.signals.length+" technical setup(s) detected. Open Signals to review them.");
      const signalItems=(Array.isArray(data.signals)?data.signals:[]).map(item=>({...item,id:String(item.id)+":"+String(item.setup)+":"+String(item.candleTime||data.scannedAt||Date.now()),referencePrice:Number(item.priceUsd)||null,detectedAt:data.scannedAt||new Date().toISOString()}));
      if(signalItems.length){const saved=await fetch("https://huntx-ai-api.onrender.com/me/signals/history",{method:"POST",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({items:signalItems})});const sd=await saved.json();if(!saved.ok)throw new Error(sd.detail||"Could not save signal history")}
      await loadSignalHistory(authToken);
@@ -554,6 +585,7 @@ function AppContent(){
   <Text style={s.muted}>{authUser?"Signed in as "+(authUser.email||"HUNTX member"):"Sign in or create an account to start your research trial and sync your access."}</Text>
   <View style={s.statusPanel}><Text style={s.statusEyebrow}>ACCOUNT ACCESS</Text><Text style={s.statusTitle}>{authStatus}</Text><Text style={s.mutedSmall}>{paid?"All standard and premium features are enabled.":trial?"Your 10-day trial covers discovery, research and portfolio tools. Trading features require a paid subscription.":"Sign in to check your account entitlement."}</Text></View>
   <Pressable style={s.button} onPress={()=>{setAuthUrl("https://huntx-ai-visual-preview.onrender.com/auth.html");setAuthOpen(true)}}><Text style={s.btnText}>{authUser?"MANAGE ACCOUNT / SIGN OUT":"SIGN IN / CREATE ACCOUNT"}</Text></Pressable>
+  <View style={[s.statusPanel,{marginTop:12}]}><Text style={s.statusEyebrow}>DEVICE NOTIFICATIONS</Text><Text style={s.statusTitle}>{notificationsEnabled?"ALERTS ENABLED":"ALERTS DISABLED"}</Text><Text style={s.mutedSmall}>Opt in to local alerts for successful signal scans and confirmed Phantom trades. Alerts are generated while the app is running; remote/background push alerts are not connected yet.</Text><Pressable style={[s.button,{marginTop:10}]} onPress={enableNotifications}><Text style={s.btnText}>{notificationsEnabled?"REFRESH NOTIFICATION PERMISSION":"ENABLE HUNTX ALERTS"}</Text></Pressable><Text style={s.scanStatus}>{notificationStatus}</Text></View>
  </View>
  <Text style={s.section}>STANDARD ACCESS {trial&&!paid?"· "+daysLeft+" DAYS LEFT":""}</Text>
  {standard.map((x,i)=><View style={s.row} key={x}><Text style={s.check}>◈</Text><Text style={s.feature}>{x}</Text><Text style={s.status}>{allowed?"AVAILABLE":"LOCKED"}</Text></View>)}
