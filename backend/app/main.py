@@ -189,6 +189,7 @@ def _high_priority_trial_signals(payload):
     """Only surface real LONG crossovers with strong liquidity/volume and no flagged risks."""
     rows=payload.get("signals") or []
     eligible=[]
+    seen_tokens=set()
     for item in rows:
         try:
             liquidity=float(item.get("liquidityUsd") or 0)
@@ -200,6 +201,10 @@ def _high_priority_trial_signals(payload):
             continue
         if item.get("riskFlags"):
             continue
+        token_key=str(item.get("chainId") or "")+":"+str(item.get("tokenAddress") or item.get("id") or item.get("symbol") or "")
+        if token_key in seen_tokens:
+            continue
+        seen_tokens.add(token_key)
         eligible.append(item)
     eligible.sort(key=lambda x:(float(x.get("liquidityUsd") or 0),float(x.get("volume24h") or 0)),reverse=True)
     return eligible[:2]
