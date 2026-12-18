@@ -145,15 +145,16 @@ function AppContent(){
    }catch(error){if(alive){await SecureStore.deleteItemAsync("huntx_auth_token");setAuthToken("");setAuthUser(null);setPaid(false);setTrial(false);setDaysLeft(0);setAuthStatus("Your session expired. Sign in again.");}}
  })();return()=>{alive=false}},[]);
  useEffect(()=>{AsyncStorage.getItem("huntx_portfolio_v1").then(raw=>{if(raw){const parsed=JSON.parse(raw);if(Array.isArray(parsed))setPortfolio(parsed)}}).catch(()=>{});},[]);
- useEffect(()=>{AsyncStorage.getItem("huntx_risk_settings_v1").then(raw=>{if(!raw)return;const v=JSON.parse(raw);if(Number.isFinite(v.maxTradeUsd)&&v.maxTradeUsd>0)setMaxTradeUsd(v.maxTradeUsd);if(Number.isInteger(v.maxOpenPositions)&&v.maxOpenPositions>=1)setMaxOpenPositions(v.maxOpenPositions);if(Number.isFinite(v.dailyLossLimitUsd)&&v.dailyLossLimitUsd>0)setDailyLossLimitUsd(v.dailyLossLimitUsd);if(Number.isFinite(v.dailyProfitTargetUsd)&&v.dailyProfitTargetUsd>0)setDailyProfitTargetUsd(v.dailyProfitTargetUsd);}).catch(()=>{});},[]);
+ useEffect(()=>{AsyncStorage.getItem("huntx_risk_settings_v1").then(raw=>{if(!raw)return;const v=JSON.parse(raw);if(Number.isFinite(v.maxTradeUsd)&&v.maxTradeUsd>0)setMaxTradeUsd(Math.min(v.maxTradeUsd,6));if(Number.isInteger(v.maxOpenPositions)&&v.maxOpenPositions>=1)setMaxOpenPositions(v.maxOpenPositions);if(Number.isFinite(v.dailyLossLimitUsd)&&v.dailyLossLimitUsd>0)setDailyLossLimitUsd(v.dailyLossLimitUsd);if(Number.isFinite(v.dailyProfitTargetUsd)&&v.dailyProfitTargetUsd>0)setDailyProfitTargetUsd(v.dailyProfitTargetUsd);}).catch(()=>{});},[]);
  useEffect(()=>{setRiskDraft({maxTradeUsd:String(maxTradeUsd),maxOpenPositions:String(maxOpenPositions),dailyLossLimitUsd:String(dailyLossLimitUsd),dailyProfitTargetUsd:String(dailyProfitTargetUsd)});},[maxTradeUsd,maxOpenPositions,dailyLossLimitUsd,dailyProfitTargetUsd]);
  async function saveRiskDraft(){
   const next={maxTradeUsd:Number(riskDraft.maxTradeUsd),maxOpenPositions:Number(riskDraft.maxOpenPositions),dailyLossLimitUsd:Number(riskDraft.dailyLossLimitUsd),dailyProfitTargetUsd:Number(riskDraft.dailyProfitTargetUsd)};
-  if(!Number.isFinite(next.maxTradeUsd)||next.maxTradeUsd<=0||!Number.isSafeInteger(next.maxOpenPositions)||next.maxOpenPositions<1||!Number.isFinite(next.dailyLossLimitUsd)||next.dailyLossLimitUsd<=0||!Number.isFinite(next.dailyProfitTargetUsd)||next.dailyProfitTargetUsd<=0){setRiskSettingsSaved(false);setRiskSettingsScope("ENTER POSITIVE AMOUNTS AND A WHOLE NUMBER OF OPEN POSITIONS");return;}
+  if(!Number.isFinite(next.maxTradeUsd)||next.maxTradeUsd<=0||next.maxTradeUsd>6||!Number.isSafeInteger(next.maxOpenPositions)||next.maxOpenPositions<1||!Number.isFinite(next.dailyLossLimitUsd)||next.dailyLossLimitUsd<=0||!Number.isFinite(next.dailyProfitTargetUsd)||next.dailyProfitTargetUsd<=0){setRiskSettingsSaved(false);setRiskSettingsScope(next.maxTradeUsd>6?"MAXIMUM PER TRADE IS $6.00":"ENTER POSITIVE AMOUNTS AND A WHOLE NUMBER OF OPEN POSITIONS");return;}
   setMaxTradeUsd(next.maxTradeUsd);setMaxOpenPositions(next.maxOpenPositions);setDailyLossLimitUsd(next.dailyLossLimitUsd);setDailyProfitTargetUsd(next.dailyProfitTargetUsd);
   await saveRiskSettings(next);
  }
  async function saveRiskSettings(next){
+   if(!Number.isFinite(Number(next.maxTradeUsd))||Number(next.maxTradeUsd)<=0||Number(next.maxTradeUsd)>6){setRiskSettingsSaved(false);setRiskSettingsScope("MAXIMUM PER TRADE IS $6.00");return;}
    try{
      await AsyncStorage.setItem("huntx_risk_settings_v1",JSON.stringify(next));
      if(authToken&&paid){
@@ -516,9 +517,9 @@ function AppContent(){
   <Text style={s.section}>YOUR RISK SETTINGS</Text>
   <View style={{padding:13,backgroundColor:"#100d24",borderWidth:1,borderColor:"#1c435a",borderRadius:13,marginBottom:12}}>
    <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center"}}><Text style={s.feature}>MAXIMUM PER TRADE</Text><Text style={{color:"#b8d8ff",fontSize:18,fontWeight:"900"}}>{"$"+maxTradeUsd.toFixed(2)}</Text></View>
-   <Text style={s.mutedSmall}>Set your own maximum. HUNTX does not hardcode a per-trade dollar cap; enter the amount you want it to use as the ceiling.</Text>
+   <Text style={s.mutedSmall}>Choose your own per-trade limit, up to the HUNTX hard cap of $6.00.</Text>
    <TextInput value={riskDraft.maxTradeUsd} onChangeText={v=>{setRiskDraft(d=>({...d,maxTradeUsd:v}));setRiskSettingsSaved(false);}} keyboardType="decimal-pad" placeholder="Enter your maximum in USD" placeholderTextColor="#68839a" style={[s.input,{marginTop:10,marginBottom:0}]}/>
-   <Text style={s.mutedSmall}>Enter any positive USD amount. Your available wallet balance and execution checks will still apply.</Text>
+   <Text style={s.mutedSmall}>Enter a positive USD amount no higher than $6.00. Your available wallet balance and other risk checks still apply.</Text>
   </View>
   <View style={{padding:13,backgroundColor:"#100d24",borderWidth:1,borderColor:"#1c435a",borderRadius:13,marginBottom:12}}>
    <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center"}}><Text style={s.feature}>MAXIMUM OPEN POSITIONS</Text><Text style={{color:"#b8d8ff",fontSize:18,fontWeight:"900"}}>{maxOpenPositions}</Text></View>
