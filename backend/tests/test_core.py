@@ -5,7 +5,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.crawler import _pair_token, _normalise_profile, _score_token
-from app.main import Base, RiskPolicy, TradeIntent, _risk_guard, app, health
+from app.main import Base, RiskPolicy, TradeIntent, TradeRecord, _risk_guard, app, health
 
 
 class CrawlerCoreTests(unittest.TestCase):
