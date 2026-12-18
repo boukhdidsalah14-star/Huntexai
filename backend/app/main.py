@@ -614,7 +614,40 @@ def my_trade_history(limit:int=100, identity:dict=Depends(current_user)):
         user=db.get(User,identity["id"])
         if not user or not entitlement(user)["premium_access"]: raise HTTPException(403,"Trade history requires an active premium subscription.")
         rows=db.query(TradeRecord).filter(TradeRecord.user_id==identity["id"]).order_by(TradeRecord.created_at.desc()).limit(limit).all()
-        return {"ok":True,"count":len(rows),"items":[{"id":r.id,"external_id":r.external_id,"symbol":r.symbol,"name":r.name,"logo":r.logo,"chain_id":r.chain_id,"token_address":r.token_address,"pool_address":r.pool_address,"side":r.side,"status":r.status,"entry_price":r.entry_price,"exit_price":r.exit_price,"quantity":r.quantity,"pnl_usd":r.pnl_usd,"tx_signature":r.tx_signature,"opened_at":r.opened_at.isoformat() if r.opened_at else None,"closed_at":r.closed_at.isoformat() if r.closed_at else None,"created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]}
+        # Mark open positions to market using the highest-liquidity live DexScreener pair.
+        # If market data is unavailable, return null values rather than inventing a price or P/L.
+        live_prices={}
+        for mint in {r.token_address for r in rows if r.status=="OPEN" and r.side=="BUY" and r.token_address}:
+            try:
+                pair=_dex_pair(mint)
+                price=float((pair or {}).get("priceUsd") or 0)
+                if math.isfinite(price) and price>0:
+                    live_prices[mint]={"price":price,"liquidity_usd":float((pair.get("liquidity") or {}).get("usd") or 0)}
+            except Exception:
+                pass
+        items=[]
+        for r in rows:
+            current_price=None
+            unrealised_pnl=None
+            unrealised_pct=None
+            market_status="NOT_APPLICABLE"
+            if r.status=="OPEN" and r.side=="BUY":
+                market_status="UNAVAILABLE"
+                quote=live_prices.get(r.token_address)
+                if quote and r.entry_price and r.entry_price>0 and r.quantity is not None:
+                    current_price=quote["price"]
+                    unrealised_pnl=(current_price-float(r.entry_price))*float(r.quantity)
+                    unrealised_pct=((current_price-float(r.entry_price))/float(r.entry_price))*100
+                    market_status="LIVE"
+            items.append({"id":r.id,"external_id":r.external_id,"symbol":r.symbol,"name":r.name,"logo":r.logo,
+                "chain_id":r.chain_id,"token_address":r.token_address,"pool_address":r.pool_address,"side":r.side,
+                "status":r.status,"entry_price":r.entry_price,"exit_price":r.exit_price,"quantity":r.quantity,
+                "pnl_usd":r.pnl_usd,"current_price":current_price,"unrealized_pnl_usd":unrealised_pnl,
+                "unrealized_pnl_percent":unrealised_pct,"market_data_status":market_status,
+                "tx_signature":r.tx_signature,"opened_at":r.opened_at.isoformat() if r.opened_at else None,
+                "closed_at":r.closed_at.isoformat() if r.closed_at else None,
+                "created_at":r.created_at.isoformat() if r.created_at else None})
+        return {"ok":True,"count":len(items),"items":items}
 
 @app.get("/users/{user_id}/entitlements")
 def get_entitlements(user_id:str, identity: dict = Depends(current_user)):
