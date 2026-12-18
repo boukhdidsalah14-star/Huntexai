@@ -11,7 +11,7 @@ on:
       - ".github/workflows/ios-simulator.yml"
 jobs:
   build-ios-simulator:
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 45
     env:
       EXPO_PUBLIC_PHANTOM_SDK_KEY: ${{ secrets.PHANTOM_SDK_KEY }}
@@ -23,6 +23,8 @@ jobs:
       - name: Install app dependencies
         working-directory: mobile
         run: npm install
+      - name: Verify Xcode toolchain
+        run: xcodebuild -version
       - name: Generate iOS native project
         working-directory: mobile
         env:
