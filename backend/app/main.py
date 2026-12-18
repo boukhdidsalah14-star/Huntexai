@@ -243,13 +243,13 @@ def check_trade_risk(amount_usd:float=0,identity:dict=Depends(current_user)):
                 realised_today+=float(trade.pnl_usd or 0)
         reasons=[]
         if amount_usd>6.0: reasons.append("TRADE_AMOUNT_EXCEEDS_PLATFORM_CAP_6_USD")
-    if amount_usd>policy.max_trade_usd: reasons.append("TRADE_AMOUNT_EXCEEDS_USER_LIMIT")
+        if amount_usd>policy.max_trade_usd: reasons.append("TRADE_AMOUNT_EXCEEDS_USER_LIMIT")
         if open_count>=policy.max_open_positions: reasons.append("MAX_OPEN_POSITIONS_REACHED")
         if realised_today<=-policy.daily_loss_limit_usd: reasons.append("DAILY_LOSS_LIMIT_REACHED")
         if realised_today>=policy.daily_profit_target_usd: reasons.append("DAILY_PROFIT_TARGET_REACHED")
         return {"ok":True,"allowed":not reasons,"reasons":reasons,"open_positions":open_count,
                 "max_open_positions":policy.max_open_positions,"amount_usd":amount_usd,
-                "max_trade_usd":policy.max_trade_usd,"realised_pnl_today_usd":round(realised_today,8),
+                "max_trade_usd":min(float(policy.max_trade_usd),6.0),"realised_pnl_today_usd":round(realised_today,8),
                 "daily_loss_limit_usd":policy.daily_loss_limit_usd,"daily_profit_target_usd":policy.daily_profit_target_usd,
                 "notice":"Pre-trade risk check only. The execution service must call this check immediately before every order; this endpoint does not execute trades."}
 
