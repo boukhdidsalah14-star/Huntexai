@@ -108,6 +108,7 @@ function AppContent(){
  const [selectedTrade,setSelectedTrade]=useState(null),[tradeTimeframe,setTradeTimeframe]=useState("15m"),[tradeCandles,setTradeCandles]=useState([]),[tradeChartStatus,setTradeChartStatus]=useState("");
  const [signalStatus,setSignalStatus]=useState("PREMIUM ACCESS REQUIRED");
  const [signalBusy,setSignalBusy]=useState(false);
+ const [signalTimeframe,setSignalTimeframe]=useState("1h");
  const [backtestBusy,setBacktestBusy]=useState({});
  const [walletAddress,setWalletAddress]=useState('');
  const [walletData,setWalletData]=useState(null);
@@ -143,6 +144,13 @@ function AppContent(){
  useEffect(()=>{AsyncStorage.getItem("huntx_notifications_enabled").then(async value=>{
    if(value==="true"){const p=await Notifications.getPermissionsAsync();if(p.granted){setNotificationsEnabled(true);setNotificationStatus("LOCAL ALERTS ENABLED · WHILE HUNTX IS RUNNING");}}
  }).catch(()=>{});},[]);
+ useEffect(()=>{
+   if(activeTab!=="signals"||!paid||!authToken)return;
+   loadSignalHistory(authToken);
+   refreshLiveSignals();
+   const timer=setInterval(()=>{if(AppState.currentState==="active")refreshLiveSignals();},300000);
+   return()=>clearInterval(timer);
+ },[activeTab,paid,authToken,signalTimeframe]);
  useEffect(()=>{
    if(activeTab!=="auto"||!paid||!authToken)return;
    loadTradeHistory(authToken);
@@ -331,11 +339,18 @@ function AppContent(){
      const data=await response.json();
      if(!response.ok)throw new Error(data.detail||"Signal scan unavailable");
      setLiveSignals(Array.isArray(data.signals)?data.signals:[]);
-     if(Array.isArray(data.signals)&&data.signals.length)await sendLocalAlert("HUNTX signal scan",data.signals.length+" technical setup(s) detected. Open Signals to review them.");
+     if(Array.isArray(data.signals)&&data.signals.length){
+       const ids=data.signals.map(item=>String(item.id)+":"+String(item.setup)+":"+String(item.candleTime||""));
+       const priorRaw=await AsyncStorage.getItem("huntx_last_signal_alert_ids");
+       const prior=new Set(priorRaw?JSON.parse(priorRaw):[]);
+       const fresh=data.signals.filter((item,index)=>!prior.has(ids[index]));
+       await AsyncStorage.setItem("huntx_last_signal_alert_ids",JSON.stringify(ids));
+       if(fresh.length)await sendLocalAlert("HUNTX · "+fresh.length+" new signal(s)",fresh.slice(0,3).map(item=>(item.symbol||"Token")+" "+(item.setup==="LONG_SETUP"?"LONG SETUP":"EXIT SETUP")).join(" · "));
+     }
      const signalItems=(Array.isArray(data.signals)?data.signals:[]).map(item=>({...item,id:String(item.id)+":"+String(item.setup)+":"+String(item.candleTime||data.scannedAt||Date.now()),referencePrice:Number(item.priceUsd)||null,detectedAt:data.scannedAt||new Date().toISOString()}));
      if(signalItems.length){const saved=await fetch("https://huntx-ai-api.onrender.com/me/signals/history",{method:"POST",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({items:signalItems})});const sd=await saved.json();if(!saved.ok)throw new Error(sd.detail||"Could not save signal history")}
      await loadSignalHistory(authToken);
-     setSignalStatus("LIVE SCAN · "+Number(data.scannedCandidates||0)+" CANDIDATES · "+Number(data.count||0)+" SETUPS");
+     setSignalStatus("LIVE "+signalTimeframe.toUpperCase()+" SCAN · "+Number(data.scannedCandidates||0)+" CANDIDATES · "+Number(data.count||0)+" SETUPS · AUTO-REFRESH 5 MIN");
    }catch(error){setLiveSignals([]);setSignalStatus(String(error.message||"Signal scan unavailable"))}
    finally{setSignalBusy(false)}
  }
@@ -515,8 +530,9 @@ function AppContent(){
   </View>
  </>}
 {activeTab==="signals"&&<View style={s.hero}>
-  <Text style={s.h2}>Trading Signals</Text><Text style={s.muted}>Live technical setups from public DEX market data and real GeckoTerminal candles. The engine checks an SMA 9/21 crossover; it does not predict returns.</Text>
+  <Text style={s.h2}>Trading Signals</Text><Text style={s.muted}>Live technical setups from public DEX market data and real GeckoTerminal candles. The engine checks SMA 9/21 crossovers on completed public candles. Choose a timeframe; live scans refresh every five minutes while this screen is open. It does not predict returns.</Text>
   <View style={s.statusPanel}><Text style={s.statusEyebrow}>SIGNAL ENGINE</Text><Text style={s.statusTitle}>{paid?"LIVE SCAN AVAILABLE":"PREMIUM LOCKED"}</Text><Text style={s.mutedSmall}>{paid?"Only confirmed technical crossovers are listed. No setup is also a valid result.":"Signals unlock after verified premium subscription. The 10-day trial covers research features only."}</Text></View>
+  <View style={{flexDirection:"row",flexWrap:"wrap",gap:7,marginVertical:10}}>{["15m","1h","4h","1d"].map(tf=><Pressable key={tf} onPress={()=>setSignalTimeframe(tf)} style={{paddingVertical:8,paddingHorizontal:13,borderRadius:9,borderWidth:1,borderColor:signalTimeframe===tf?"#a78bfa":"#29415a",backgroundColor:signalTimeframe===tf?"#35245d":"#0b1724"}}><Text style={{color:signalTimeframe===tf?"#e9dcff":"#b8d8ff",fontSize:11,fontWeight:"900"}}>{tf.toUpperCase()}</Text></Pressable>)}</View>
   <Pressable disabled={!paid||signalBusy} onPress={refreshLiveSignals} style={[s.button,(!paid||signalBusy)&&{opacity:.5}]}><Text style={s.btnText}>{signalBusy?"SCANNING…":"SCAN LIVE TECHNICAL SETUPS"}</Text></Pressable>
   <Text style={s.scanStatus}>{signalStatus}</Text>
   {liveSignals.map(item=><View key={item.id} style={{paddingVertical:11,borderBottomWidth:1,borderBottomColor:"#172d40"}}><View style={s.row}>{item.logo?<Image source={{uri:item.logo}} style={{width:34,height:34,borderRadius:17,marginRight:9}}/>:null}<View style={{flex:1}}><Text style={s.feature}>{item.symbol} · {item.setup==="LONG_SETUP"?"LONG SETUP":"EXIT SETUP"}</Text><Text style={s.mutedSmall}>{item.chainId} · {item.timeframe} · {item.strategy}</Text><Text style={s.mutedSmall}>Liquidity ${Number(item.liquidityUsd||0).toLocaleString()} · 24h volume ${Number(item.volume24h||0).toLocaleString()}</Text>{item.riskFlags?.map(flag=><Text key={flag} style={{color:"#ffb36b",fontSize:9}}>⚠ {flag}</Text>)}</View></View>{String(item.chainId).toLowerCase()==="solana"&&item.tokenAddress?<Pressable onPress={()=>{setTradeTokenMint(item.tokenAddress);setActiveTab("auto");setTradeOrderStatus("Signal token loaded. Choose your amount, then approve the swap in Phantom.");}} style={{alignSelf:"flex-start",marginTop:8,paddingVertical:8,paddingHorizontal:12,borderRadius:8,backgroundColor:"#0a3349",borderWidth:1,borderColor:"#6d54c7"}}><Text style={{color:"#b8d8ff",fontSize:10,fontWeight:"900"}}>LOAD TOKEN IN AUTO TRADER ›</Text></Pressable>:<Text style={s.mutedSmall}>Wallet swaps currently support Solana tokens only.</Text>}</View>)}
