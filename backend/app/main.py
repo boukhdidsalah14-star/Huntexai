@@ -202,7 +202,7 @@ def _high_priority_trial_signals(payload):
             continue
         eligible.append(item)
     eligible.sort(key=lambda x:(float(x.get("liquidityUsd") or 0),float(x.get("volume24h") or 0)),reverse=True)
-    return eligible[:1]
+    return eligible[:2]
 
 @app.get("/me/trial/recommendations")
 def my_trial_recommendations(timezone_name:str=Query("UTC",alias="timezone",max_length=80),identity:dict=Depends(current_user)):
@@ -217,17 +217,24 @@ def my_trial_recommendations(timezone_name:str=Query("UTC",alias="timezone",max_
         local_now=datetime.now(timezone.utc).astimezone(tz)
         due=_trial_due_slots(local_now)
         delivered=[]
+        existing_by_slot={}
         for slot in due:
             existing=db.query(TrialSignalDelivery).filter_by(user_id=identity["id"],local_date=local_now.date().isoformat(),slot=slot).first()
             if existing:
-                delivered.append({"slot":slot,"timezone":timezone_name,"signal":json.loads(existing.signal_json),"already_delivered":True})
-                continue
+                existing_by_slot[slot]=existing
+        picks=[]
+        if any(slot not in existing_by_slot for slot in due):
             from app.crawler import live_technical_signals
             scanned=live_technical_signals(limit=30,timeframe="1h",min_liquidity_usd=50000,min_volume_24h=50000,premium_user="trial")
             picks=_high_priority_trial_signals(scanned)
-            if not picks:
+        for slot_index,slot in enumerate(due):
+            existing=existing_by_slot.get(slot)
+            if existing:
+                delivered.append({"slot":slot,"timezone":timezone_name,"signal":json.loads(existing.signal_json),"already_delivered":True})
                 continue
-            signal=picks[0]
+            if slot_index>=len(picks):
+                continue
+            signal=picks[slot_index]
             delivery=TrialSignalDelivery(user_id=identity["id"],local_date=local_now.date().isoformat(),slot=slot,timezone_name=timezone_name,signal_json=json.dumps(signal))
             db.add(delivery)
             try:
