@@ -263,6 +263,7 @@ function AppContent(){
    if(!walletAddress){setTradeOrderStatus("No Solana account was returned by Phantom.");return}
    if(!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(tradeTokenMint.trim())){setTradeOrderStatus("Enter a valid Solana token mint address.");return}
    if(side==="BUY"&&(!(Number(tradeAmountUsd)>0)||!Number.isFinite(Number(tradeAmountUsd)))){setTradeOrderStatus("Enter a positive USD buy amount.");return}
+    if(side==="BUY"&&Number(tradeAmountUsd)>maxTradeUsd){setTradeOrderStatus("BUY BLOCKED · Your amount exceeds your saved per-trade maximum of $"+maxTradeUsd.toFixed(2)+". Update your risk settings or lower the order amount.");return}
    if(side==="SELL"&&(!(Number(tradeTokenAmount)>0)||!Number.isFinite(Number(tradeTokenAmount)))){setTradeOrderStatus("Enter a positive token amount to sell.");return}
    setTradeOrderBusy(true);setTradeOrderStatus("Checking account entitlement, wallet balance and server risk limits…");
    let pendingRequestId="";let executionSubmitted=false;
