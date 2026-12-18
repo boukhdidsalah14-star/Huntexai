@@ -115,7 +115,8 @@ function AppContent(){
  const [portfolioAmount,setPortfolioAmount]=useState("");
  const [portfolioStatus,setPortfolioStatus]=useState("");
  const [portfolioBusy,setPortfolioBusy]=useState(false);
- const [maxTradeUsd,setMaxTradeUsd]=useState(2),[maxOpenPositions,setMaxOpenPositions]=useState(3),[dailyLossLimitUsd,setDailyLossLimitUsd]=useState(10),[dailyProfitTargetUsd,setDailyProfitTargetUsd]=useState(20);\n const [riskDraft,setRiskDraft]=useState({maxTradeUsd:"2",maxOpenPositions:"3",dailyLossLimitUsd:"10",dailyProfitTargetUsd:"20"});
+ const [maxTradeUsd,setMaxTradeUsd]=useState(2),[maxOpenPositions,setMaxOpenPositions]=useState(3),[dailyLossLimitUsd,setDailyLossLimitUsd]=useState(10),[dailyProfitTargetUsd,setDailyProfitTargetUsd]=useState(20);
+ const [riskDraft,setRiskDraft]=useState({maxTradeUsd:"2",maxOpenPositions:"3",dailyLossLimitUsd:"10",dailyProfitTargetUsd:"20"});
  const [riskSettingsSaved,setRiskSettingsSaved]=useState(false),[riskSettingsScope,setRiskSettingsScope]=useState("DEVICE ONLY");
  const [paid,setPaid]=useState(false),[trial,setTrial]=useState(false),[daysLeft,setDaysLeft]=useState(0);
  const [authOpen,setAuthOpen]=useState(false),[authUrl,setAuthUrl]=useState("https://huntx-ai-visual-preview.onrender.com/auth.html");
@@ -146,7 +147,14 @@ function AppContent(){
  })();return()=>{alive=false}},[]);
  useEffect(()=>{AsyncStorage.getItem("huntx_portfolio_v1").then(raw=>{if(raw){const parsed=JSON.parse(raw);if(Array.isArray(parsed))setPortfolio(parsed)}}).catch(()=>{});},[]);
  useEffect(()=>{AsyncStorage.getItem("huntx_risk_settings_v1").then(raw=>{if(!raw)return;const v=JSON.parse(raw);if(Number.isFinite(v.maxTradeUsd)&&v.maxTradeUsd>0)setMaxTradeUsd(v.maxTradeUsd);if(Number.isInteger(v.maxOpenPositions)&&v.maxOpenPositions>=1)setMaxOpenPositions(v.maxOpenPositions);if(Number.isFinite(v.dailyLossLimitUsd)&&v.dailyLossLimitUsd>0)setDailyLossLimitUsd(v.dailyLossLimitUsd);if(Number.isFinite(v.dailyProfitTargetUsd)&&v.dailyProfitTargetUsd>0)setDailyProfitTargetUsd(v.dailyProfitTargetUsd);}).catch(()=>{});},[]);
- useEffect(()=>{setRiskDraft({maxTradeUsd:String(maxTradeUsd),maxOpenPositions:String(maxOpenPositions),dailyLossLimitUsd:String(dailyLossLimitUsd),dailyProfitTargetUsd:String(dailyProfitTargetUsd)});},[maxTradeUsd,maxOpenPositions,dailyLossLimitUsd,dailyProfitTargetUsd]);\n async function saveRiskDraft(){\n  const next={maxTradeUsd:Number(riskDraft.maxTradeUsd),maxOpenPositions:Number(riskDraft.maxOpenPositions),dailyLossLimitUsd:Number(riskDraft.dailyLossLimitUsd),dailyProfitTargetUsd:Number(riskDraft.dailyProfitTargetUsd)};\n  if(!Number.isFinite(next.maxTradeUsd)||next.maxTradeUsd<=0||!Number.isSafeInteger(next.maxOpenPositions)||next.maxOpenPositions<1||!Number.isFinite(next.dailyLossLimitUsd)||next.dailyLossLimitUsd<=0||!Number.isFinite(next.dailyProfitTargetUsd)||next.dailyProfitTargetUsd<=0){setRiskSettingsSaved(false);setRiskSettingsScope("ENTER POSITIVE AMOUNTS AND A WHOLE NUMBER OF OPEN POSITIONS");return;}\n  setMaxTradeUsd(next.maxTradeUsd);setMaxOpenPositions(next.maxOpenPositions);setDailyLossLimitUsd(next.dailyLossLimitUsd);setDailyProfitTargetUsd(next.dailyProfitTargetUsd);\n  await saveRiskSettings(next);\n }\n async function saveRiskSettings(next){
+ useEffect(()=>{setRiskDraft({maxTradeUsd:String(maxTradeUsd),maxOpenPositions:String(maxOpenPositions),dailyLossLimitUsd:String(dailyLossLimitUsd),dailyProfitTargetUsd:String(dailyProfitTargetUsd)});},[maxTradeUsd,maxOpenPositions,dailyLossLimitUsd,dailyProfitTargetUsd]);
+ async function saveRiskDraft(){
+  const next={maxTradeUsd:Number(riskDraft.maxTradeUsd),maxOpenPositions:Number(riskDraft.maxOpenPositions),dailyLossLimitUsd:Number(riskDraft.dailyLossLimitUsd),dailyProfitTargetUsd:Number(riskDraft.dailyProfitTargetUsd)};
+  if(!Number.isFinite(next.maxTradeUsd)||next.maxTradeUsd<=0||!Number.isSafeInteger(next.maxOpenPositions)||next.maxOpenPositions<1||!Number.isFinite(next.dailyLossLimitUsd)||next.dailyLossLimitUsd<=0||!Number.isFinite(next.dailyProfitTargetUsd)||next.dailyProfitTargetUsd<=0){setRiskSettingsSaved(false);setRiskSettingsScope("ENTER POSITIVE AMOUNTS AND A WHOLE NUMBER OF OPEN POSITIONS");return;}
+  setMaxTradeUsd(next.maxTradeUsd);setMaxOpenPositions(next.maxOpenPositions);setDailyLossLimitUsd(next.dailyLossLimitUsd);setDailyProfitTargetUsd(next.dailyProfitTargetUsd);
+  await saveRiskSettings(next);
+ }
+ async function saveRiskSettings(next){
    try{
      await AsyncStorage.setItem("huntx_risk_settings_v1",JSON.stringify(next));
      if(authToken&&paid){
@@ -532,7 +540,8 @@ function AppContent(){
    <Text style={s.mutedSmall}>Choose your own daily realised-profit target. When reached, HUNTX should stop opening new trades for the day.</Text>
    <TextInput value={riskDraft.dailyProfitTargetUsd} onChangeText={v=>{setRiskDraft(d=>({...d,dailyProfitTargetUsd:v}));setRiskSettingsSaved(false);}} keyboardType="decimal-pad" placeholder="Daily profit target in USD" placeholderTextColor="#68839a" style={[s.input,{marginTop:10,marginBottom:0}]}/>
   </View>
-  <Pressable style={[s.button,{marginTop:4}]} onPress={saveRiskDraft}><Text style={s.btnText}>SAVE MY RISK LIMITS</Text></Pressable>\n  <Text style={s.scanStatus}>{riskSettingsSaved?"RISK PREFERENCES SAVED · "+riskSettingsScope:"Edit your limits, then save them to your account."}</Text>
+  <Pressable style={[s.button,{marginTop:4}]} onPress={saveRiskDraft}><Text style={s.btnText}>SAVE MY RISK LIMITS</Text></Pressable>
+  <Text style={s.scanStatus}>{riskSettingsSaved?"RISK PREFERENCES SAVED · "+riskSettingsScope:"Edit your limits, then save them to your account."}</Text>
   <Text style={s.mutedSmall}>The server stores these limits and checks every BUY before preparing a Jupiter order. SELL orders remain available to reduce risk.</Text>
   <Text style={s.section}>OPEN POSITIONS & TRADE HISTORY</Text><Text style={s.scanStatus}>{tradeHistoryStatus}</Text>
   <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center",marginBottom:8}}><Text style={s.feature}>ALL TRADE RECORDS</Text><Pressable onPress={()=>loadTradeHistory()}><Text style={{color:"#55eaff",fontSize:10,fontWeight:"900"}}>REFRESH</Text></Pressable></View>
