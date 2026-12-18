@@ -494,7 +494,7 @@ function AppContent(){
  </View>}
 {activeTab==="auto"&&<View style={s.hero}>
   <Text style={s.h2}>Automatic Trading</Text><Text style={s.muted}>You control your own risk settings. Choose the maximum amount per trade, how many positions can be open at once, and your daily loss stop.</Text>
-  <View style={s.statusPanel}><Text style={s.statusEyebrow}>EXECUTION STATUS</Text><Text style={s.statusTitle}>{isLoggedIn&&walletAddress?"PHANTOM WALLET READY":"NO WALLET CONNECTED"}</Text><Text style={s.mutedSmall}>Your limits can be configured now. Wallet-approved Jupiter swaps are available after Phantom SDK setup. Background unattended automation is still disabled.</Text></View>
+  <View style={s.statusPanel}><Text style={s.statusEyebrow}>EXECUTION STATUS</Text><Text style={s.statusTitle}>{isLoggedIn&&walletAddress?"WALLET CONNECTED · MANUAL SIGNING":"NO WALLET CONNECTED"}</Text><Text style={s.mutedSmall}>Your risk limits are configurable. Jupiter swaps require your Phantom approval. AUTOMATIC BACKGROUND EXECUTION IS NOT ACTIVE yet; HUNTX will not claim to auto-trade until secure delegated signing and live monitoring are implemented and tested.</Text></View>
   <Text style={s.section}>SOLANA WALLET · PHANTOM</Text>
   <View style={s.statusPanel}>
    <Text style={s.statusEyebrow}>SELF-CUSTODY WALLET</Text>
