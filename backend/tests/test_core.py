@@ -93,13 +93,15 @@ class ApiSmokeTests(unittest.TestCase):
 
     def test_trial_recommendations_require_real_high_liquidity_clean_long_setups(self):
         payload = {"signals": [
-            {"symbol":"GOOD","setup":"LONG_SETUP","liquidityUsd":90000,"volume24h":80000,"priceUsd":0.01,"riskFlags":[]},
+            {"symbol":"GOOD","tokenAddress":"mint-good","chainId":"solana","setup":"LONG_SETUP","liquidityUsd":90000,"volume24h":80000,"priceUsd":0.01,"riskFlags":[]},
+            {"symbol":"GOOD-DUP","tokenAddress":"mint-good","chainId":"solana","setup":"LONG_SETUP","liquidityUsd":85000,"volume24h":75000,"priceUsd":0.01,"riskFlags":[]},
+            {"symbol":"SECOND","tokenAddress":"mint-second","chainId":"solana","setup":"LONG_SETUP","liquidityUsd":70000,"volume24h":60000,"priceUsd":0.02,"riskFlags":[]},
             {"symbol":"LOWVOL","setup":"LONG_SETUP","liquidityUsd":90000,"volume24h":1000,"priceUsd":0.01,"riskFlags":[]},
             {"symbol":"FLAGGED","setup":"LONG_SETUP","liquidityUsd":90000,"volume24h":80000,"priceUsd":0.01,"riskFlags":["RISK"]},
             {"symbol":"EXIT","setup":"EXIT_SETUP","liquidityUsd":90000,"volume24h":80000,"priceUsd":0.01,"riskFlags":[]},
         ]}
         picks = _high_priority_trial_signals(payload)
-        self.assertEqual([item["symbol"] for item in picks], ["GOOD"])
+        self.assertEqual([item["symbol"] for item in picks], ["GOOD", "SECOND"])
 
     def test_prepared_buy_is_excluded_from_its_own_pending_slot_recheck(self):
         test_engine = create_engine("sqlite://")
