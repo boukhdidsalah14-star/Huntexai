@@ -335,7 +335,7 @@ function AppContent(){
    if(signalBusy)return;
    setSignalBusy(true);setSignalStatus("Scanning real market candles for technical setups…");
    try{
-     const response=await fetch("https://huntx-ai-api.onrender.com/crawler/signals/live?limit=12&timeframe=1h",{headers:{Accept:"application/json",Authorization:"Bearer "+authToken},cache:"no-store"});
+     const response=await fetch("https://huntx-ai-api.onrender.com/crawler/signals/live?limit=12&timeframe="+encodeURIComponent(signalTimeframe)+"",{headers:{Accept:"application/json",Authorization:"Bearer "+authToken},cache:"no-store"});
      const data=await response.json();
      if(!response.ok)throw new Error(data.detail||"Signal scan unavailable");
      setLiveSignals(Array.isArray(data.signals)?data.signals:[]);
