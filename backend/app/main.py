@@ -212,8 +212,6 @@ def update_my_risk_settings(payload:dict=Body(...),identity:dict=Depends(current
         raise HTTPException(400,"All four risk settings must be valid positive numbers.")
     if not all(math.isfinite(x) and x>0 for x in (max_trade,loss_limit,profit_target)) or max_positions<1 or str(payload.get("max_open_positions")) not in (str(max_positions),str(max_positions)+".0"):
         raise HTTPException(400,"Risk settings must be finite positive values and open positions must be a positive integer.")
-    if max_trade>6.0:
-        raise HTTPException(400,"The maximum per-trade amount is capped at $6.00. Choose a lower personal limit.")
     with Session(engine) as db:
         _premium_user(db,identity["id"])
         policy=_get_or_create_risk(db,identity["id"])
@@ -242,14 +240,13 @@ def check_trade_risk(amount_usd:float=0,identity:dict=Depends(current_user)):
             if closed_at and (closed_at.replace(tzinfo=timezone.utc) if closed_at.tzinfo is None else closed_at.astimezone(timezone.utc)).date()==today:
                 realised_today+=float(trade.pnl_usd or 0)
         reasons=[]
-        if amount_usd>6.0: reasons.append("TRADE_AMOUNT_EXCEEDS_PLATFORM_CAP_6_USD")
         if amount_usd>policy.max_trade_usd: reasons.append("TRADE_AMOUNT_EXCEEDS_USER_LIMIT")
         if open_count>=policy.max_open_positions: reasons.append("MAX_OPEN_POSITIONS_REACHED")
         if realised_today<=-policy.daily_loss_limit_usd: reasons.append("DAILY_LOSS_LIMIT_REACHED")
         if realised_today>=policy.daily_profit_target_usd: reasons.append("DAILY_PROFIT_TARGET_REACHED")
         return {"ok":True,"allowed":not reasons,"reasons":reasons,"open_positions":open_count,
                 "max_open_positions":policy.max_open_positions,"amount_usd":amount_usd,
-                "max_trade_usd":min(float(policy.max_trade_usd),6.0),"realised_pnl_today_usd":round(realised_today,8),
+                "max_trade_usd":float(policy.max_trade_usd),"realised_pnl_today_usd":round(realised_today,8),
                 "daily_loss_limit_usd":policy.daily_loss_limit_usd,"daily_profit_target_usd":policy.daily_profit_target_usd,
                 "notice":"Pre-trade risk check only. The execution service must call this check immediately before every order; this endpoint does not execute trades."}
 
@@ -295,13 +292,12 @@ def _risk_guard(db,user_id,amount_usd):
         if stamp and (stamp.replace(tzinfo=timezone.utc) if stamp.tzinfo is None else stamp.astimezone(timezone.utc)).date()==now.date():
             realised+=float(row.pnl_usd or 0)
     reasons=[]
-    if amount_usd>6.0: reasons.append("TRADE_AMOUNT_EXCEEDS_PLATFORM_CAP_6_USD")
     if amount_usd>policy.max_trade_usd: reasons.append("TRADE_AMOUNT_EXCEEDS_USER_LIMIT")
     if open_count+pending>=policy.max_open_positions: reasons.append("MAX_OPEN_POSITIONS_REACHED")
     if realised<=-policy.daily_loss_limit_usd: reasons.append("DAILY_LOSS_LIMIT_REACHED")
     if realised>=policy.daily_profit_target_usd: reasons.append("DAILY_PROFIT_TARGET_REACHED")
     return policy,{"allowed":not reasons,"reasons":reasons,"open_positions":open_count,"pending_orders":pending,
-        "max_open_positions":policy.max_open_positions,"max_trade_usd":min(float(policy.max_trade_usd),6.0),
+        "max_open_positions":policy.max_open_positions,"max_trade_usd":float(policy.max_trade_usd),
         "realised_pnl_today_usd":round(realised,8),"daily_loss_limit_usd":policy.daily_loss_limit_usd,
         "daily_profit_target_usd":policy.daily_profit_target_usd}
 
