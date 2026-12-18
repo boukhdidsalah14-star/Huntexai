@@ -23,8 +23,16 @@ jobs:
       - name: Install app dependencies
         working-directory: mobile
         run: npm install
-      - name: Verify Xcode toolchain
-        run: xcodebuild -version
+      - name: Select compatible Xcode toolchain
+        run: |
+          XCODE_APP="/Applications/Xcode_16.4.app"
+          if [ ! -d "$XCODE_APP" ]; then
+            echo "Xcode 16.4 is not installed on this runner."
+            ls -1 /Applications | grep '^Xcode' || true
+            exit 1
+          fi
+          sudo xcode-select --switch "$XCODE_APP/Contents/Developer"
+          xcodebuild -version
       - name: Generate iOS native project
         working-directory: mobile
         env:
@@ -33,18 +41,19 @@ jobs:
       - name: Build iOS Simulator app without signing
         working-directory: mobile/ios
         run: |
-          PROJECT="$(find . -maxdepth 1 -name '*.xcodeproj' -print -quit)"
-          if [ -z "$PROJECT" ]; then
-            echo "Expo did not generate an Xcode project."
+          WORKSPACE="$(find . -maxdepth 1 -name '*.xcworkspace' -print -quit)"
+          if [ -z "$WORKSPACE" ]; then
+            echo "Expo did not generate an Xcode workspace with CocoaPods integration."
+            find . -maxdepth 2 -type d -print | head -80
             exit 1
           fi
-          SCHEME="$(basename "$PROJECT" .xcodeproj)"
-          echo "Building app project $PROJECT with scheme $SCHEME"
-          xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$PWD/derived-data" CODE_SIGNING_ALLOWED=NO build
+          SCHEME="$(basename "$WORKSPACE" .xcworkspace)"
+          echo "Building workspace $WORKSPACE with scheme $SCHEME"
+          xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$PWD/derived-data" CODE_SIGNING_ALLOWED=NO build
           mkdir -p ../ios-build-output
           APP_PATH="$(find "$PWD/derived-data/Build/Products/Release-iphonesimulator" -maxdepth 2 -type d -name '*.app' -print -quit)"
           if [ -z "$APP_PATH" ]; then
-            echo "Simulator .app was not produced in the app project's derived-data output."
+            echo "Simulator .app was not produced in the workspace build output."
             find "$PWD/derived-data/Build/Products/Release-iphonesimulator" -maxdepth 3 -print | head -80
             exit 1
           fi
