@@ -177,7 +177,7 @@ function AppContent(){
  useEffect(()=>{
    if(!authToken||!trial)return;
    fetchTrialRecommendations(authToken);
-   const subscription=AppState.addEventListener("change",state=>{if(state==="active")fetchTrialRecommendations(authToken);});
+   const subscription=AppState.addEventListener("change",state=>{if(state==="active"){fetchTrialRecommendations(authToken);if(notificationsEnabled)scheduleTrialSignalReminders();}});
    const timer=setInterval(()=>{if(AppState.currentState==="active")fetchTrialRecommendations(authToken);},60000);
    if(notificationsEnabled)scheduleTrialSignalReminders();
    return()=>{subscription.remove();clearInterval(timer);};
