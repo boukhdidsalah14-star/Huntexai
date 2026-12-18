@@ -119,5 +119,78 @@ class ApiSmokeTests(unittest.TestCase):
         test_engine.dispose()
 
 
+    def test_custom_trade_limit_is_user_defined_not_a_fixed_six_dollar_cap(self):
+        test_engine = create_engine("sqlite://")
+        Base.metadata.create_all(test_engine)
+        with Session(test_engine) as db:
+            db.add(RiskPolicy(
+                user_id="custom-limit",
+                max_trade_usd=75.0,
+                max_open_positions=4,
+                daily_loss_limit_usd=25.0,
+                daily_profit_target_usd=100.0,
+            ))
+            db.commit()
+            _, allowed = _risk_guard(db, "custom-limit", 74.99)
+            _, blocked = _risk_guard(db, "custom-limit", 75.01)
+            self.assertTrue(allowed["allowed"])
+            self.assertEqual(allowed["max_trade_usd"], 75.0)
+            self.assertFalse(blocked["allowed"])
+            self.assertIn("TRADE_AMOUNT_EXCEEDS_USER_LIMIT", blocked["reasons"])
+        test_engine.dispose()
+
+    def test_daily_loss_and_profit_stops_use_realised_closed_trade_pnl(self):
+        test_engine = create_engine("sqlite://")
+        Base.metadata.create_all(test_engine)
+        today = datetime.now(timezone.utc)
+        with Session(test_engine) as db:
+            db.add(RiskPolicy(
+                user_id="daily-stops",
+                max_trade_usd=100.0,
+                max_open_positions=5,
+                daily_loss_limit_usd=20.0,
+                daily_profit_target_usd=30.0,
+            ))
+            db.add(TradeRecord(
+                user_id="daily-stops",
+                symbol="LOSS",
+                side="SELL",
+                status="CLOSED",
+                quantity=1.0,
+                pnl_usd=-20.0,
+                closed_at=today,
+            ))
+            db.commit()
+            _, loss_guard = _risk_guard(db, "daily-stops", 1.0)
+            self.assertFalse(loss_guard["allowed"])
+            self.assertIn("DAILY_LOSS_LIMIT_REACHED", loss_guard["reasons"])
+        test_engine.dispose()
+
+        test_engine = create_engine("sqlite://")
+        Base.metadata.create_all(test_engine)
+        with Session(test_engine) as db:
+            db.add(RiskPolicy(
+                user_id="daily-target",
+                max_trade_usd=100.0,
+                max_open_positions=5,
+                daily_loss_limit_usd=20.0,
+                daily_profit_target_usd=30.0,
+            ))
+            db.add(TradeRecord(
+                user_id="daily-target",
+                symbol="WIN",
+                side="SELL",
+                status="CLOSED",
+                quantity=1.0,
+                pnl_usd=30.0,
+                closed_at=today,
+            ))
+            db.commit()
+            _, profit_guard = _risk_guard(db, "daily-target", 1.0)
+            self.assertFalse(profit_guard["allowed"])
+            self.assertIn("DAILY_PROFIT_TARGET_REACHED", profit_guard["reasons"])
+        test_engine.dispose()
+
+
 if __name__ == "__main__":
     unittest.main()
