@@ -8,7 +8,7 @@ import {SafeAreaView,ScrollView,View,Text,Image,Pressable,TextInput,Linking,Back
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 import * as Notifications from "expo-notifications";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 import { WebView } from "react-native-webview";
 
 Notifications.setNotificationHandler({handleNotification:async()=>({shouldShowAlert:true,shouldPlaySound:true,shouldSetBadge:false})});
