@@ -476,7 +476,7 @@ function AppContent(){
     .finally(()=>clearTimeout(timeout));
    return()=>{active=false;clearTimeout(timeout);controller.abort()};
  },[selectedToken,selectedTimeframe]);
- useEffect(()=>{scanSpider();const timer=setInterval(()=>{if(!spiderQuery.trim())scanSpider()},90000);return()=>clearInterval(timer)},[]);
+ useEffect(()=>{if(!allowed)return;scanSpider();const timer=setInterval(()=>{if(!spiderQuery.trim())scanSpider()},90000);return()=>clearInterval(timer)},[allowed]);
  useEffect(()=>{
    if(!selectedToken)return;
    const subscription=BackHandler.addEventListener("hardwareBackPress",()=>{
