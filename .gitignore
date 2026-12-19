@@ -4,3 +4,4 @@ __pycache__/
 mobile/android/
 mobile/ios/
 .expo/
+mobile/package-lock.json
