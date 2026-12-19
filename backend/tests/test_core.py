@@ -69,6 +69,9 @@ class ApiSmokeTests(unittest.TestCase):
         }
         expected = {
             ("GET", "/health"),
+            ("GET", "/market/status"),
+            ("GET", "/market/sections/{name}"),
+            ("GET", "/market/search"),
             ("GET", "/crawler/scan"),
             ("GET", "/crawler/search"),
             ("GET", "/crawler/chart/{chain_id}/{pool_address}"),

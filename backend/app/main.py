@@ -1,8 +1,12 @@
 from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from fastapi import FastAPI, HTTPException, Header, Depends, Body, Query
+from fastapi import FastAPI, HTTPException, Header, Depends, Body, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from app.crawler import router as crawler_router
+from app.ratelimit import RouteLimits, client_ip
+from app.market.factory import build_default_service
+from app.market.router import create_router as create_market_router
 from app.wallet import router as wallet_router
 from sqlalchemy import create_engine, String, DateTime, Boolean, Integer, Float, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, mapped_column, Session
@@ -122,6 +126,20 @@ NEON_AUTH_BASE_URL=os.getenv("NEON_AUTH_BASE_URL","").rstrip("/")
 NEON_AUTH_JWKS_URL=os.getenv("NEON_AUTH_JWKS_URL","")
 _jwks=PyJWKClient(NEON_AUTH_JWKS_URL,cache_keys=True) if NEON_AUTH_JWKS_URL else None
 app=FastAPI(title="HUNTX AI API",version="0.2.0")
+def _env_int(name,default):
+    try: return max(1,int(os.getenv(name,str(default))))
+    except ValueError: return default
+# Per-IP request budgets (requests per 60s). Generous defaults; tune with RATE_LIMIT_* env vars.
+_limits=RouteLimits([("/market",_env_int("RATE_LIMIT_MARKET",120),60),("/crawler",_env_int("RATE_LIMIT_CRAWLER",60),60),("/me",_env_int("RATE_LIMIT_ME",240),60)],(_env_int("RATE_LIMIT_DEFAULT",300),60))
+@app.middleware("http")
+async def rate_limit_middleware(request:Request,call_next):
+    if request.method=="OPTIONS" or request.url.path in ("/","/health") or os.getenv("RATE_LIMIT_DISABLED")=="1":
+        return await call_next(request)
+    allowed,retry_after=_limits.check(request.url.path,client_ip(request.headers,request.client.host if request.client else "unknown"))
+    if not allowed:
+        return JSONResponse({"detail":"Too many requests. Slow down and retry shortly."},status_code=429,headers={"Retry-After":str(retry_after)})
+    return await call_next(request)
+# CORS is added after the limiter so it wraps it: 429 responses still carry CORS headers.
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["GET","POST","PUT","PATCH","DELETE","OPTIONS"], allow_headers=["*"])
 app.include_router(crawler_router)
 app.include_router(wallet_router)
@@ -178,6 +196,15 @@ def current_user(claims: dict = Depends(authenticated_claims)):
             db.commit()
         return {"id":uid,"email":email}
 
+def _market_access(identity:dict=Depends(current_user)):
+    """Backend entitlement gate for market intelligence: active trial or paid subscription."""
+    with Session(engine) as db:
+        user=db.get(User,identity["id"])
+        if not user or not entitlement(user)["standard_access"]:
+            raise HTTPException(403,"Your free trial has ended. Subscribe to keep using market intelligence.")
+# Market endpoints require an active trial/subscription unless MARKET_PUBLIC=1 (demo/preview deployments only).
+_MARKET_PUBLIC=os.getenv("MARKET_PUBLIC","").lower() in ("1","true","yes")
+app.include_router(create_market_router(build_default_service(),None if _MARKET_PUBLIC else _market_access))
 
 def _trial_due_slots(local_now):
     slots=[]
