@@ -49,11 +49,12 @@ $("submit").onclick=async()=>{
   }else{
    const name=$("name").value.trim();if(!name)throw new Error("Enter your name.");
    const r=await auth.signUp.email({email,password,name});if(r.error)throw new Error(r.error.message||"Account creation failed");
-   pendingEmail=email;$("verifyBox").classList.remove("hidden");status("Account created. Check your email for the verification code.");
+   pendingEmail=email;$("verifyBox").classList.remove("hidden");const sent=await auth.emailOtp.sendVerificationOtp({email,type:"email-verification"});if(sent?.error)throw new Error(sent.error.message||"Account created, but the verification code could not be sent. Use resend.");status("Account created. A fresh verification code has been sent. Use the newest email code.");
   }
  }catch(e){status(e.message||"Authentication failed.");}
  finally{$("submit").disabled=false}
 };
+const resend=document.createElement("button");resend.type="button";resend.className="btn secondary";resend.textContent="RESEND CODE";resend.style.marginTop="8px";$("verifyBox").appendChild(resend);resend.onclick=async()=>{if(!pendingEmail)return;resend.disabled=true;status("Sending a new verification code…");try{const r=await auth.emailOtp.sendVerificationOtp({email:pendingEmail,type:"email-verification"});if(r?.error)throw new Error(r.error.message||"Could not resend code.");$("otp").value="";status("New code sent. Use only the newest email.");}catch(e){status(e.message||"Could not resend code.");}finally{resend.disabled=false}};
 $("verify").onclick=async()=>{
  const otp=$("otp").value.trim();if(!otp||!pendingEmail){status("Enter the verification code sent to your email.");return}
  $("verify").disabled=true;status("Verifying email…");
