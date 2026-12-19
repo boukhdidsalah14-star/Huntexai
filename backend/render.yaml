@@ -9,3 +9,19 @@ services:
     envVars:
       - key: DATABASE_URL
         sync: false
+      - key: NEON_AUTH_BASE_URL
+        sync: false
+      - key: NEON_AUTH_JWKS_URL
+        sync: false
+      - key: BIRDEYE_API_KEY
+        sync: false
+      - key: X_BEARER_TOKEN
+        sync: false
+      - key: JUPITER_API_KEY
+        sync: false
+      - key: SOLANA_RPC_URL
+        sync: false
+      - key: MARKET_CHAINS
+        value: solana
+      - key: MARKET_TTL_SECONDS
+        value: "30"

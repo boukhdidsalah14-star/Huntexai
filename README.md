@@ -13,6 +13,12 @@ HUNTX AI is a Solana-focused Android/iOS memecoin research app built with Expo R
 - Local notifications for supported in-app signal and trade events.
 - Trial and paid-feature UI. Billing is not connected yet.
 
+## Documentation
+
+- `docs/PROGRESS.md`: honest build status against the completion mission (what is verified, partial, or not started).
+- `docs/MARKET_DATA.md`: market-data provider architecture, endpoints, data states, how to add a provider.
+- `backend/.env.example`: every backend environment variable.
+
 ## Risk settings
 
 The user chooses their own maximum trade amount, maximum open positions, daily loss limit, and daily profit target. The app must not silently impose a fixed $6 maximum or another hard-coded user-facing trade cap.
