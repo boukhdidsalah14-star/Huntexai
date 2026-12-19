@@ -8,7 +8,8 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "sync:crawler": "node scripts/sync-crawler.js",
-    "check:crawler": "node scripts/sync-crawler.js --check"
+    "check:crawler": "node scripts/sync-crawler.js --check",
+    "check:jsx": "node scripts/check-jsx.js"
   },
   "dependencies": {
     "expo": "~52.0.0",

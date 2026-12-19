@@ -32,6 +32,9 @@ jobs:
       - name: Verify original crawler parses and is embedded in the app source
         working-directory: mobile
         run: npm run check:crawler
+      - name: Verify JSX has no bare text outside Text components
+        working-directory: mobile
+        run: npm run check:jsx
       - name: Generate Android project
         working-directory: mobile
         env:
