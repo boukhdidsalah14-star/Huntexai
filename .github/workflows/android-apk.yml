@@ -4,10 +4,12 @@ on:
   push:
     paths:
       - "mobile/**"
+      - "web/spider-crawler.html"
       - ".github/workflows/android-apk.yml"
   pull_request:
     paths:
       - "mobile/**"
+      - "web/spider-crawler.html"
       - ".github/workflows/android-apk.yml"
 jobs:
   build:
@@ -27,6 +29,9 @@ jobs:
       - name: Install app dependencies
         working-directory: mobile
         run: npm install
+      - name: Verify original crawler parses and is embedded in the app source
+        working-directory: mobile
+        run: npm run check:crawler
       - name: Generate Android project
         working-directory: mobile
         env:
@@ -92,6 +97,15 @@ jobs:
           unzip -l "$APK" | grep -q "assets/index.android.bundle"
           unzip -t "$APK"
           ls -lh "$APK"
+          mkdir -p /tmp/apkcheck && unzip -o -q "$APK" assets/index.android.bundle -d /tmp/apkcheck
+          python3 - <<'PY'
+          b = open("/tmp/apkcheck/assets/index.android.bundle", "rb").read()
+          must = ["WAITING FOR LIVE HUNTX DISCOVERY RECORDS", "window.huntxSetDiscoveries=setDiscoveries", "window.huntxSetStatus=function"]
+          for k in must:
+              assert b.count(k.encode("utf-16-le")) or b.count(k.encode()), "Crawler marker missing from APK bundle: " + k
+          assert not b.count(b"onrender.com/spider-crawler"), "APK still loads the crawler from a remote page"
+          print("APK bundle embeds the original crawler; no remote crawler dependency.")
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: HUNTX-AI-Android-standalone-APK
