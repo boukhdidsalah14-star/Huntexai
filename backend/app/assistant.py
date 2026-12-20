@@ -22,21 +22,24 @@ def parse_intent(text):
     if re.search(r"\b(buy|sell|swap|purchase|ape|long|short)\b", low):
         return {"intent": "refuse_trade"}
     addr = re.search(ADDR, t)
-    if re.search(r"\b(pause|stop|halt)\b.*\b(trad|auto|bot)", low) or re.search(r"\bemergency stop\b", low):
+    if (re.search(r"\b(pause|stop|halt)\b.*\b(trad|auto|bot)", low) or re.search(r"\bemergency stop\b", low)
+            or any(x in low for x in ("arrête le trading", "arrete le trading", "أوقف التداول", "إيقاف التداول"))):
         return {"intent": "emergency_stop" if "emergency" in low or "stop" in low else "pause_trading"}
-    if re.search(r"\b(resume|unpause)\b", low):
+    if re.search(r"\b(resume|unpause)\b", low) or any(x in low for x in ("reprendre le trading", "استئناف التداول")):
         return {"intent": "resume_trading"}
-    if re.search(r"\b(wallet|address)\b", low) and addr:
+    if (re.search(r"\b(wallet|address)\b", low) or any(x in low for x in ("portefeuille", "محفظة", "عنوان"))) and addr:
         return {"intent": "wallet", "address": addr.group(0)}
-    if addr and re.search(r"\b(analy[sz]e|check|safe|safety|risk|token|scan|explain)\b", low):
+    if addr and (re.search(r"\b(analy[sz]e|check|safe|safety|risk|token|scan|explain)\b", low) or any(x in low for x in ("analyse", "vérifie", "حلل", "افحص"))):
         return {"intent": "token", "mint": addr.group(0)}
     if addr:
         return {"intent": "token", "mint": addr.group(0)}
-    if re.search(r"\b(position|portfolio|holding)s?\b", low):
+    if re.search(r"\b(position|portfolio|holding)s?\b", low) or any(x in low for x in ("portefeuille", "mes positions", "محفظتي", "مراكزي")):
         return {"intent": "positions"}
-    if re.search(r"\b(new launch|new token|launches|just launched|fresh)\b", low) or "promising new" in low:
+    if (re.search(r"\b(new launch|new token|launches|just launched|fresh)\b", low) or "promising new" in low
+            or any(x in low for x in ("nouveaux lancements", "nouveaux tokens", "عملات جديدة", "إطلاقات جديدة"))):
         return {"intent": "new_launches"}
-    if re.search(r"\b(scan|briefing|brief|market|overview|trending|gainers|losers)\b", low):
+    if (re.search(r"\b(scan|briefing|brief|market|overview|trending|gainers|losers)\b", low)
+            or any(x in low for x in ("marché", "marche", "résumé du marché", "حلل السوق", "السوق", "ملخص السوق"))):
         return {"intent": "market_briefing"}
     return {"intent": "unknown"}
 
