@@ -135,6 +135,13 @@ class CommandRouteTests(RouteCase):
         scan.assert_called_once_with(limit=120, chain="all", q="")
         self.assertEqual([x["symbol"] for x in result["items"]], ["ETHMEME", "SOLMEME"])
 
+    def test_command_center_rejects_wallet_secrets(self):
+        self.user()
+        for secret in ("my seed phrase is twelve words", "private key: abc", "my password is secret"):
+            with self.assertRaises(HTTPException) as ctx:
+                ar.command({"text": secret}, self.uid)
+            self.assertEqual(ctx.exception.status_code, 400)
+
     def test_trade_request_never_reaches_trading_code(self):
         self.user()
         with mock.patch.object(tr, "paper_open", side_effect=AssertionError("must not trade")):
