@@ -140,6 +140,7 @@ function AppContent(){
  const [signalBusy,setSignalBusy]=useState(false);
  const [signalTimeframe,setSignalTimeframe]=useState("1h");
  const [backtestBusy,setBacktestBusy]=useState({});
+ const [tokenOnchainInfo,setTokenOnchainInfo]=useState(null),[tokenOnchainStatus,setTokenOnchainStatus]=useState("");
  const [walletAddress,setWalletAddress]=useState('');
  const [walletData,setWalletData]=useState(null);
  const [walletStatus,setWalletStatus]=useState('');
@@ -459,6 +460,18 @@ function AppContent(){
    }catch(error){setWalletData(null);setWalletStatus(String(error.message||"Wallet analysis unavailable"))}
    finally{setWalletBusy(false)}
  }
+ async function loadSolanaTokenDetails(token=selectedToken){
+   if(!token||String(token.chainId).toLowerCase()!=="solana"){setTokenOnchainStatus("On-chain mint inspection is currently available for Solana tokens only.");return;}
+   const mint=String(token.tokenAddress||"");
+   if(!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)){setTokenOnchainStatus("A valid Solana mint address is not available.");return;}
+   setTokenOnchainInfo(null);setTokenOnchainStatus("READING SOLANA MINT + SUPPLY + TOP TOKEN ACCOUNTS…");
+   try{
+     const response=await apiFetch("https://huntx-ai-api.onrender.com/wallet/token/solana/"+encodeURIComponent(mint));
+     const data=await response.json();if(!response.ok)throw new Error(data.detail||"Token information unavailable");
+     setTokenOnchainInfo(data);setTokenOnchainStatus("LIVE SOLANA MINT DATA · "+(data.scannedAt||"timestamp unavailable"));
+   }catch(error){setTokenOnchainStatus(String(error.message||"Token details unavailable"));}
+ }
+ 
  async function runTokenBacktest(token){
    if(!allowed){setBacktestResults(old=>({...old,[String(token.chainId)+":"+String(token.pairAddress||"")]:"Your 10-day trial has ended. Subscribe to restore research tools."}));return}
    const key=String(token.chainId)+":"+String(token.pairAddress||"");
@@ -679,6 +692,16 @@ function AppContent(){
    </View>}</View>
    <Text style={s.mutedSmall}>Real OHLCV data from the public market-data provider. Missing history is shown as unavailable; no candles are fabricated.</Text>
    <Text style={s.mutedSmall}>Pool: {String(selectedToken.pool||selectedToken.pairAddress||"Not supplied")}</Text>
+   {String(selectedToken.chainId).toLowerCase()==="solana"&&<Pressable onPress={()=>loadSolanaTokenDetails(selectedToken)} style={{marginTop:10,padding:11,borderRadius:9,backgroundColor:"#10263c",borderWidth:1,borderColor:"#22d3ee"}}><Text style={{color:"#b8eaff",fontSize:10,fontWeight:"900",textAlign:"center"}}>LOAD LIVE SOLANA TOKEN DETAILS</Text></Pressable>}
+   {!!tokenOnchainStatus&&<Text style={s.scanStatus}>{tokenOnchainStatus}</Text>}
+   {tokenOnchainInfo&&tokenOnchainInfo.mint===selectedToken.tokenAddress&&<View style={{marginTop:9,padding:10,borderRadius:9,backgroundColor:"#071523",borderWidth:1,borderColor:"#29415a"}}>
+    <Text style={s.section}>ON-CHAIN MINT INSPECTION</Text>
+    <Text style={s.mutedSmall}>Supply {tokenOnchainInfo.supply==null?"Unavailable":Number(tokenOnchainInfo.supply).toLocaleString()} · Decimals {tokenOnchainInfo.decimals}</Text>
+    <Text style={s.mutedSmall}>Mint authority {tokenOnchainInfo.mintAuthorityActive==null?"UNVERIFIED":tokenOnchainInfo.mintAuthorityActive?"ACTIVE":"REVOKED"}</Text>
+    <Text style={s.mutedSmall}>Freeze authority {tokenOnchainInfo.freezeAuthorityActive==null?"UNVERIFIED":tokenOnchainInfo.freezeAuthorityActive?"ACTIVE":"REVOKED"}</Text>
+    <Text style={s.mutedSmall}>Top 10 token accounts {tokenOnchainInfo.largest10TokenAccountsPercent==null?"UNAVAILABLE":Number(tokenOnchainInfo.largest10TokenAccountsPercent).toFixed(2)+"% of supply"}</Text>
+    <Text style={s.mutedSmall}>{tokenOnchainInfo.notice}</Text>
+   </View>}
   </View>}
   <Text style={[s.mutedSmall,{marginTop:10}]}>Source data may be incomplete or delayed. Market bubbles are discovery indicators, not investment recommendations.</Text>
  </View>
