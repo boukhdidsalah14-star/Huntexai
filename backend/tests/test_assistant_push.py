@@ -126,14 +126,15 @@ class CommandRouteTests(RouteCase):
     def test_market_snapshot_uses_supported_chain_scan(self):
         self.user()
         data = {"dataState": "LIVE", "scannedAt": "2026-12-20T00:00:00Z", "tokens": [
-            {"chainId": "ethereum", "symbol": "ETHMEME", "change24h": 18, "liquidityUsd": 12000, "volume24h": 40000},
-            {"chainId": "solana", "symbol": "SOLMEME", "change24h": 12, "liquidityUsd": 9000, "volume24h": 20000},
+            {"chainId": "ethereum", "symbol": "ETHMEME", "change24h": 18, "liquidityUsd": 12000, "volume24h": 40000, "sources": ["dexscreener"]},
+            {"chainId": "solana", "symbol": "SOLMEME", "change24h": 12, "liquidityUsd": 9000, "volume24h": 20000, "sources": ["geckoterminal"]},
             {"chainId": "solana", "symbol": "LOWLIQ", "change24h": 90, "liquidityUsd": 300, "volume24h": 100}
         ]}
         with mock.patch.object(ar.crawlermod, "scan", return_value=data) as scan:
             result = ar._market_snapshot("gainers", "u1")
         scan.assert_called_once_with(limit=120, chain="all", q="")
         self.assertEqual([x["symbol"] for x in result["items"]], ["ETHMEME", "SOLMEME"])
+        self.assertEqual(result["source"], "dexscreener, geckoterminal")
 
     def test_command_center_rejects_wallet_secrets(self):
         self.user()
