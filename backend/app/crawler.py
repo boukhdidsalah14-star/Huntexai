@@ -185,7 +185,7 @@ def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: st
         if q.strip():
             term = q.strip().lower()
             cached_tokens = [t for t in cached_tokens if term in (str(t.get("name", "")) + " " + str(t.get("symbol", "")) + " " + str(t.get("tokenAddress", ""))).lower()]
-        return {**cached, "count": len(cached_tokens[:limit]), "tokens": cached_tokens[:limit], "cacheHit": True}
+        return {**cached, "count": len(cached_tokens[:limit]), "tokens": cached_tokens[:limit], "cacheHit": True, "dataState": "CACHED"}
     feeds, errors = _sources()
     tokens = {}
     def merge(token, source):
@@ -319,6 +319,7 @@ def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: st
     output.sort(key=lambda t: (t.get("isNew", False), float(t.get("volume24h") or 0)), reverse=True)
     payload = {
         "ok": bool(output) or not errors,
+        "dataState": "LIVE" if output else "UNAVAILABLE",
         "mode": "live_public_data",
         "scannedAt": datetime.now(timezone.utc).isoformat(),
         "durationMs": int((time.time() - started) * 1000),
@@ -452,7 +453,7 @@ def research_search(q: str = Query(..., min_length=2, max_length=120), chain: st
         results = [t for t in results if str(t.get("chainId", "")).lower() == chain.lower()]
     results.sort(key=lambda t: (t.get("opportunityScore", 0), float(t.get("volume24h") or 0)), reverse=True)
     return {
-        "ok": bool(results) or not errors, "query": query, "mode": "multi_provider_live_dex_search",
+        "ok": bool(results) or not errors, "dataState": "LIVE" if results else "UNAVAILABLE", "query": query, "mode": "multi_provider_live_dex_search",
         "count": len(results[:limit]), "sourceCount": len(payloads), "sourceErrors": errors,
         "durationMs": int((time.time()-started)*1000), "scannedAt": datetime.now(timezone.utc).isoformat(),
         "tokens": results[:limit],
@@ -743,7 +744,7 @@ def historical_chart(
                     time.sleep(0.45)
         if payload is None:
             if cached:
-                return {**cached["payload"], "cacheHit": True, "stale": True,
+                return {**cached["payload"], "cacheHit": True, "stale": True, "dataState": "DELAYED",
                         "notice": "Showing the last verified candles; the live provider is temporarily unavailable."}
             raise last_error or RuntimeError("No response from historical candle provider")
         data = payload.get("data") or {}
@@ -751,14 +752,14 @@ def historical_chart(
         rows = attrs.get("ohlcv_list") or []
         candles = [{"time": row[0], "open": row[1], "high": row[2], "low": row[3], "close": row[4], "volume": row[5]}
                    for row in reversed(rows) if isinstance(row, list) and len(row) >= 6]
-        result = {"ok": True, "timeframe": timeframe, "candles": candles, "count": len(candles)}
+        result = {"ok": True, "dataState": "LIVE", "timeframe": timeframe, "candles": candles, "count": len(candles)}
         if candles:
             _CHART_CACHE[cache_key] = {"at": time.time(), "payload": result}
         return {**result, "cacheHit": False}
     except Exception as exc:
         from fastapi import HTTPException
         if cached:
-            return {**cached["payload"], "cacheHit": True, "stale": True,
+            return {**cached["payload"], "cacheHit": True, "stale": True, "dataState": "DELAYED",
                     "notice": "Showing the last verified candles; the live provider is temporarily unavailable."}
         raise HTTPException(502, "Live candle provider temporarily unavailable: " + str(exc)[:100])
 
