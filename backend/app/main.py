@@ -106,7 +106,37 @@ class TradeRecord(Base):
     opened_at=mapped_column(DateTime(timezone=True),nullable=True)
     closed_at=mapped_column(DateTime(timezone=True),nullable=True)
     created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class EmergencyStop(Base):
+    __tablename__="emergency_stops"
+    user_id=mapped_column(String,primary_key=True)
+    active=mapped_column(Boolean,nullable=False,default=False)
+    reason=mapped_column(String,nullable=True)
+    updated_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),onupdate=lambda:datetime.now(timezone.utc))
+class AuditLog(Base):
+    __tablename__="audit_logs"
+    id=mapped_column(Integer,primary_key=True,autoincrement=True)
+    user_id=mapped_column(String,index=True,nullable=False)
+    event=mapped_column(String,index=True,nullable=False)
+    detail=mapped_column(String,nullable=True)
+    created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
 Base.metadata.create_all(engine)
+_SECRET_PATTERN=re.compile(r"(secret|private|seed|mnemonic|password|otp|signed_transaction|authorization|api_?key|access_token|jwt)",re.I)
+def _audit(user_id,event,detail=None):
+    """Append-only trading/security audit record. Never pass keys, passwords, OTPs or signed transactions."""
+    text=None
+    if detail is not None:
+        if isinstance(detail,dict):
+            detail={k:("[redacted]" if _SECRET_PATTERN.search(str(k)) and str(k)!="token_mint" else v) for k,v in detail.items()}
+        text=json.dumps(detail,default=str,sort_keys=True)[:2000]
+    try:
+        with Session(engine) as db:
+            db.add(AuditLog(user_id=str(user_id),event=str(event)[:80],detail=text))
+            db.commit()
+    except Exception:
+        pass
+def _emergency_stop_active(db,user_id):
+    row=db.get(EmergencyStop,user_id)
+    return bool(row and row.active)
 def _migrate_signal_history_outcomes():
     columns={"current_price":"FLOAT","return_percent":"FLOAT","outcome_status":"VARCHAR(40)"}
     with engine.begin() as conn:
@@ -122,6 +152,8 @@ NEON_AUTH_BASE_URL=os.getenv("NEON_AUTH_BASE_URL","").rstrip("/")
 NEON_AUTH_JWKS_URL=os.getenv("NEON_AUTH_JWKS_URL","")
 _jwks=PyJWKClient(NEON_AUTH_JWKS_URL,cache_keys=True) if NEON_AUTH_JWKS_URL else None
 app=FastAPI(title="HUNTX AI API",version="0.2.0")
+from app.ratelimit import RateLimitMiddleware
+app.add_middleware(RateLimitMiddleware)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["GET","POST","PUT","PATCH","DELETE","OPTIONS"], allow_headers=["*"])
 app.include_router(crawler_router)
 app.include_router(wallet_router)
@@ -380,6 +412,7 @@ def _risk_guard(db,user_id,amount_usd,exclude_request_id=None):
         if stamp and (stamp.replace(tzinfo=timezone.utc) if stamp.tzinfo is None else stamp.astimezone(timezone.utc)).date()==now.date():
             realised+=float(row.pnl_usd or 0)
     reasons=[]
+    if _emergency_stop_active(db,user_id): reasons.append("EMERGENCY_STOP_ACTIVE")
     if amount_usd>policy.max_trade_usd: reasons.append("TRADE_AMOUNT_EXCEEDS_USER_LIMIT")
     if open_count+pending>=policy.max_open_positions: reasons.append("MAX_OPEN_POSITIONS_REACHED")
     if realised<=-policy.daily_loss_limit_usd: reasons.append("DAILY_LOSS_LIMIT_REACHED")
@@ -388,6 +421,37 @@ def _risk_guard(db,user_id,amount_usd,exclude_request_id=None):
         "max_open_positions":policy.max_open_positions,"max_trade_usd":float(policy.max_trade_usd),
         "realised_pnl_today_usd":round(realised,8),"daily_loss_limit_usd":policy.daily_loss_limit_usd,
         "daily_profit_target_usd":policy.daily_profit_target_usd}
+
+@app.get("/me/trading/emergency-stop")
+def get_emergency_stop(identity:dict=Depends(current_user)):
+    with Session(engine) as db:
+        row=db.get(EmergencyStop,identity["id"])
+        return {"active":bool(row and row.active),"reason":row.reason if row else None,
+            "updated_at":row.updated_at.isoformat() if row and row.updated_at else None,
+            "effect":"While active, all new BUY orders are blocked. SELL orders remain allowed so you can reduce exposure."}
+
+@app.post("/me/trading/emergency-stop")
+def set_emergency_stop(payload:dict=Body(...),identity:dict=Depends(current_user)):
+    active=payload.get("active")
+    if not isinstance(active,bool): raise HTTPException(400,"'active' must be true or false.")
+    reason=str(payload.get("reason") or "")[:200] or None
+    with Session(engine) as db:
+        row=db.get(EmergencyStop,identity["id"])
+        if not row:
+            row=EmergencyStop(user_id=identity["id"],active=active,reason=reason)
+            db.add(row)
+        else:
+            row.active=active
+            row.reason=reason
+        db.commit()
+    _audit(identity["id"],"EMERGENCY_STOP_ON" if active else "EMERGENCY_STOP_OFF",{"reason":reason})
+    return {"ok":True,"active":active}
+
+@app.get("/me/audit-log")
+def my_audit_log(limit:int=Query(50,ge=1,le=200),identity:dict=Depends(current_user)):
+    with Session(engine) as db:
+        rows=db.query(AuditLog).filter_by(user_id=identity["id"]).order_by(AuditLog.id.desc()).limit(limit).all()
+        return {"items":[{"id":r.id,"event":r.event,"detail":r.detail,"created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]}
 
 @app.get("/me/trading/status")
 def trading_status(identity:dict=Depends(current_user)):
@@ -470,6 +534,7 @@ def create_trading_order(payload:dict=Body(...),identity:dict=Depends(current_us
         except Exception:
             db.rollback()
             raise HTTPException(409,"This Jupiter order has already been used. Request a fresh order.")
+    _audit(identity["id"],"ORDER_PREPARED",{"request_id":str(order["requestId"]),"side":side,"token_mint":mint,"amount_usd":amount_usd,"mode":"MANUAL_APPROVAL"})
     return {"ok":True,"request_id":order["requestId"],"transaction":order["transaction"],"router":order.get("router"),
         "input_mint":input_mint,"output_mint":output_mint,"input_amount":order.get("inAmount"),"output_amount":order.get("outAmount"),
         "fee_bps":order.get("feeBps"),"token_symbol":symbol,"token_name":name,"token_logo":logo,"token_mint":mint,
@@ -516,7 +581,9 @@ def execute_trading_order(payload:dict=Body(...),identity:dict=Depends(current_u
         with Session(engine) as db:
             intent=db.query(TradeIntent).filter_by(user_id=identity["id"],request_id=request_id).first()
             if intent and intent.status=="ORDERED": intent.status="FAILED";db.commit()
+        _audit(identity["id"],"EXECUTION_FAILED",{"request_id":request_id,"jupiter_status":str(result.get("status"))})
         raise HTTPException(409,{"message":"Jupiter did not confirm a successful swap. No trade was recorded.","execution":result})
+    _audit(identity["id"],"EXECUTION_SUBMITTED",{"request_id":request_id,"signature":result.get("signature")})
     recorded=confirm_trading_order({"request_id":request_id,"signature":result["signature"]},identity)
     return {"ok":True,"execution":result,"record":recorded}
 
