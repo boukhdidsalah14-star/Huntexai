@@ -24,7 +24,7 @@ def parse_intent(text):
     addr = re.search(ADDR, t)
     if (re.search(r"\b(pause|stop|halt)\b.*\b(trad|auto|bot)", low) or re.search(r"\bemergency stop\b", low)
             or any(x in low for x in ("arrête le trading", "arrete le trading", "أوقف التداول", "إيقاف التداول"))):
-        return {"intent": "emergency_stop" if "emergency" in low or "stop" in low else "pause_trading"}
+        return {"intent": "emergency_stop" if "emergency" in low or "stop" in low or "أوقف" in low or "إيقاف" in low else "pause_trading"}
     if re.search(r"\b(resume|unpause)\b", low) or any(x in low for x in ("reprendre le trading", "استئناف التداول")):
         return {"intent": "resume_trading"}
     if (re.search(r"\b(wallet|address)\b", low) or any(x in low for x in ("portefeuille", "محفظة", "عنوان"))) and addr:
