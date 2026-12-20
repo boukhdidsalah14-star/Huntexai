@@ -155,8 +155,6 @@ app=FastAPI(title="HUNTX AI API",version="0.2.0")
 from app.ratelimit import RateLimitMiddleware
 app.add_middleware(RateLimitMiddleware)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["GET","POST","PUT","PATCH","DELETE","OPTIONS"], allow_headers=["*"])
-app.include_router(crawler_router)
-app.include_router(wallet_router)
 @app.get("/")
 def root(): return {"name":"HUNTX AI API","status":"online","health":"/health","docs":"/docs","version":"0.2.0"}
 TRIAL_DAYS=10
@@ -211,6 +209,18 @@ def current_user(claims: dict = Depends(authenticated_claims)):
             user.email=email
             db.commit()
         return {"id":uid,"email":email}
+
+
+def require_standard_access(identity: dict = Depends(current_user)):
+    with Session(engine) as db:
+        user=db.get(User,identity["id"])
+        if not user or not entitlement(user)["standard_access"]:
+            raise HTTPException(403,"Your trial has ended. Subscribe to keep using HUNTX AI.")
+    return identity
+
+# Public-source intelligence endpoints require a signed-in account and active standard entitlement.
+app.include_router(crawler_router, dependencies=[Depends(require_standard_access)])
+app.include_router(wallet_router, dependencies=[Depends(require_standard_access)])
 
 
 def _trial_due_slots(local_now):
