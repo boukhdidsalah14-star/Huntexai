@@ -375,18 +375,23 @@ function AppContent(){
          const rows=data.items.map(item=>({...item,key:String(item.chainId)+":"+String(item.tokenAddress).toLowerCase()}));
          setPortfolio(rows);await AsyncStorage.setItem("huntx_portfolio_v1",JSON.stringify(rows));
          setPortfolioStatus("ACCOUNT PORTFOLIO SYNC · "+rows.length+" HOLDINGS");
-       }else if(portfolio.length){
-         const items=portfolio.map(item=>({chainId:item.chainId,tokenAddress:item.tokenAddress,symbol:item.symbol,name:item.name,logo:item.logo,amount:Number(item.amount),priceUsd:item.priceUsd==null?null:Number(item.priceUsd),change24h:item.change24h==null?null:Number(item.change24h)}));
-         const saved=await fetch("https://huntx-ai-api.onrender.com/me/portfolio",{method:"PUT",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({items})});
-         if(!saved.ok){const error=await saved.json();throw new Error(error.detail||"Could not migrate local portfolio");}
-         setPortfolioStatus("LOCAL PORTFOLIO MIGRATED TO YOUR ACCOUNT");
-       }else setPortfolioStatus("ACCOUNT PORTFOLIO READY · NO HOLDINGS SAVED");
+       }else{
+         const localRaw=await AsyncStorage.getItem("huntx_portfolio_v1");
+         const localRows=localRaw?JSON.parse(localRaw):[];
+         if(Array.isArray(localRows)&&localRows.length){
+           const items=localRows.map(item=>({chainId:item.chainId,tokenAddress:item.tokenAddress,symbol:item.symbol,name:item.name,logo:item.logo,amount:Number(item.amount),priceUsd:item.priceUsd==null?null:Number(item.priceUsd),change24h:item.change24h==null?null:Number(item.change24h)}));
+           const saved=await fetch("https://huntx-ai-api.onrender.com/me/portfolio",{method:"PUT",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({items})});
+           if(!saved.ok){const error=await saved.json();throw new Error(error.detail||"Could not migrate local portfolio");}
+           if(active){setPortfolio(localRows);setPortfolioStatus("LOCAL PORTFOLIO MIGRATED TO YOUR ACCOUNT");}
+         }else setPortfolioStatus("ACCOUNT PORTFOLIO READY · NO HOLDINGS SAVED");
+       }
      }catch(error){if(active)setPortfolioStatus(String(error.message||"Account portfolio sync unavailable"));}
    })();
    return()=>{active=false};
  },[authToken]);
  
  async function syncConnectedWalletPortfolio(){
+   if(!authToken){setPortfolioStatus("SIGN IN TO SYNC YOUR PORTFOLIO TO YOUR ACCOUNT");return;}
    const address=addresses?.find?.(x=>x?.solana)?.solana||addresses?.[0]?.solana||"";
    if(!address){setPortfolioStatus("CONNECT PHANTOM FIRST · NO SOLANA WALLET ADDRESS FOUND");return;}
    setPortfolioBusy(true);setPortfolioStatus("READING CONNECTED PHANTOM WALLET ON SOLANA…");
