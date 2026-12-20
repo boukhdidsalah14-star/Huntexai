@@ -15,7 +15,7 @@
 
 1. Create/configure the EAS project and set `EXPO_PUBLIC_EAS_PROJECT_ID` in the mobile build environment.
 2. Configure FCM credentials for Android and APNs credentials for iOS in Expo/EAS.
-3. Wire server-side event dispatch to the push sender for each event category. Token registration is not proof that remote events are being sent.
+3. Verify remote delivery with EAS FCM/APNs credentials. Stop-loss/take-profit and periodic open-position P/L event generation remain future work; category preferences are registered but those events are not emitted yet.
 4. Rebuild the native Android/iOS app after installing `expo-local-authentication` and adding the Face ID usage description.
 5. Test biometric enable, cancel, failure, background lock, resume unlock and device-without-biometric fallback on physical devices.
 
