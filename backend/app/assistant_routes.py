@@ -48,7 +48,9 @@ def _market_snapshot(category, uid):
     state = data.get("dataState") or ("LIVE" if items else "UNAVAILABLE")
     if not items and state not in ("DELAYED", "CACHED"):
         state = "UNAVAILABLE"
-    return {"state": state, "source": "DexScreener + GeckoTerminal", "fetched_at": data.get("scannedAt"), "items": items[:10]}
+    provider_names = sorted({str(name) for item in items for name in (item.get("sources") or []) if name})
+    source = ", ".join(provider_names) if provider_names else "public market providers"
+    return {"state": state, "source": source, "fetched_at": data.get("scannedAt"), "items": items[:10]}
 
 
 def _commands_today(uid):
