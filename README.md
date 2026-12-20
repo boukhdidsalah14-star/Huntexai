@@ -10,7 +10,7 @@ HUNTX AI is an Ethereum and Solana Android/iOS memecoin research app built with 
 - Market charts and token research tools for Ethereum and Solana where provider data is available. Other chains and Ethereum L2s are excluded from Market Intelligence.
 - Signals screen with selectable 15m, 1h, 4h, and 1d timeframes, scan refresh, and signal history.
 - Auto Trader area with trade history and user-configurable risk settings.
-- Local notifications for supported in-app events; authenticated Expo push-token registration is wired, with actual remote delivery still requiring EAS project configuration, FCM/APNs credentials, and server event dispatch.
+- Local notifications for supported in-app events; authenticated Expo push-token registration and event dispatch for newly saved premium signals and verified wallet swaps are wired; actual remote delivery still requires EAS project configuration and FCM/APNs credentials.
 - Optional device biometric app lock (Face ID / fingerprint / secure device authentication) backed by the operating system; no face images or biometric templates are collected or stored.
 - Separate HUNTX Command Center with selectable HUNTX Neural, JARVIS-inspired, and Overlord-inspired personas; animated orb or abstract face; text commands; native speech recognition; spoken replies; and English/French/Arabic command-intent recognition.
 - Command Center market briefings read the shared Ethereum + Solana crawler, while token risk evaluation and wallet overview currently support Solana addresses.
@@ -42,7 +42,7 @@ The user chooses their own maximum trade amount, maximum open positions, daily l
 
 - **Payments and subscription activation:** not integrated. Trial/premium UI is not proof of payment or entitlement.
 - **Live unattended trading:** deliberately deferred. Current Phantom swap signing remains user-approved/manual; do not enable unattended execution until the user explicitly chooses a secure separate trading-wallet custody model, risk enforcement, audit logging, and tests.
-- **Remote push notifications:** the mobile app can register its authenticated Expo push token; actual background delivery still needs an EAS project ID, FCM/APNs credentials, and server-side event dispatch integration.
+- **Remote push notifications:** authenticated token registration and dispatch for newly saved premium signals and verified wallet swaps are implemented. Actual background delivery still needs an EAS project ID and FCM/APNs credentials. Stop-loss/take-profit and periodic portfolio P/L event generation are not yet implemented.
 - **iOS distribution:** App Store/TestFlight release requires Apple signing and distribution setup.
 - **Production hardening:** verify authentication and authorization, persistent database configuration, provider availability, rate limits, monitoring, and end-to-end device testing before public production launch.
 
