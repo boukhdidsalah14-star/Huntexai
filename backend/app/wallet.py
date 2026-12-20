@@ -106,7 +106,7 @@ def _aggregate_token_accounts(results):
                 if row["decimals"] != decimals:
                     continue
                 row["_raw"] += raw
-                row["program"].add("token-2022" if str(item.get("owner") or "") == TOKEN_PROGRAMS[1][1] else "spl-token")
+                row["program"].add("token-2022" if str((item.get("account") or {}).get("owner") or item.get("owner") or "") == TOKEN_PROGRAMS[1][1] else "spl-token")
             except (KeyError, TypeError, ValueError, InvalidOperation):
                 continue
     holdings = []
