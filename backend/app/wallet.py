@@ -106,7 +106,7 @@ def _aggregate_token_accounts(results):
                 if row["decimals"] != decimals:
                     continue
                 row["_raw"] += raw
-                row["program"].add("token-2022" if "2022" in str(item.get("owner") or "") else "spl-token")
+                row["program"].add("token-2022" if str(item.get("owner") or "") == TOKEN_PROGRAMS[1][1] else "spl-token")
             except (KeyError, TypeError, ValueError, InvalidOperation):
                 continue
     holdings = []
@@ -147,13 +147,21 @@ def _wallet_snapshot(address):
         balance_f = pool.submit(_rpc, "getBalance", [address, {"commitment": "confirmed"}])
         signatures_f = pool.submit(_rpc, "getSignaturesForAddress", [address, {"limit": 30, "commitment": "confirmed"}])
         token_futures = [
-            pool.submit(_rpc, "getTokenAccountsByOwner", [address, {"programId": program_id},
-                {"encoding": "jsonParsed", "commitment": "confirmed"}])
-            for _, program_id in TOKEN_PROGRAMS
+            (name, pool.submit(_rpc, "getTokenAccountsByOwner", [address, {"programId": program_id},
+                {"encoding": "jsonParsed", "commitment": "confirmed"}]))
+            for name, program_id in TOKEN_PROGRAMS
         ]
         balance = balance_f.result()
         signatures = signatures_f.result() or []
-        token_results = [future.result() for future in token_futures]
+        token_results, token_program_coverage = [], {}
+        for name, future in token_futures:
+            try:
+                token_results.append(future.result())
+                token_program_coverage[name] = "LIVE"
+            except Exception:
+                token_program_coverage[name] = "UNAVAILABLE"
+        if not token_results:
+            raise RuntimeError("Both Solana token account programs were unavailable.")
     lamports = int((balance or {}).get("value") or 0)
     sol = lamports / 1_000_000_000
     holdings = _aggregate_token_accounts(token_results)
@@ -173,7 +181,7 @@ def _wallet_snapshot(address):
         "ok": True, "chain": "solana", "address": address,
         "dataState": "LIVE", "dataSource": "Solana mainnet RPC",
         "scannedAt": datetime.now(timezone.utc).isoformat(),
-        "solBalance": sol, "solPriceUsd": sol_price,
+        "solBalance": sol, "solPriceUsd": sol_price, "tokenProgramCoverage": token_program_coverage,
         "solEstimatedValueUsd": round(sol_value, 2) if sol_value is not None else None,
         "tokenCount": len(holdings), "tokenHoldings": holdings[:120],
         "tokenPortfolioValueUsd": round(token_value, 2),
