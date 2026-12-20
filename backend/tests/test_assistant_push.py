@@ -30,6 +30,10 @@ class IntentTests(unittest.TestCase):
         self.assertEqual(ai.parse_intent("Pause automated trading")["intent"], "pause_trading")
         self.assertEqual(ai.parse_intent("blah")["intent"], "unknown")
         self.assertEqual(ai.parse_intent("  ")["intent"], "empty")
+        self.assertEqual(ai.parse_intent("Analyse le marché")["intent"], "market_briefing")
+        self.assertEqual(ai.parse_intent("Nouveaux tokens")["intent"], "new_launches")
+        self.assertEqual(ai.parse_intent("حلل السوق")["intent"], "market_briefing")
+        self.assertEqual(ai.parse_intent("أوقف التداول")["intent"], "emergency_stop")
 
     def test_trade_words_are_always_refused_even_with_an_address(self):
         for text in ("buy " + MINT, "sell everything", "swap SOL for BONK", "HUNTX please ape into " + MINT):
@@ -46,6 +50,13 @@ class IntentTests(unittest.TestCase):
         self.assertNotIn("$", out["speech"])
         out = ai.brief_category("new launches", empty)
         self.assertIn("No new launches data is available", out["speech"])
+
+    def test_wallet_briefing_uses_real_public_rpc_fields(self):
+        out = ai.brief_wallet({"solBalance": 2.5, "tokenHoldings": [{"mint": "A"}, {"mint": "B"}], "tokenPortfolioValueUsd": 120.0})
+        self.assertIn("2.5000 SOL", out["speech"])
+        self.assertIn("2 token accounts", out["speech"])
+        self.assertIn("$120.00", out["speech"])
+        self.assertIn("I cannot say who owns it", out["speech"])
 
     def test_token_briefing_reports_unverified_and_critical(self):
         report = {"score": 12.0, "verdict": "REJECTED", "critical": ["Mint authority is still active: new supply can be created."], "warnings": [], "unverified": ["Sellability"]}
@@ -102,6 +113,36 @@ class RouteCase(unittest.TestCase):
 
 
 class CommandRouteTests(RouteCase):
+    def test_assistant_identity_is_validated_and_returned(self):
+        self.user()
+        with self.assertRaises(HTTPException) as ctx:
+            ar.command({"text": "scan the market", "identity": "UNKNOWN"}, self.uid)
+        self.assertEqual(ctx.exception.status_code, 400)
+        with mock.patch.object(ar.crawlermod, "scan", return_value={"dataState": "UNAVAILABLE", "tokens": [], "scannedAt": None}):
+            out = ar.command({"text": "scan the market", "identity": "JARVIS", "language": "fr"}, self.uid)
+        self.assertEqual(out["identity"], "JARVIS")
+        self.assertEqual(out["language"], "fr")
+
+    def test_market_snapshot_uses_supported_chain_scan(self):
+        self.user()
+        data = {"dataState": "LIVE", "scannedAt": "2026-12-20T00:00:00Z", "tokens": [
+            {"chainId": "ethereum", "symbol": "ETHMEME", "change24h": 18, "liquidityUsd": 12000, "volume24h": 40000, "sources": ["dexscreener"]},
+            {"chainId": "solana", "symbol": "SOLMEME", "change24h": 12, "liquidityUsd": 9000, "volume24h": 20000, "sources": ["geckoterminal"]},
+            {"chainId": "solana", "symbol": "LOWLIQ", "change24h": 90, "liquidityUsd": 300, "volume24h": 100}
+        ]}
+        with mock.patch.object(ar.crawlermod, "scan", return_value=data) as scan:
+            result = ar._market_snapshot("gainers", "u1")
+        scan.assert_called_once_with(limit=120, chain="all", q="")
+        self.assertEqual([x["symbol"] for x in result["items"]], ["ETHMEME", "SOLMEME"])
+        self.assertEqual(result["source"], "dexscreener, geckoterminal")
+
+    def test_command_center_rejects_wallet_secrets(self):
+        self.user()
+        for secret in ("my seed phrase is twelve words", "private key: abc", "my password is secret"):
+            with self.assertRaises(HTTPException) as ctx:
+                ar.command({"text": secret}, self.uid)
+            self.assertEqual(ctx.exception.status_code, 400)
+
     def test_trade_request_never_reaches_trading_code(self):
         self.user()
         with mock.patch.object(tr, "paper_open", side_effect=AssertionError("must not trade")):
@@ -112,7 +153,8 @@ class CommandRouteTests(RouteCase):
     def test_market_briefing_uses_real_route_results_and_reports_unavailable(self):
         self.user()
         ext._cache._store.clear()
-        with mock.patch.object(ext._dex, "search", side_effect=RuntimeError("down")), mock.patch.object(ext._dex, "new_launches", side_effect=RuntimeError("down")):
+        unavailable = {"ok": False, "dataState": "UNAVAILABLE", "tokens": [], "scannedAt": None}
+        with mock.patch.object(ar.crawlermod, "scan", return_value=unavailable):
             out = ar.command({"text": "scan the market"}, self.uid)
         self.assertEqual(out["intent"], "market_briefing")
         self.assertIn("No gainers data", out["speech"])

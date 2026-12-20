@@ -1,12 +1,14 @@
 """Command Center and push routes. Import app.main first."""
 import json
 import os
+import re
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app import assistant as ai
+from app import crawler as crawlermod
 from app import ext_routes as ext
 from app import push as pushmod
 from app import trading_routes as tr
@@ -21,6 +23,34 @@ def _trial_cap():
         return int(os.getenv("ASSISTANT_TRIAL_DAILY_LIMIT", "20"))
     except ValueError:
         return 20
+
+
+def _metric(item, key):
+    try:
+        value = float(item.get(key) or 0)
+        return value if value == value and abs(value) != float("inf") else 0.0
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+
+
+def _market_snapshot(category, uid):
+    """Use the shared Ethereum + Solana crawler so Command Center never reports a Solana-only market view."""
+    data = crawlermod.scan(limit=120, chain="all", q="")
+    items = list(data.get("tokens") or [])
+    if category == "gainers":
+        items = [x for x in items if x.get("change24h") is not None and _metric(x, "change24h") > 0 and _metric(x, "liquidityUsd") >= 5000]
+        items.sort(key=lambda x: _metric(x, "change24h"), reverse=True)
+    elif category == "new":
+        items = [x for x in items if x.get("isNew") is True or (x.get("ageMinutes") is not None and _metric(x, "ageMinutes") <= 1440)]
+        items.sort(key=lambda x: _metric(x, "ageMinutes"))
+    elif category == "trending":
+        items.sort(key=lambda x: _metric(x, "volume24h"), reverse=True)
+    state = data.get("dataState") or ("LIVE" if items else "UNAVAILABLE")
+    if not items and state not in ("DELAYED", "CACHED"):
+        state = "UNAVAILABLE"
+    provider_names = sorted({str(name) for item in items for name in (item.get("sources") or []) if name})
+    source = ", ".join(provider_names) if provider_names else "public market providers"
+    return {"state": state, "source": source, "fetched_at": data.get("scannedAt"), "items": items[:10]}
 
 
 def _commands_today(uid):
@@ -38,6 +68,14 @@ def identities():
 def command(payload: dict = Body(...), identity: dict = Depends(current_user)):
     uid = identity["id"]
     text = str(payload.get("text") or "")[:500]
+    if re.search(r"\b(seed phrase|recovery phrase|mnemonic|private key|secret key|password)\b", text, re.I):
+        raise HTTPException(400, "Never enter a wallet recovery phrase, private key, or password in Command Center.")
+    persona = str(payload.get("identity") or ai.DEFAULT_IDENTITY).upper()
+    language = str(payload.get("language") or "en").lower()
+    if persona not in ai.IDENTITIES:
+        raise HTTPException(400, "Choose a supported HUNTX assistant identity.")
+    if language not in ("en", "fr", "ar"):
+        raise HTTPException(400, "Choose English, French or Arabic.")
     with Session(engine) as db:
         user = db.get(User, uid)
         ent = entitlement(user) if user else {"standard_access": False, "premium_access": False}
@@ -48,7 +86,7 @@ def command(payload: dict = Body(...), identity: dict = Depends(current_user)):
     parsed = ai.parse_intent(text)
     intent = parsed["intent"]
     _audit(uid, "ASSISTANT_COMMAND", {"intent": intent})
-    out = {"intent": intent, "findings": None, "speech": None, "sources": [], "requires_confirmation": False}
+    out = {"intent": intent, "identity": persona, "language": language, "findings": None, "speech": None, "sources": [], "requires_confirmation": False}
     try:
         if intent == "empty":
             out["speech"] = "I did not catch a command."
@@ -58,11 +96,11 @@ def command(payload: dict = Body(...), identity: dict = Depends(current_user)):
             out["speech"] = "I cannot place trades from voice or chat. Open the Auto Trader or paper trading screen and confirm there."
             out["requires_confirmation"] = True
         elif intent == "market_briefing":
-            g, n, t = (ext.market_category(c, 10, identity) for c in ("gainers", "new", "trending"))
+            g, n, t = (_market_snapshot(c, uid) for c in ("gainers", "new", "trending"))
             out["findings"] = {"gainers": g, "new": n, "trending": t}
             out.update(ai.brief_market(g, n, t))
         elif intent == "new_launches":
-            n = ext.market_category("new", 10, identity)
+            n = _market_snapshot("new", uid)
             out["findings"] = {"new": n}
             out.update(ai.brief_category("new launches", n))
         elif intent == "token":

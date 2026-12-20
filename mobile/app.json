@@ -11,7 +11,9 @@
     },
     "android": {
       "package": "ai.huntx.mobile",
-      "permissions": [],
+      "permissions": [
+        "RECORD_AUDIO"
+      ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/huntx-icon.png",
         "backgroundColor": "#020610"
@@ -26,7 +28,17 @@
           }
         }
       ],
-      "expo-notifications"
+      "expo-notifications",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow HUNTX AI to use the microphone for voice commands.",
+          "speechRecognitionPermission": "Allow HUNTX AI to transcribe your voice commands.",
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox"
+          ]
+        }
+      ]
     ],
     "extra": {
       "trialDays": 10

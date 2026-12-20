@@ -22,21 +22,24 @@ def parse_intent(text):
     if re.search(r"\b(buy|sell|swap|purchase|ape|long|short)\b", low):
         return {"intent": "refuse_trade"}
     addr = re.search(ADDR, t)
-    if re.search(r"\b(pause|stop|halt)\b.*\b(trad|auto|bot)", low) or re.search(r"\bemergency stop\b", low):
-        return {"intent": "emergency_stop" if "emergency" in low or "stop" in low else "pause_trading"}
-    if re.search(r"\b(resume|unpause)\b", low):
+    if (re.search(r"\b(pause|stop|halt)\b.*\b(trad|auto|bot)", low) or re.search(r"\bemergency stop\b", low)
+            or any(x in low for x in ("arrête le trading", "arrete le trading", "أوقف التداول", "إيقاف التداول"))):
+        return {"intent": "emergency_stop" if "emergency" in low or "stop" in low or "أوقف" in low or "إيقاف" in low else "pause_trading"}
+    if re.search(r"\b(resume|unpause)\b", low) or any(x in low for x in ("reprendre le trading", "استئناف التداول")):
         return {"intent": "resume_trading"}
-    if re.search(r"\b(wallet|address)\b", low) and addr:
+    if (re.search(r"\b(wallet|address)\b", low) or any(x in low for x in ("portefeuille", "محفظة", "عنوان"))) and addr:
         return {"intent": "wallet", "address": addr.group(0)}
-    if addr and re.search(r"\b(analy[sz]e|check|safe|safety|risk|token|scan|explain)\b", low):
+    if addr and (re.search(r"\b(analy[sz]e|check|safe|safety|risk|token|scan|explain)\b", low) or any(x in low for x in ("analyse", "vérifie", "حلل", "افحص"))):
         return {"intent": "token", "mint": addr.group(0)}
     if addr:
         return {"intent": "token", "mint": addr.group(0)}
-    if re.search(r"\b(position|portfolio|holding)s?\b", low):
+    if re.search(r"\b(position|portfolio|holding)s?\b", low) or any(x in low for x in ("portefeuille", "mes positions", "محفظتي", "مراكزي")):
         return {"intent": "positions"}
-    if re.search(r"\b(new launch|new token|launches|just launched|fresh)\b", low) or "promising new" in low:
+    if (re.search(r"\b(new launch|new token|launches|just launched|fresh)\b", low) or "promising new" in low
+            or any(x in low for x in ("nouveaux lancements", "nouveaux tokens", "عملات جديدة", "إطلاقات جديدة"))):
         return {"intent": "new_launches"}
-    if re.search(r"\b(scan|briefing|brief|market|overview|trending|gainers|losers)\b", low):
+    if (re.search(r"\b(scan|briefing|brief|market|overview|trending|gainers|losers)\b", low)
+            or any(x in low for x in ("marché", "marche", "résumé du marché", "حلل السوق", "السوق", "ملخص السوق"))):
         return {"intent": "market_briefing"}
     return {"intent": "unknown"}
 
@@ -87,11 +90,18 @@ def brief_token(data):
 
 
 def brief_wallet(data):
-    sol = data.get("sol") if isinstance(data, dict) else None
-    holdings = data.get("tokens") or data.get("holdings") or []
+    data = data if isinstance(data, dict) else {}
+    sol = data.get("solBalance", data.get("sol"))
+    holdings = data.get("tokenHoldings") or data.get("tokens") or data.get("holdings") or []
+    count = len(holdings) if isinstance(holdings, list) else int(data.get("tokenCount") or 0)
     s = "This is public on-chain data. "
-    s += f"The wallet holds {sol} SOL and {len(holdings)} token accounts." if sol is not None else "Balance details were not returned."
-    return {"speech": s + " I cannot say who owns it.", "sources": [{"category": "wallet", "state": "LIVE", "source": "solana-rpc", "fetched_at": None}]}
+    s += f"The wallet holds {float(sol):.4f} SOL and {count} token accounts." if sol is not None else f"The wallet has {count} token accounts; SOL balance was not returned."
+    value = data.get("tokenPortfolioValueUsd")
+    if value is not None:
+        s += f" Estimated priced token value is ${float(value):,.2f}; unpriced holdings are excluded."
+    s += " I cannot say who owns it."
+    state = "CACHED" if data.get("cacheHit") else "LIVE"
+    return {"speech": s, "sources": [{"category": "wallet", "state": state, "source": "solana-rpc", "fetched_at": None}]}
 
 
 def brief_positions(paper, trades):
