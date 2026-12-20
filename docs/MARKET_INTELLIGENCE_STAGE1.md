@@ -9,8 +9,8 @@ This integration powers the existing HUNTX market screen and original spider cra
 - Optional Birdeye trending provider when `BIRDEYE_API_KEY` is configured; current mobile multi-chain market discovery remains sourced from the crawler's public feeds.
 
 ## Mobile market sections
-- **Gainers:** positive reported 24-hour price change, ranked highest first.
-- **Losers:** negative reported 24-hour price change, ranked lowest first.
+- **Gainers:** positive reported 24-hour price change and at least $5,000 reported liquidity, ranked highest first.
+- **Losers:** negative reported 24-hour price change and at least $5,000 reported liquidity, ranked lowest first.
 - **New:** pools with a reported creation timestamp within the last 24 hours, newest first.
 - **Trending:** tokens with reported 24-hour volume, ranked by volume.
 - **Discovery:** all returned tokens ranked by HUNTX's evidence-based heuristic opportunity score.
