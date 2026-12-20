@@ -38,6 +38,12 @@
             "com.google.android.googlequicksearchbox"
           ]
         }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Allow HUNTX AI to use Face ID to unlock your app."
+        }
       ]
     ],
     "extra": {
