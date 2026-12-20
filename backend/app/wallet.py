@@ -128,6 +128,8 @@ def _enrich_holdings(holdings):
         pair = market.get(item["mint"]) or {}
         base = pair.get("baseToken") or {}
         price = _number(pair.get("priceUsd"))
+        if price is not None and price <= 0:
+            price = None
         item.update({
             "symbol": base.get("symbol"), "name": base.get("name"),
             "logo": (pair.get("info") or {}).get("imageUrl"),
@@ -168,6 +170,8 @@ def _wallet_snapshot(address):
     market, token_value, priced_count = _enrich_holdings(holdings)
     sol_pair = market.get(WRAPPED_SOL_MINT) or {}
     sol_price = _number(sol_pair.get("priceUsd"))
+    if sol_price is not None and sol_price <= 0:
+        sol_price = None
     sol_value = sol * sol_price if sol_price is not None else None
     recent = [{
         "signature": item.get("signature"), "slot": item.get("slot"),
@@ -176,7 +180,10 @@ def _wallet_snapshot(address):
     successful = sum(1 for item in recent if item["success"])
     last = next((item.get("blockTime") for item in recent if item.get("blockTime")), None)
     token_unpriced = max(0, len(holdings) - priced_count)
+    unpriced_assets = token_unpriced + (1 if sol > 0 and sol_value is None else 0)
     total = token_value + (sol_value or 0)
+    has_price = priced_count > 0 or sol_price is not None
+    price_complete = unpriced_assets == 0
     data = {
         "ok": True, "chain": "solana", "address": address,
         "dataState": "LIVE", "dataSource": "Solana mainnet RPC",
@@ -187,8 +194,9 @@ def _wallet_snapshot(address):
         "tokenPortfolioValueUsd": round(token_value, 2),
         "portfolioValueUsd": round(total, 2) if sol_value is not None or priced_count else None,
         "pricedTokenCount": priced_count, "unpricedTokenCount": token_unpriced,
-        "priceState": "LIVE" if priced_count or sol_price is not None else "UNAVAILABLE",
-        "priceSource": "DexScreener" if priced_count or sol_price is not None else None,
+        "unpricedAssetCount": unpriced_assets, "portfolioValueComplete": price_complete,
+        "priceState": "UNAVAILABLE" if not has_price else ("LIVE" if price_complete else "PARTIAL"),
+        "priceSource": "DexScreener" if has_price else None,
         "recentTransactionCount": len(recent),
         "successfulRecentTransactions": successful,
         "failedRecentTransactions": len(recent) - successful,
@@ -245,6 +253,8 @@ def solana_token(mint: str):
         pair = (_market_pairs([mint]).get(mint) or {})
         base = pair.get("baseToken") or {}
         price = _number(pair.get("priceUsd"))
+        if price is not None and price <= 0:
+            price = None
         return {
             "ok": True, "chain": "solana", "mint": mint,
             "name": base.get("name"), "symbol": base.get("symbol"),
