@@ -411,7 +411,7 @@ function AppContent(){
      const mergedPortfolio=[...preservedEthereum,...rows];
      await savePortfolio(mergedPortfolio);
      setWalletData(data);setWalletAddress(address);
-     setPortfolioStatus("PHANTOM WALLET SYNCED · "+rows.length+" ASSETS · ESTIMATED VALUE "+(data.portfolioValueUsd==null?"PARTIAL":"$"+Number(data.portfolioValueUsd).toFixed(2)));
+     setPortfolioStatus("PHANTOM WALLET SYNCED · "+rows.length+" ASSETS · "+(data.priceState==="PARTIAL"?"PARTIAL ESTIMATE · ":"ESTIMATED VALUE ")+(data.portfolioValueUsd==null?"UNAVAILABLE":"$"+Number(data.portfolioValueUsd).toFixed(2)));
    }catch(error){setPortfolioStatus(String(error.message||"Could not sync Phantom wallet holdings"));}
    finally{setPortfolioBusy(false);}
  }
