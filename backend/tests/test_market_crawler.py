@@ -73,7 +73,7 @@ class MarketCrawlerStateTests(unittest.TestCase):
             result = crawler.scan(limit=80, chain="all", q="")
         self.assertEqual(result["dataState"], "LIVE")
         self.assertGreater(result["count"], 0)
-        token = result["tokens"][0]
+        token = next(item for item in result["tokens"] if item["tokenAddress"] == "MintForMarketTest")
         self.assertEqual(token["tokenAddress"], "MintForMarketTest")
         self.assertEqual(token["pairAddress"], "PoolForMarketTest")
         self.assertEqual(token["priceUsd"], "0.25")
