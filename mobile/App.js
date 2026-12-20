@@ -80,7 +80,7 @@ function SpiderRadar({tokens=[],records=null,mode="token",height=300,status="",b
  </View>;
 }
 
-function CommandOrb({identity,avatar,listening,busy}){
+function CommandOrb({identity,avatar,listening,busy,speaking}){
  const pulse=useRef(new Animated.Value(0)).current;
  const palette=identity==="OVERLORD"?["#ef4444","#7f1d1d"]:identity==="JARVIS"?["#67e8f9","#0e7490"]:["#22d3ee","#8b5cf6"];
  useEffect(()=>{
@@ -99,7 +99,7 @@ function CommandOrb({identity,avatar,listening,busy}){
     <View style={{width:63,height:63,borderRadius:34,borderWidth:1.5,borderColor:"#d9fbff",backgroundColor:"#071326",alignItems:"center",justifyContent:"center"}}><View style={{width:30,height:30,borderRadius:16,borderWidth:2,borderColor:palette[0],backgroundColor:palette[1],opacity:.9}}/></View>
    </View>}
   </Animated.View>
-  <Text style={{color:palette[0],fontSize:10,fontWeight:"900",letterSpacing:3,marginTop:15}}>{busy?"PROCESSING":listening?"LISTENING":"SYSTEM ONLINE"}</Text>
+  <Text style={{color:palette[0],fontSize:10,fontWeight:"900",letterSpacing:3,marginTop:15}}>{speaking?"SPEAKING":busy?"PROCESSING":listening?"LISTENING":"SYSTEM ONLINE"}</Text>
  </View>;
 }
 
@@ -163,7 +163,7 @@ function AppContent(){
  const [assistantVoiceOutput,setAssistantVoiceOutput]=useState(true);
  const [assistantInput,setAssistantInput]=useState("");
  const [assistantMessages,setAssistantMessages]=useState([{role:"assistant",text:"Command Center initialized. I can brief live markets, find new launches, analyze a Solana token, inspect a public Solana wallet, or summarize your positions. I only report data returned by HUNTX services."}]);
- const [assistantBusy,setAssistantBusy]=useState(false),[assistantListening,setAssistantListening]=useState(false);
+ const [assistantBusy,setAssistantBusy]=useState(false),[assistantListening,setAssistantListening]=useState(false),[assistantSpeaking,setAssistantSpeaking]=useState(false);
  const [assistantStatus,setAssistantStatus]=useState("READY · SIGN IN TO CONNECT YOUR PRIVATE COMMAND SESSION");
  useSpeechRecognitionEvent("start",()=>{setAssistantListening(true);setAssistantStatus("MICROPHONE ACTIVE · SPEAK YOUR REQUEST");});
  useSpeechRecognitionEvent("end",()=>{setAssistantListening(false);setAssistantStatus("VOICE CAPTURE ENDED · REVIEW THE TRANSCRIPT BEFORE SENDING");});
@@ -337,7 +337,7 @@ function AppContent(){
    const reply=String(data.speech||"No response was returned."),sources=Array.isArray(data.sources)?data.sources:[];
    setAssistantMessages(prev=>[...prev,{role:"assistant",text:reply,sources,intent:data.intent}].slice(-30));
    setAssistantStatus(data.error?"REQUEST BLOCKED · "+data.error.detail:"COMPLETE · "+String(data.intent||"COMMAND").replace(/_/g," ").toUpperCase());
-   if(assistantVoiceOutput){Speech.stop();Speech.speak(reply,{language:"en-US",rate:assistantIdentity==="OVERLORD"?0.9:1.0,pitch:assistantIdentity==="OVERLORD"?0.88:1.0});}
+   if(assistantVoiceOutput){Speech.stop();Speech.speak(reply,{language:"en-US",rate:assistantIdentity==="OVERLORD"?0.9:1.0,pitch:assistantIdentity==="OVERLORD"?0.88:1.0,onStart:()=>setAssistantSpeaking(true),onDone:()=>setAssistantSpeaking(false),onStopped:()=>setAssistantSpeaking(false),onError:()=>setAssistantSpeaking(false)});}
   }catch(error){const msg=String(error.message||"Command Center unavailable");setAssistantMessages(prev=>[...prev,{role:"assistant",text:"I could not complete that request. "+msg}].slice(-30));setAssistantStatus(msg);}
   finally{setAssistantBusy(false);}
  }
@@ -736,7 +736,7 @@ function AppContent(){
 {activeTab==="command"&&<View style={s.hero}>
   <Text style={s.h2}>HUNTX COMMAND CENTER</Text>
   <Text style={s.muted}>A private intelligence console connected to HUNTX market and wallet services. Voice and text requests read data; they never execute trades.</Text>
-  <CommandOrb identity={assistantIdentity} avatar={assistantAvatar} listening={assistantListening} busy={assistantBusy}/>
+  <CommandOrb identity={assistantIdentity} avatar={assistantAvatar} listening={assistantListening} busy={assistantBusy} speaking={assistantSpeaking}/>
   <Text style={s.section}>CHOOSE YOUR INTELLIGENCE</Text>
   <View style={{flexDirection:"row",flexWrap:"wrap",gap:7}}>
    {[["HUNTX_NEURAL","HUNTX NEURAL"],["JARVIS","JARVIS-INSPIRED"],["OVERLORD","OVERLORD / ULTRON-INSPIRED"]].map(([key,label])=><Pressable key={key} onPress={()=>setAssistantPersona(key)} style={{flexGrow:1,padding:10,borderRadius:10,borderWidth:1,borderColor:assistantIdentity===key?"#8b5cf6":"#29415a",backgroundColor:assistantIdentity===key?"#2b1c4b":"#071827"}}><Text style={{color:"#eaf8ff",fontSize:9,fontWeight:"900",textAlign:"center"}}>{label}</Text></Pressable>)}
