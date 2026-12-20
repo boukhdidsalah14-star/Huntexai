@@ -462,7 +462,7 @@ function AppContent(){
      setTokens(rows);
      const state=data.cacheHit?"CACHED":(data.dataState||"LIVE");
      const coverage=data.networkCoverage?(data.networkCoverage.sampledNetworks||[]).length+"/"+(data.networkCoverage.discoveredNetworks||"?")+" NETWORKS":"";
-     setCrawlerStatus(state+" "+(spiderQuery.trim()?"TOKEN SEARCH":activeMode==="new"?"NEW-LAUNCH SCAN":"MULTI-CHAIN SCAN")+" · "+rows.length+" TOKENS · "+(data.sourceCount??"")+" FEEDS · "+coverage+" · "+(data.durationMs??"")+"ms");
+     setCrawlerStatus(state+" "+(spiderQuery.trim()?"TOKEN SEARCH":activeMode==="new"?"NEW-LAUNCH SCAN":"ETHEREUM + SOLANA SCAN")+" · "+rows.length+" TOKENS · "+(data.sourceCount??"")+" FEEDS · "+coverage+" · "+(data.durationMs??"")+"ms");
    }catch(error){
      const message=error.name==="AbortError"?"API request timed out after 45 seconds":String(error.message||"Unknown crawler error");
      setCrawlerStatus("CRAWLER ERROR · "+message);
