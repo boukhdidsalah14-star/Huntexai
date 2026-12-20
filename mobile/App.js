@@ -337,7 +337,7 @@ function AppContent(){
    const reply=String(data.speech||"No response was returned."),sources=Array.isArray(data.sources)?data.sources:[];
    setAssistantMessages(prev=>[...prev,{role:"assistant",text:reply,sources,intent:data.intent}].slice(-30));
    setAssistantStatus(data.error?"REQUEST BLOCKED · "+data.error.detail:"COMPLETE · "+String(data.intent||"COMMAND").replace(/_/g," ").toUpperCase());
-   if(assistantVoiceOutput){Speech.stop();Speech.speak(reply,{language:assistantLocale,rate:assistantIdentity==="OVERLORD"?0.9:1.0,pitch:assistantIdentity==="OVERLORD"?0.88:1.0});}
+   if(assistantVoiceOutput){Speech.stop();Speech.speak(reply,{language:"en-US",rate:assistantIdentity==="OVERLORD"?0.9:1.0,pitch:assistantIdentity==="OVERLORD"?0.88:1.0});}
   }catch(error){const msg=String(error.message||"Command Center unavailable");setAssistantMessages(prev=>[...prev,{role:"assistant",text:"I could not complete that request. "+msg}].slice(-30));setAssistantStatus(msg);}
   finally{setAssistantBusy(false);}
  }
@@ -747,11 +747,11 @@ function AppContent(){
    </View>
   </View>
   <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",marginTop:14}}>
-   <Text style={s.statusEyebrow}>LANGUAGE</Text><View style={{flexDirection:"row",gap:6}}>
+   <Text style={s.statusEyebrow}>VOICE COMMAND LANGUAGE</Text><View style={{flexDirection:"row",gap:6}}>
     {[["en","EN"],["fr","FR"],["ar","AR"]].map(([v,label])=><Pressable key={v} onPress={()=>setAssistantLang(v)} style={{paddingVertical:7,paddingHorizontal:12,borderRadius:8,borderWidth:1,borderColor:assistantLanguage===v?"#8b5cf6":"#29415a",backgroundColor:assistantLanguage===v?"#2b1c4b":"#071827"}}><Text style={{color:"#dffaff",fontSize:9,fontWeight:"900"}}>{label}</Text></Pressable>)}
    </View>
   </View>
-  <Pressable onPress={()=>setAssistantVoiceOutput(v=>!v)} style={{alignSelf:"flex-start",marginTop:12,paddingVertical:7,paddingHorizontal:10,borderRadius:8,borderWidth:1,borderColor:"#29415a"}}><Text style={{color:"#b8d8ff",fontSize:9,fontWeight:"900"}}>{assistantVoiceOutput?"VOICE REPLIES · ON":"VOICE REPLIES · OFF"}</Text></Pressable>
+  <Pressable onPress={()=>setAssistantVoiceOutput(v=>{const next=!v;AsyncStorage.setItem("huntx_assistant_preferences_v1",JSON.stringify({identity:assistantIdentity,language:assistantLanguage,avatar:assistantAvatar,voiceOutput:next})).catch(()=>{});return next;})} style={{alignSelf:"flex-start",marginTop:12,paddingVertical:7,paddingHorizontal:10,borderRadius:8,borderWidth:1,borderColor:"#29415a"}}><Text style={{color:"#b8d8ff",fontSize:9,fontWeight:"900"}}>{assistantVoiceOutput?"VOICE REPLIES · ON":"VOICE REPLIES · OFF"}</Text></Pressable>
   <Text style={s.scanStatus}>{assistantStatus}</Text>
   <ScrollView nestedScrollEnabled style={{maxHeight:310,borderWidth:1,borderColor:"#263858",borderRadius:12,padding:9,backgroundColor:"#050b17"}} contentContainerStyle={{gap:10}}>
    {assistantMessages.map((m,i)=><View key={i} style={{alignSelf:m.role==="user"?"flex-end":"stretch",maxWidth:"94%",padding:11,borderRadius:12,backgroundColor:m.role==="user"?"#252047":"#0a1c2b",borderWidth:1,borderColor:m.role==="user"?"#7255c9":"#1c5063"}}>
@@ -765,7 +765,7 @@ function AppContent(){
    <Pressable disabled={assistantBusy} onPress={assistantListening?stopAssistantVoice:startAssistantVoice} style={{flex:1,padding:13,borderRadius:10,alignItems:"center",backgroundColor:assistantListening?"#6d263e":"#0c3b50",borderWidth:1,borderColor:assistantListening?"#fb7185":"#22d3ee"}}><Text style={{color:"#eaf8ff",fontWeight:"900",fontSize:10}}>{assistantListening?"STOP MIC":"🎙 VOICE"}</Text></Pressable>
    <Pressable disabled={assistantBusy||!assistantInput.trim()} onPress={sendAssistantMessage} style={{flex:2,padding:13,borderRadius:10,alignItems:"center",backgroundColor:assistantBusy?"#3a3150":"#9b72ff"}}><Text style={{color:"#06101b",fontWeight:"900",fontSize:10}}>{assistantBusy?"PROCESSING…":"SEND COMMAND"}</Text></Pressable>
   </View>
-  <Text style={s.mutedSmall}>Supported now: live market briefing, new launches, Solana token risk evaluation, public Solana wallet overview, positions and emergency stop. Trade requests are refused in chat. Voice recognition requires the installed HUNTX native build and microphone permission.</Text>
+  <Text style={s.mutedSmall}>Supported now: live market briefing, new launches, Solana token risk evaluation, public Solana wallet overview, positions and emergency stop. Trade requests are refused in chat. Voice commands support common English, French and Arabic intents; spoken replies are currently English. Voice recognition requires the installed HUNTX native build and microphone permission.</Text>
  </View>}
 {activeTab==="account"&&<> 
  <View style={s.hero}>
