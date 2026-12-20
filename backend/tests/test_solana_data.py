@@ -64,7 +64,34 @@ class SolanaWalletHelperTests(unittest.TestCase):
         self.assertEqual(result["portfolioValueUsd"], 14)
         self.assertEqual(result["pricedTokenCount"], 1)
         self.assertEqual(result["unpricedTokenCount"], 0)
+        self.assertEqual(result["unpricedAssetCount"], 0)
+        self.assertTrue(result["portfolioValueComplete"])
+        self.assertEqual(result["priceState"], "LIVE")
         self.assertEqual(result["recentTransactionCount"], 1)
+
+    def test_unpriced_sol_is_counted_in_partial_portfolio_estimate(self):
+        def fake_rpc(method, params):
+            if method == "getBalance":
+                return {"value": 1_000_000_000}
+            if method == "getSignaturesForAddress":
+                return []
+            if method == "getTokenAccountsByOwner":
+                program = params[1]["programId"]
+                return {"value": [token_account("EPjFWdd5AufqSSqeM2q1xzybapC8G4wEGGkZwyTDt1v", "1000000", 6, program)]} if program == TOKEN_PROGRAM else {"value": []}
+            raise AssertionError(method)
+
+        priced_token = "EPjFWdd5AufqSSqeM2q1xzybapC8G4wEGGkZwyTDt1v"
+        with patch.object(wallet, "_rpc", side_effect=fake_rpc), patch.object(
+            wallet, "_market_pairs", return_value={priced_token: {
+                "baseToken": {"symbol": "USDC", "name": "USD Coin"},
+                "priceUsd": "1", "liquidity": {"usd": "100000"},
+            }}
+        ):
+            result = wallet._wallet_snapshot(WALLET)
+        self.assertEqual(result["priceState"], "PARTIAL")
+        self.assertFalse(result["portfolioValueComplete"])
+        self.assertEqual(result["unpricedAssetCount"], 1)
+        self.assertEqual(result["portfolioValueUsd"], 1)
 
     def test_wallet_cache_marks_data_cached(self):
         payload = {"ok": True, "address": WALLET, "dataState": "LIVE"}
