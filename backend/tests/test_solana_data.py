@@ -61,8 +61,8 @@ class SolanaWalletHelperTests(unittest.TestCase):
         self.assertEqual(result["tokenCount"], 1)
         self.assertAlmostEqual(result["tokenHoldings"][0]["amount"], 5)
         self.assertEqual(result["tokenPortfolioValueUsd"], 10)
-        self.assertIsNone(result["solEstimatedValueUsd"])
-        self.assertEqual(result["portfolioValueUsd"], 10)
+        self.assertEqual(result["solEstimatedValueUsd"], 4)
+        self.assertEqual(result["portfolioValueUsd"], 14)
         self.assertEqual(result["pricedTokenCount"], 1)
         self.assertEqual(result["unpricedTokenCount"], 0)
         self.assertEqual(result["recentTransactionCount"], 1)
@@ -125,7 +125,7 @@ class AccountPortfolioTests(unittest.TestCase):
         self.session_factory = sessionmaker(bind=self.engine)
         self.patches = [
             patch.object(ext, "engine", self.engine),
-            patch.object(ext, "Session", self.session_factory),
+            patch.object(ext, "Session", lambda _engine: self.session_factory()),
             patch.object(ext, "_require_standard"),
         ]
         for item in self.patches:
