@@ -16,7 +16,7 @@ Never commit values. Set them in the Render dashboard.
 | `PAYMENT_MINT` | no | Token mint accepted (default mainnet USDC). |
 | `RATE_LIMIT_PER_MIN`, `RATE_LIMIT_TRADING_PER_MIN` | no | Defaults 120 and 20. |
 
-Not yet implemented (needs owner accounts): `ANTHROPIC_API_KEY` for the Command Center, Expo/EAS project id + FCM/APNs credentials for remote push delivery.
+Owner setup still required: `EXPO_PUBLIC_EAS_PROJECT_ID` in the mobile build environment, an EAS project with FCM/APNs credentials for remote push delivery, and (if a hosted LLM is later selected) an approved AI provider credential. The app can register a device's Expo push token to `/me/push/register`; this alone does not send event notifications.
 
 ## Payment flow (USDC on Solana, Solana Pay reference)
 1. App calls `POST /billing/invoice` -> receives `reference`, `pay_to`, `amount`.
