@@ -984,7 +984,7 @@ function BiometricGate({children}){
  if(locked)return <SafeAreaView style={s.root}><View style={{flex:1,justifyContent:"center",alignItems:"center",padding:24}}><BrandLogo/><Text style={[s.h2,{marginTop:28}]}>HUNTX is locked</Text><Text style={[s.muted,{textAlign:"center",marginTop:8}]}>Authenticate with your device to continue. Your biometric data stays with the operating system.</Text><Pressable disabled={busy} style={s.button} onPress={authenticate}><Text style={s.btnText}>{busy?"VERIFYING…":"UNLOCK HUNTX"}</Text></Pressable><Text style={s.scanStatus}>{message}</Text></View></SafeAreaView>;
  return typeof children==="function"?children({enabled,enable,disable}):children;
 }
-export default function App(){return <StartupErrorBoundary><BiometricGate>{({enabled,enable,disable})=><PhantomProvider config={phantomConfig}><AppContent biometricEnabled={enabled} onEnableBiometric={enable} onDisableBiometric={disable}/></PhantomProvider>}</BiometricGate></StartupErrorBoundary>;}}
+export default function App(){return <StartupErrorBoundary><BiometricGate>{({enabled,enable,disable})=><PhantomProvider config={phantomConfig}><AppContent biometricEnabled={enabled} onEnableBiometric={enable} onDisableBiometric={disable}/></PhantomProvider>}</BiometricGate></StartupErrorBoundary>;}
 
 const spider=StyleSheet.create({
  container:{width:100,height:94,alignItems:"center",justifyContent:"center"},
