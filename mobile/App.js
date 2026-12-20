@@ -303,8 +303,9 @@ function AppContent(){
  useEffect(()=>{if(!selectedTrade){setTradeCandles([]);setTradeChartStatus("");return}let active=true;setTradeCandles([]);setTradeChartStatus("Loading real trade candles…");const pool=selectedTrade.pool_address||selectedTrade.poolAddress;const chain=selectedTrade.chain_id||selectedTrade.chainId;if(!pool||!chain){setTradeChartStatus("No indexed pool is linked to this trade.");return()=>{active=false}}const controller=new AbortController();apiFetch("https://huntx-ai-api.onrender.com/crawler/chart/"+encodeURIComponent(chain)+"/"+encodeURIComponent(pool)+"?timeframe="+encodeURIComponent(tradeTimeframe)+"&limit=120",{headers:{Accept:"application/json"},cache:"no-store",signal:controller.signal}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Chart unavailable");return d}).then(d=>{if(active){const rows=(d.candles||[]).filter(c=>[c.open,c.high,c.low,c.close].every(v=>Number.isFinite(Number(v))));setTradeCandles(rows);setTradeChartStatus(rows.length?"REAL "+tradeTimeframe.toUpperCase()+" CANDLES":"No historical candles available.")}}).catch(e=>{if(active)setTradeChartStatus(String(e.message||"Trade chart unavailable"))});return()=>{active=false;controller.abort()}},[selectedTrade,tradeTimeframe]);
  const portfolioValue=portfolio.reduce((sum,item)=>sum+(Number(item.amount)||0)*(Number(item.priceUsd)||0),0);
  const allowed=paid||trial;
- const marketFilteredTokens=crawlerTokens.filter(t=>marketMode==="gain"?t.change24h!=null&&Number.isFinite(Number(t.change24h))&&Number(t.change24h)>0:marketMode==="loss"?t.change24h!=null&&Number.isFinite(Number(t.change24h))&&Number(t.change24h)<0:(t.isNew===true||(t.ageMinutes!=null&&Number.isFinite(Number(t.ageMinutes))&&Number(t.ageMinutes)<=1440)));
- const marketRows=marketFilteredTokens.slice(0,30);
+ const marketFilteredTokens=crawlerTokens.filter(t=>marketMode==="gain"?t.change24h!=null&&Number.isFinite(Number(t.change24h))&&Number(t.change24h)>0:marketMode==="loss"?t.change24h!=null&&Number.isFinite(Number(t.change24h))&&Number(t.change24h)<0:marketMode==="new"?(t.isNew===true||(t.ageMinutes!=null&&Number.isFinite(Number(t.ageMinutes))&&Number(t.ageMinutes)<=1440)):marketMode==="trending"?Number.isFinite(Number(t.volume24h))&&Number(t.volume24h)>0:true);
+ const marketSortedTokens=marketFilteredTokens.slice().sort((a,b)=>marketMode==="gain"?Number(b.change24h)-Number(a.change24h):marketMode==="loss"?Number(a.change24h)-Number(b.change24h):marketMode==="new"?Number(a.ageMinutes??999999)-Number(b.ageMinutes??999999):marketMode==="trending"?Number(b.volume24h||0)-Number(a.volume24h||0):Number(b.opportunityScore||0)-Number(a.opportunityScore||0));
+ const marketRows=marketSortedTokens.slice(0,30);
 
  async function analyzeWallet(){
    if(!allowed){setWalletStatus("Your 10-day trial has ended. Subscribe to restore wallet analysis.");return}
@@ -453,13 +454,14 @@ function AppContent(){
    try{
      const base="https://huntx-ai-api.onrender.com/crawler/";
      const url=spiderQuery.trim()?base+"search?q="+encodeURIComponent(spiderQuery.trim())+"&chain=all&limit=80":activeMode==="new"?base+"new-launches?limit=80&chain=all&max_age_hours=24":base+"scan?limit=80&chain=all";
-     const response=await fetch(url,{headers:{Accept:"application/json"},signal:controller.signal});
+     const response=await apiFetch(url,{headers:{Accept:"application/json"},cache:"no-store",signal:controller.signal});
      const data=await response.json();
      if(!response.ok)throw new Error(data.detail||"Crawler API HTTP "+response.status);
      if(data.ok===false)throw new Error(data.detail||"No public discovery feeds responded");
      const rows=Array.isArray(data.tokens)?data.tokens:[];
      setTokens(rows);
-     setCrawlerStatus("LIVE "+(spiderQuery.trim()?"TOKEN SEARCH":"MULTI-CHAIN SCAN")+" · "+rows.length+" TOKENS · "+(data.sourceCount??"")+" FEEDS · "+(data.durationMs??"")+"ms");
+     const state=data.cacheHit?"CACHED":(data.dataState||"LIVE");
+     setCrawlerStatus(state+" "+(spiderQuery.trim()?"TOKEN SEARCH":activeMode==="new"?"NEW-LAUNCH SCAN":"MULTI-CHAIN SCAN")+" · "+rows.length+" TOKENS · "+(data.sourceCount??"")+" FEEDS · "+(data.durationMs??"")+"ms");
    }catch(error){
      const message=error.name==="AbortError"?"API request timed out after 45 seconds":String(error.message||"Unknown crawler error");
      setCrawlerStatus("CRAWLER ERROR · "+message);
@@ -475,14 +477,14 @@ function AppContent(){
    if(!pool){setChartStatus("No indexed liquidity pool is available for this token yet.");return()=>{active=false}}
    const url="https://huntx-ai-api.onrender.com/crawler/chart/"+encodeURIComponent(selectedToken.chainId)+"/"+encodeURIComponent(pool)+"?timeframe="+encodeURIComponent(selectedTimeframe)+"&limit=120";
    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),25000);
-   fetch(url,{headers:{Accept:"application/json"},cache:"no-store",signal:controller.signal})
+   apiFetch(url,{headers:{Accept:"application/json"},cache:"no-store",signal:controller.signal})
     .then(async response=>{const data=await response.json();if(!response.ok)throw new Error(data.detail||"Chart feed HTTP "+response.status);return data})
-    .then(data=>{if(!active)return;const rows=(data.candles||[]).filter(c=>[c.open,c.high,c.low,c.close].every(v=>Number.isFinite(Number(v))));setChartCandles(rows);setChartStatus(rows.length?"REAL "+selectedTimeframe.toUpperCase()+" HISTORY · "+rows.length+" CANDLES":"No completed "+selectedTimeframe+" candle history is available for this pool yet.")})
+    .then(data=>{if(!active)return;const rows=(data.candles||[]).filter(c=>[c.open,c.high,c.low,c.close].every(v=>Number.isFinite(Number(v))));setChartCandles(rows);const state=data.stale?"DELAYED":data.cacheHit?"CACHED":(data.dataState||"LIVE");setChartStatus(rows.length?state+" · REAL "+selectedTimeframe.toUpperCase()+" HISTORY · "+rows.length+" CANDLES":"No completed "+selectedTimeframe+" candle history is available for this pool yet.")})
     .catch(error=>{if(active)setChartStatus(error.name==="AbortError"?"Chart request timed out after 25 seconds":String(error.message||"Historical chart feed unavailable."))})
     .finally(()=>clearTimeout(timeout));
    return()=>{active=false;clearTimeout(timeout);controller.abort()};
  },[selectedToken,selectedTimeframe]);
- useEffect(()=>{if(!allowed)return;scanSpider();const timer=setInterval(()=>{if(!spiderQuery.trim())scanSpider()},90000);return()=>clearInterval(timer)},[allowed]);
+ useEffect(()=>{if(!allowed||!authToken)return;scanSpider();const timer=setInterval(()=>{if(!spiderQuery.trim())scanSpider()},90000);return()=>clearInterval(timer)},[allowed,authToken]);
  useEffect(()=>{
    if(!selectedToken)return;
    const subscription=BackHandler.addEventListener("hardwareBackPress",()=>{
@@ -502,10 +504,10 @@ function AppContent(){
   <SpiderRadar tokens={crawlerTokens} mode="token" status={crawlerStatus} busy={crawlerBusy}/>
   <View style={s.searchRow}><TextInput value={spiderQuery} onChangeText={setSpiderQuery} placeholder="Search token / contract" placeholderTextColor="#68839a" style={[s.input,{flex:1,marginBottom:0,marginTop:10}]}/><Pressable style={[s.scanButton,crawlerBusy&&{opacity:.55}]} disabled={crawlerBusy} onPress={scanSpider}><Text style={s.btnText}>{crawlerBusy?"…":"SCAN"}</Text></Pressable></View>
   <View style={{flexDirection:"row",gap:7,marginVertical:12}}>
-   {[["gain","GAINERS"],["loss","LOSERS"],["new","NEW"]].map(([mode,label])=><Pressable key={mode} onPress={()=>{setMarketMode(mode);setSelectedToken(null);scanSpider(mode)}} style={{flex:1,minWidth:0,paddingVertical:10,paddingHorizontal:3,borderRadius:13,borderWidth:1,borderColor:marketMode===mode?"#9b72ff":"#1b354a",backgroundColor:marketMode===mode?"#9b72ff":"#071827",alignItems:"center",justifyContent:"center",shadowColor:marketMode===mode?"#9b72ff":"#000",shadowOpacity:marketMode===mode?.35:0,shadowRadius:8,elevation:marketMode===mode?2:0}}><Text numberOfLines={1} adjustsFontSizeToFit style={{fontSize:9,fontWeight:"900",color:marketMode===mode?"#04101f":"#9bb5c8"}}>{label}</Text></Pressable>)}
+   {[["gain","GAINERS"],["loss","LOSERS"],["new","NEW"],["trending","TRENDING"],["discover","DISCOVERY"]].map(([mode,label])=><Pressable key={mode} onPress={()=>{setMarketMode(mode);setSelectedToken(null);scanSpider(mode)}} style={{flex:1,minWidth:0,paddingVertical:10,paddingHorizontal:3,borderRadius:13,borderWidth:1,borderColor:marketMode===mode?"#9b72ff":"#1b354a",backgroundColor:marketMode===mode?"#9b72ff":"#071827",alignItems:"center",justifyContent:"center",shadowColor:marketMode===mode?"#9b72ff":"#000",shadowOpacity:marketMode===mode?.35:0,shadowRadius:8,elevation:marketMode===mode?2:0}}><Text numberOfLines={1} adjustsFontSizeToFit style={{fontSize:9,fontWeight:"900",color:marketMode===mode?"#04101f":"#9bb5c8"}}>{label}</Text></Pressable>)}
   </View>
   <View style={{flexDirection:"row",flexWrap:"wrap",justifyContent:"center",gap:9,minHeight:95}}>
-   {marketRows.slice().sort((a,b)=>marketMode==="gain"?Number(b.change24h)-Number(a.change24h):marketMode==="loss"?Number(a.change24h)-Number(b.change24h):Number(a.ageMinutes??999999)-Number(b.ageMinutes??999999)).map((t,i)=>{
+   {marketRows.map((t,i)=>{
     const selected=selectedToken&&selectedToken.chainId===t.chainId&&selectedToken.tokenAddress===t.tokenAddress;
     const positive=Number(t.change24h)>=0;
     const tone=marketMode==="loss"?"#ff5575":marketMode==="new"?"#55dfff":"#00e6a0";
@@ -524,7 +526,7 @@ function AppContent(){
     <View style={{flex:1}}><Text style={s.feature}>{selectedToken.symbol||selectedToken.name}</Text><Text style={s.mutedSmall}>{selectedToken.chainId} · {selectedToken.name||"Token"}</Text></View>
     <Pressable onPress={()=>setSelectedToken(null)}><Text style={{color:"#b8d8ff",fontWeight:"900"}}>CLOSE ✕</Text></Pressable>
    </View>
-   <Text style={[s.mutedSmall,{marginTop:8}]}>Price {selectedToken.priceUsd?"$"+Number(selectedToken.priceUsd).toPrecision(7):"Not indexed"} · 24h {selectedToken.change24h==null?"—":Number(selectedToken.change24h).toFixed(2)+"%"} · Liquidity {selectedToken.liquidityUsd?"$"+Number(selectedToken.liquidityUsd).toLocaleString():"—"}</Text>
+   <Text style={[s.mutedSmall,{marginTop:8}]}>Price {selectedToken.priceUsd?"$"+Number(selectedToken.priceUsd).toPrecision(7):"Not indexed"} · 24h {selectedToken.change24h==null?"—":Number(selectedToken.change24h).toFixed(2)+"%"} · Liquidity {selectedToken.liquidityUsd?"$"+Number(selectedToken.liquidityUsd).toLocaleString():"—"} · Volume {selectedToken.volume24h?"$"+Number(selectedToken.volume24h).toLocaleString():"—"}</Text>
    <View style={{flexDirection:"row",flexWrap:"wrap",gap:5,marginTop:12}}>
     {["1m","5m","15m","30m","1h","4h","12h","1d"].map(frame=><Pressable key={frame} onPress={()=>setSelectedTimeframe(frame)} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:7,borderWidth:1,borderColor:selectedTimeframe===frame?"#9b72ff":"#24435a",backgroundColor:selectedTimeframe===frame?"#33245a":"#071827"}}><Text style={{color:"#d9f6ff",fontSize:10,fontWeight:"900"}}>{frame}</Text></Pressable>)}
    </View>
