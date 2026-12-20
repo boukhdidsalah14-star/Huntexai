@@ -3,10 +3,15 @@
 ## Scope
 This integration powers the existing HUNTX market screen and original spider crawler. It does not replace or modify the crawler's visual design.
 
+## Supported chains
+Market Intelligence is restricted to **Ethereum mainnet** and **Solana**. Ethereum is normalized to the DexScreener chain ID `ethereum` and GeckoTerminal network slug `eth`; Solana uses `solana` on both providers. Ethereum L2s and all other networks are intentionally excluded.
+
+The scanner requests newest and trending pools for both supported networks on every scan. Broad DexScreener profile, boost, keyword and pair-search feeds are filtered before tokens are admitted to the market result. Exact-token enrichment is then requested only for supported-chain token addresses. Cross-provider search applies the same allowlist, and chart endpoints reject unsupported chain identifiers. The API reports the supported chain list and network coverage explicitly.
+
 ## Live sources
-- DexScreener public token profiles, boosts, broad Solana/memecoin pair search, and exact-token pair enrichment.
-- GeckoTerminal public newest-pool and trending-pool feeds across the sampled networks, plus pool OHLCV history.
-- Optional Birdeye trending provider when `BIRDEYE_API_KEY` is configured; current mobile multi-chain market discovery remains sourced from the crawler's public feeds.
+- DexScreener public token profiles, boosts, broad memecoin pair search, and exact-token pair enrichment, filtered to Ethereum and Solana.
+- GeckoTerminal newest-pool and trending-pool feeds for Ethereum and Solana, plus pool OHLCV history.
+- Optional Birdeye trending provider when `BIRDEYE_API_KEY` is configured; it is not used to expand the supported-chain allowlist.
 
 ## Mobile market sections
 - **Gainers:** positive reported 24-hour price change and at least $5,000 reported liquidity, ranked highest first.
