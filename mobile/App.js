@@ -296,7 +296,18 @@ function AppContent(){
      if(v){setMaxTradeUsd(Number(v.max_trade_usd));setMaxOpenPositions(Number(v.max_open_positions));setDailyLossLimitUsd(Number(v.daily_loss_limit_usd));setDailyProfitTargetUsd(Number(v.daily_profit_target_usd));await AsyncStorage.setItem("huntx_risk_settings_v1",JSON.stringify({maxTradeUsd:Number(v.max_trade_usd),maxOpenPositions:Number(v.max_open_positions),dailyLossLimitUsd:Number(v.daily_loss_limit_usd),dailyProfitTargetUsd:Number(v.daily_profit_target_usd)}));setRiskSettingsSaved(true);setRiskSettingsScope("ACCOUNT SYNC");}
    }catch(e){setRiskSettingsScope(String(e.message||"ACCOUNT RISK SETTINGS NOT SYNCED"));}
  }
- async function savePortfolio(next){setPortfolio(next);try{await AsyncStorage.setItem("huntx_portfolio_v1",JSON.stringify(next));setPortfolioStatus("PORTFOLIO SAVED ON THIS DEVICE");}catch(e){setPortfolioStatus("Could not save portfolio on this device.");}}
+ async function savePortfolio(next){
+   setPortfolio(next);
+   try{
+     await AsyncStorage.setItem("huntx_portfolio_v1",JSON.stringify(next));
+     if(authToken){
+       const items=next.map(item=>({chainId:item.chainId,tokenAddress:item.tokenAddress,symbol:item.symbol,name:item.name,logo:item.logo,amount:Number(item.amount),priceUsd:item.priceUsd==null?null:Number(item.priceUsd),change24h:item.change24h==null?null:Number(item.change24h)}));
+       const response=await fetch("https://huntx-ai-api.onrender.com/me/portfolio",{method:"PUT",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({items})});
+       const data=await response.json();if(!response.ok)throw new Error(data.detail||"Account portfolio sync failed");
+       setPortfolioStatus("PORTFOLIO SAVED · ACCOUNT SYNC");
+     }else setPortfolioStatus("PORTFOLIO SAVED ON THIS DEVICE · SIGN IN TO SYNC");
+   }catch(e){setPortfolioStatus(String(e.message||"Could not save portfolio."));}
+ }
  async function apiFetch(url,options={}){
    const headers={Accept:"application/json",...(options.headers||{})};
    if(authToken)headers.Authorization="Bearer "+authToken;
@@ -351,6 +362,49 @@ function AppContent(){
  function setAssistantPersona(value){setAssistantIdentity(value);saveAssistantPreferences(value,assistantLanguage);}
  function setAssistantLang(value){setAssistantLanguage(value);saveAssistantPreferences(assistantIdentity,value);}
 
+ useEffect(()=>{
+   if(!authToken)return;
+   let active=true;
+   (async()=>{
+     try{
+       const response=await fetch("https://huntx-ai-api.onrender.com/me/portfolio",{headers:{Authorization:"Bearer "+authToken,Accept:"application/json"},cache:"no-store"});
+       const data=await response.json();if(!response.ok)throw new Error(data.detail||"Account portfolio unavailable");
+       if(!active)return;
+       if(Array.isArray(data.items)&&data.items.length){
+         const rows=data.items.map(item=>({...item,key:String(item.chainId)+":"+String(item.tokenAddress).toLowerCase()}));
+         setPortfolio(rows);await AsyncStorage.setItem("huntx_portfolio_v1",JSON.stringify(rows));
+         setPortfolioStatus("ACCOUNT PORTFOLIO SYNC · "+rows.length+" HOLDINGS");
+       }else if(portfolio.length){
+         const items=portfolio.map(item=>({chainId:item.chainId,tokenAddress:item.tokenAddress,symbol:item.symbol,name:item.name,logo:item.logo,amount:Number(item.amount),priceUsd:item.priceUsd==null?null:Number(item.priceUsd),change24h:item.change24h==null?null:Number(item.change24h)}));
+         const saved=await fetch("https://huntx-ai-api.onrender.com/me/portfolio",{method:"PUT",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({items})});
+         if(!saved.ok){const error=await saved.json();throw new Error(error.detail||"Could not migrate local portfolio");}
+         setPortfolioStatus("LOCAL PORTFOLIO MIGRATED TO YOUR ACCOUNT");
+       }else setPortfolioStatus("ACCOUNT PORTFOLIO READY · NO HOLDINGS SAVED");
+     }catch(error){if(active)setPortfolioStatus(String(error.message||"Account portfolio sync unavailable"));}
+   })();
+   return()=>{active=false};
+ },[authToken]);
+ 
+ async function syncConnectedWalletPortfolio(){
+   const address=addresses?.find?.(x=>x?.solana)?.solana||addresses?.[0]?.solana||"";
+   if(!address){setPortfolioStatus("CONNECT PHANTOM FIRST · NO SOLANA WALLET ADDRESS FOUND");return;}
+   setPortfolioBusy(true);setPortfolioStatus("READING CONNECTED PHANTOM WALLET ON SOLANA…");
+   try{
+     const response=await fetch("https://huntx-ai-api.onrender.com/wallet/solana/"+encodeURIComponent(address),{headers:{Authorization:"Bearer "+authToken,Accept:"application/json"},cache:"no-store"});
+     const data=await response.json();if(!response.ok)throw new Error(data.detail||"Wallet portfolio unavailable");
+     const rows=[];
+     if(Number(data.solBalance)>0)rows.push({key:"solana:so11111111111111111111111111111111111111112",chainId:"solana",tokenAddress:"So11111111111111111111111111111111111111112",symbol:"SOL",name:"Solana",logo:null,amount:Number(data.solBalance),priceUsd:data.solPriceUsd==null?null:Number(data.solPriceUsd),addedAt:Date.now()});
+     for(const item of data.tokenHoldings||[]){
+       if(!item.mint||!(Number(item.amount)>0))continue;
+       rows.push({key:"solana:"+String(item.mint).toLowerCase(),chainId:"solana",tokenAddress:item.mint,symbol:item.symbol||item.name||item.mint.slice(0,6),name:item.name||item.symbol||"Solana token",logo:item.logo||null,amount:Number(item.amount),priceUsd:item.priceUsd==null?null:Number(item.priceUsd),change24h:item.change24h==null?null:Number(item.change24h),addedAt:Date.now()});
+     }
+     await savePortfolio(rows);
+     setWalletData(data);setWalletAddress(address);
+     setPortfolioStatus("PHANTOM WALLET SYNCED · "+rows.length+" ASSETS · ESTIMATED VALUE "+(data.portfolioValueUsd==null?"PARTIAL":"$"+Number(data.portfolioValueUsd).toFixed(2)));
+   }catch(error){setPortfolioStatus(String(error.message||"Could not sync Phantom wallet holdings"));}
+   finally{setPortfolioBusy(false);}
+ }
+ 
  async function addPortfolioAsset(){
    if(!allowed){setPortfolioStatus("Your 10-day trial has ended. Subscribe to restore portfolio access.");return}
    const query=portfolioSymbol.trim(),amount=Number(portfolioAmount);
@@ -638,13 +692,13 @@ function AppContent(){
    <Text style={s.scanStatus}>{walletStatus||"WALLET CRAWLER · READY FOR PUBLIC ADDRESS"}</Text>
    <SpiderRadar mode="wallet" status={walletStatus} busy={walletBusy} records={walletData?[...(walletData.tokenHoldings||[]),...(walletData.recentTransactions||[])]:[]}/>
    {walletData&&<>
-    <View style={s.walletStats}><View style={s.walletStat}><Text style={s.walletStatValue}>{Number(walletData.solBalance).toFixed(4)}</Text><Text style={s.mutedSmall}>SOL balance</Text></View><View style={s.walletStat}><Text style={s.walletStatValue}>{walletData.tokenCount}</Text><Text style={s.mutedSmall}>Token holdings</Text></View><View style={s.walletStat}><Text style={s.walletStatValue}>{"$"+Number(walletData.tokenPortfolioValueUsd||0).toFixed(0)}</Text><Text style={s.mutedSmall}>Token value</Text></View></View>
+    <View style={s.walletStats}><View style={s.walletStat}><Text style={s.walletStatValue}>{Number(walletData.solBalance).toFixed(4)}</Text><Text style={s.mutedSmall}>SOL balance</Text></View><View style={s.walletStat}><Text style={s.walletStatValue}>{walletData.tokenCount}</Text><Text style={s.mutedSmall}>Token holdings</Text></View><View style={s.walletStat}><Text style={s.walletStatValue}>{"$"+Number(walletData.portfolioValueUsd??walletData.tokenPortfolioValueUsd??0).toFixed(0)}</Text><Text style={s.mutedSmall}>Token value</Text></View></View>
     <Text style={s.section}>TOKEN HOLDINGS</Text>{(walletData.tokenHoldings||[]).slice(0,12).map(t=><View key={t.mint} style={s.row}>{t.logo?<Image source={{uri:t.logo}} style={{width:28,height:28,borderRadius:14,marginRight:8}}/>:null}<Text style={s.feature}>{t.symbol||t.mint.slice(0,6)+"…"+t.mint.slice(-4)}</Text><Text style={s.status}>{t.estimatedValueUsd!=null?"$"+Number(t.estimatedValueUsd).toFixed(2):Number(t.amount).toLocaleString()}</Text></View>)}
     <Text style={s.section}>RECENT TRANSACTIONS</Text>{(walletData.recentTransactions||[]).slice(0,8).map(t=><View key={t.signature} style={s.row}><Text style={s.feature}>{String(t.signature||"").slice(0,8)}…{String(t.signature||"").slice(-6)}</Text><Text style={[s.status,{color:t.success?"#00e6a0":"#ff6680"}]}>{t.success?"CONFIRMED":"FAILED"}</Text></View>)}
     <Text style={s.mutedSmall}>{walletData.notice}</Text>
    </>}
   </View>
-   <View style={s.hero}><Text style={s.h2}>Portfolio Intelligence</Text><Text style={s.muted}>Track your token quantities and estimated value using available live DEX prices. Holdings are stored locally on this device; this is not connected to an exchange or wallet.</Text><Text style={s.section}>ESTIMATED PORTFOLIO VALUE</Text><Text style={{color:"#dffaff",fontSize:28,fontWeight:"900"}}>{"$"+portfolioValue.toLocaleString(undefined,{maximumFractionDigits:2})}</Text><TextInput value={portfolioSymbol} onChangeText={setPortfolioSymbol} autoCapitalize="none" placeholder="Token name, ticker or contract address" placeholderTextColor="#68839a" style={s.input}/><TextInput value={portfolioAmount} onChangeText={setPortfolioAmount} keyboardType="decimal-pad" placeholder="Quantity held" placeholderTextColor="#68839a" style={s.input}/><Pressable style={[s.button,portfolioBusy&&{opacity:.55}]} disabled={portfolioBusy} onPress={addPortfolioAsset}><Text style={s.btnText}>{portfolioBusy?"WORKING…":"ADD HOLDING"}</Text></Pressable><Pressable style={[s.button,{backgroundColor:"#15354b",marginTop:10}]} disabled={portfolioBusy||!portfolio.length} onPress={refreshPortfolio}><Text style={[s.btnText,{color:"#bcefff"}]}>REFRESH MARKET PRICES</Text></Pressable><Text style={s.scanStatus}>{portfolioStatus}</Text>{portfolio.map(item=><View key={item.key} style={s.tokenRow}>{item.logo?<Image source={{uri:item.logo}} style={{width:34,height:34,borderRadius:17}}/>:<View style={s.tokenLogo}><Text style={s.check}>✦</Text></View>}<View style={{flex:1}}><Text style={s.feature}>{item.symbol}</Text><Text style={s.mutedSmall}>{item.chainId} · {Number(item.amount).toLocaleString()} units</Text></View><View style={{alignItems:"flex-end"}}><Text style={s.status}>{"$"+(Number(item.amount)*Number(item.priceUsd)).toLocaleString(undefined,{maximumFractionDigits:2})}</Text><Pressable onPress={()=>savePortfolio(portfolio.filter(x=>x.key!==item.key))}><Text style={{color:"#ff7890",fontSize:10,marginTop:5}}>REMOVE</Text></Pressable></View></View>)}{!portfolio.length&&<Text style={s.mutedSmall}>No holdings yet. Add a token to start tracking it.</Text>}<Text style={s.mutedSmall}>Values are estimates from indexed DEX prices and may be stale, incomplete or unavailable. No cost basis or profit/loss history is calculated yet.</Text></View>
+   <View style={s.hero}><Text style={s.h2}>Portfolio Intelligence</Text><Text style={s.muted}>Track your token quantities and estimated value using available live DEX prices. Holdings are stored locally on this device; this is not connected to an exchange or wallet.</Text><Text style={s.section}>ESTIMATED PORTFOLIO VALUE</Text><Text style={{color:"#dffaff",fontSize:28,fontWeight:"900"}}>{"$"+portfolioValue.toLocaleString(undefined,{maximumFractionDigits:2})}</Text><TextInput value={portfolioSymbol} onChangeText={setPortfolioSymbol} autoCapitalize="none" placeholder="Token name, ticker or contract address" placeholderTextColor="#68839a" style={s.input}/><TextInput value={portfolioAmount} onChangeText={setPortfolioAmount} keyboardType="decimal-pad" placeholder="Quantity held" placeholderTextColor="#68839a" style={s.input}/><Pressable style={[s.button,portfolioBusy&&{opacity:.55}]} disabled={portfolioBusy} onPress={addPortfolioAsset}><Text style={s.btnText}>{portfolioBusy?"WORKING…":"ADD HOLDING"}</Text></Pressable><Pressable style={[s.button,{backgroundColor:"#15354b",marginTop:10}]} disabled={portfolioBusy||!portfolio.length} onPress={refreshPortfolio}><Text style={[s.btnText,{color:"#bcefff"}]}>REFRESH MARKET PRICES</Text></Pressable><Pressable style={[s.button,{backgroundColor:"#172447",marginTop:10}]} disabled={portfolioBusy} onPress={syncConnectedWalletPortfolio}><Text style={[s.btnText,{color:"#c9d7ff"}]}>{portfolioBusy?"SYNCING WALLET…":"SYNC CONNECTED PHANTOM WALLET"}</Text></Pressable><Text style={s.scanStatus}>{portfolioStatus}</Text>{portfolio.map(item=><View key={item.key} style={s.tokenRow}>{item.logo?<Image source={{uri:item.logo}} style={{width:34,height:34,borderRadius:17}}/>:<View style={s.tokenLogo}><Text style={s.check}>✦</Text></View>}<View style={{flex:1}}><Text style={s.feature}>{item.symbol}</Text><Text style={s.mutedSmall}>{item.chainId} · {Number(item.amount).toLocaleString()} units</Text></View><View style={{alignItems:"flex-end"}}><Text style={s.status}>{"$"+(Number(item.amount)*Number(item.priceUsd)).toLocaleString(undefined,{maximumFractionDigits:2})}</Text><Pressable onPress={()=>savePortfolio(portfolio.filter(x=>x.key!==item.key))}><Text style={{color:"#ff7890",fontSize:10,marginTop:5}}>REMOVE</Text></Pressable></View></View>)}{!portfolio.length&&<Text style={s.mutedSmall}>No holdings yet. Add a token to start tracking it.</Text>}<Text style={s.mutedSmall}>Values are estimates from indexed DEX prices and may be stale, incomplete or unavailable. No cost basis or profit/loss history is calculated yet.</Text></View>
 
  </>}
  {activeTab==="twitter"&&<>
