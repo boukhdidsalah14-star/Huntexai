@@ -30,6 +30,10 @@ class IntentTests(unittest.TestCase):
         self.assertEqual(ai.parse_intent("Pause automated trading")["intent"], "pause_trading")
         self.assertEqual(ai.parse_intent("blah")["intent"], "unknown")
         self.assertEqual(ai.parse_intent("  ")["intent"], "empty")
+        self.assertEqual(ai.parse_intent("Analyse le marché")["intent"], "market_briefing")
+        self.assertEqual(ai.parse_intent("Nouveaux tokens")["intent"], "new_launches")
+        self.assertEqual(ai.parse_intent("حلل السوق")["intent"], "market_briefing")
+        self.assertEqual(ai.parse_intent("أوقف التداول")["intent"], "emergency_stop")
 
     def test_trade_words_are_always_refused_even_with_an_address(self):
         for text in ("buy " + MINT, "sell everything", "swap SOL for BONK", "HUNTX please ape into " + MINT):
