@@ -14,6 +14,8 @@ class IntelligenceApiAccessTests(unittest.TestCase):
 
     def test_wallet_routes_require_standard_entitlement(self):
         self.assert_route_is_gated("/wallet/solana/{address}")
+        self.assert_route_is_gated("/wallet/token/solana/{mint}")
+        self.assert_route_is_gated("/me/portfolio")
 
     def assert_route_is_gated(self, path):
         route = next((r for r in app.routes if getattr(r, "path", None) == path), None)
