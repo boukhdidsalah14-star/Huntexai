@@ -4,8 +4,8 @@
 This integration powers the existing HUNTX market screen and original spider crawler. It does not replace or modify the crawler's visual design.
 
 ## Live sources
-- DexScreener public token profiles, boosts, pair search, and exact-token pair enrichment.
-- GeckoTerminal public newest-pool feeds and pool OHLCV history.
+- DexScreener public token profiles, boosts, broad Solana/memecoin pair search, and exact-token pair enrichment.
+- GeckoTerminal public newest-pool and trending-pool feeds across the sampled networks, plus pool OHLCV history.
 - Optional Birdeye trending provider when `BIRDEYE_API_KEY` is configured; current mobile multi-chain market discovery remains sourced from the crawler's public feeds.
 
 ## Mobile market sections
