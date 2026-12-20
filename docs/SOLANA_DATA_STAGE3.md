@@ -19,7 +19,7 @@ All wallet and token endpoints are behind the standard account/trial entitlement
 - Token market quotes: public DexScreener Solana token-pair endpoint.
 - Wallet scans request both the SPL Token Program and Token-2022 Program. If one token program is temporarily unavailable, the other can still return partial holdings; if both fail, the API reports unavailable instead of an empty wallet.
 - Wallet snapshots are cached briefly and marked `CACHED`; live RPC snapshots are marked `LIVE`.
-- USD valuations are estimates and only include holdings with a current DEX quote. Unpriced holdings are counted and excluded from the estimate. SOL is included only when a wrapped-SOL market quote is available.
+- USD valuations are estimates and only include holdings with a current DEX quote. Unpriced holdings, including native SOL when no wrapped-SOL quote is available, are counted and excluded from the estimate. The API labels quote coverage LIVE, PARTIAL or UNAVAILABLE and marks whether the estimate is complete.
 - Token concentration is explicitly labelled as the largest ten token accounts, not beneficial owners. Pool and exchange accounts can appear in that set.
 
 ## Mobile behavior
