@@ -24,7 +24,28 @@ class MarketCrawlerStateTests(unittest.TestCase):
                 "name": "Test Token",
                 "icon": "https://example.invalid/test.png",
             }],
-            "_network_directory": {"sampled": [], "total": 0},
+            "broad_solana_search": {"pairs": MarketCrawlerStateTests.pair_rows()},
+            "gecko_trending_pools:solana": {
+                "included": [{
+                    "id": "solana_MintTrending",
+                    "type": "token",
+                    "attributes": {"address": "MintTrending", "name": "Trending Token", "symbol": "TRND", "image_url": "https://example.invalid/trending.png"},
+                }],
+                "data": [{
+                    "id": "solana_PoolTrending",
+                    "attributes": {
+                        "address": "PoolTrending",
+                        "pool_created_at": "2026-12-19T00:00:00Z",
+                        "base_token_price_usd": "0.5",
+                        "price_change_percentage": {"h24": "9"},
+                        "volume_usd": {"h24": "70000"},
+                        "reserve_in_usd": "25000",
+                        "transactions": {"h1": {"buys": 4, "sells": 2}, "h24": {"buys": 20, "sells": 10}},
+                    },
+                    "relationships": {"base_token": {"data": {"id": "solana_MintTrending"}}},
+                }],
+            },
+            "_network_directory": {"sampled": ["solana"], "total": 10},
         }, {})
 
     @staticmethod
@@ -57,6 +78,18 @@ class MarketCrawlerStateTests(unittest.TestCase):
         self.assertEqual(token["pairAddress"], "PoolForMarketTest")
         self.assertEqual(token["priceUsd"], "0.25")
         self.assertIn("latest_profiles", token["sources"])
+
+    def test_scan_includes_broad_search_and_gecko_trending_pool_results(self):
+        with patch.object(crawler, "_sources", side_effect=self.feeds), patch.object(
+            crawler, "_get", return_value=self.pair_rows()
+        ):
+            result = crawler.scan(limit=80, chain="all", q="")
+        by_address = {token["tokenAddress"]: token for token in result["tokens"]}
+        self.assertIn("MintForMarketTest", by_address)
+        self.assertIn("broad_solana_search", by_address["MintForMarketTest"]["sources"])
+        self.assertIn("MintTrending", by_address)
+        self.assertIn("gecko_trending_pools:solana", by_address["MintTrending"]["sources"])
+        self.assertEqual(by_address["MintTrending"]["pairAddress"], "PoolTrending")
 
     def test_recent_repeat_scan_is_marked_cached(self):
         with patch.object(crawler, "_sources", side_effect=self.feeds), patch.object(
