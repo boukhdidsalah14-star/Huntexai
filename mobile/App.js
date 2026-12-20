@@ -8,6 +8,8 @@ import {SafeAreaView,ScrollView,View,Text,Image,Pressable,TextInput,Linking,Back
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 import * as Notifications from "expo-notifications";
+import * as LocalAuthentication from "expo-local-authentication";
+import Constants from "expo-constants";
 import * as Speech from "expo-speech";
 import {ExpoSpeechRecognitionModule,useSpeechRecognitionEvent} from "expo-speech-recognition";
 import { AppState, Platform } from "react-native";
@@ -103,7 +105,7 @@ function CommandOrb({identity,avatar,listening,busy,speaking}){
  </View>;
 }
 
-function AppContent(){
+function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisableBiometric=async()=>{}}){
  const {phantom,isLoggedIn,addresses,showLoginOptions,logout}=usePhantom();
  const phantomSdkReady=!!process.env.EXPO_PUBLIC_PHANTOM_SDK_KEY;
  const [tradeTokenMint,setTradeTokenMint]=useState("");
@@ -155,6 +157,7 @@ function AppContent(){
  const [riskSettingsSaved,setRiskSettingsSaved]=useState(false),[riskSettingsScope,setRiskSettingsScope]=useState("DEVICE ONLY");
  const [paid,setPaid]=useState(false),[trial,setTrial]=useState(false),[daysLeft,setDaysLeft]=useState(0);
  const [notificationsEnabled,setNotificationsEnabled]=useState(false),[notificationStatus,setNotificationStatus]=useState("NOTIFICATIONS OFF");
+ const [remotePushStatus,setRemotePushStatus]=useState("REMOTE PUSH NOT CONFIGURED");
   const [trialRecommendations,setTrialRecommendations]=useState([]),[trialSignalStatus,setTrialSignalStatus]=useState("TWO DAILY LOCAL-TIME SLOTS · 10:00 AM AND 7:00 PM");
  const [authOpen,setAuthOpen]=useState(false),[authUrl,setAuthUrl]=useState("https://huntx-ai-visual-preview.onrender.com/auth.html");
  const [authToken,setAuthToken]=useState(""),[authUser,setAuthUser]=useState(null),[authStatus,setAuthStatus]=useState("Sign in to start your secure 10-day research trial.");
