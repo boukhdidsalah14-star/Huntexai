@@ -1,6 +1,6 @@
 # HUNTX AI
 
-HUNTX AI is a Ethereum and Solana Android/iOS memecoin research app built with Expo React Native and a FastAPI backend.
+HUNTX AI is an Ethereum and Solana Android/iOS memecoin research app built with Expo React Native and a FastAPI backend.
 
 ## Current app scope
 
