@@ -23,7 +23,6 @@ HEADERS = {"User-Agent": "HUNTX-AI/0.2 (+public market discovery)", "Accept": "a
 TIMEOUT = 9
 _SCAN_CACHE = {"at": 0.0, "payload": None}
 _NETWORK_CACHE = {"at": 0.0, "ids": []}
-_NETWORK_CURSOR = 0
 _CHART_CACHE = {}
 _SUPPORTED_CHAIN_IDS = {"ethereum", "solana"}
 _FALLBACK_NETWORKS = ["solana", "eth"]
@@ -55,12 +54,7 @@ def _get(path: str):
     return _get_url(BASE + path)
 
 def _discover_networks():
-    """Use a bounded rotating set of known public networks.
-
-    Do not block the first user scan on serial pagination of GeckoTerminal's
-    network directory. That directory is slow/rate-limited and is not needed
-    to begin discovering tokens. Rotate the known supported networks instead.
-    """
+    """Query the two explicitly supported GeckoTerminal networks on every scan."""
     global _NETWORK_CURSOR
     now = time.time()
     ids = list(_FALLBACK_NETWORKS)
