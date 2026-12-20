@@ -23,9 +23,25 @@ HEADERS = {"User-Agent": "HUNTX-AI/0.2 (+public market discovery)", "Accept": "a
 TIMEOUT = 9
 _SCAN_CACHE = {"at": 0.0, "payload": None}
 _NETWORK_CACHE = {"at": 0.0, "ids": []}
-_NETWORK_CURSOR = 0
 _CHART_CACHE = {}
-_FALLBACK_NETWORKS = ["solana", "eth", "base", "bsc", "arbitrum", "polygon_pos", "optimism", "avax", "ton", "sui"]
+_SUPPORTED_CHAIN_IDS = {"ethereum", "solana"}
+_FALLBACK_NETWORKS = ["solana", "eth"]
+
+def _normalise_chain_id(chain_id):
+    value = str(chain_id or "").strip().lower()
+    return "ethereum" if value == "eth" else value
+
+def _normalise_chain_filter(chain):
+    value = str(chain or "all").strip().lower()
+    if value in ("", "all"):
+        return "all"
+    value = _normalise_chain_id(value)
+    if value not in _SUPPORTED_CHAIN_IDS:
+        raise HTTPException(400, "HUNTX Market Intelligence supports Ethereum and Solana only.")
+    return value
+
+def _is_supported_chain(chain_id):
+    return _normalise_chain_id(chain_id) in _SUPPORTED_CHAIN_IDS
 
 def _get_url(url: str):
     req = Request(url, headers=HEADERS)
@@ -38,21 +54,12 @@ def _get(path: str):
     return _get_url(BASE + path)
 
 def _discover_networks():
-    """Use a bounded rotating set of known public networks.
-
-    Do not block the first user scan on serial pagination of GeckoTerminal's
-    network directory. That directory is slow/rate-limited and is not needed
-    to begin discovering tokens. Rotate the known supported networks instead.
-    """
+    """Query the two explicitly supported GeckoTerminal networks on every scan."""
     global _NETWORK_CURSOR
     now = time.time()
     ids = list(_FALLBACK_NETWORKS)
-    width = min(5, len(ids))
-    start = _NETWORK_CURSOR % len(ids)
-    chosen = [ids[(start + i) % len(ids)] for i in range(width)]
-    _NETWORK_CURSOR = (start + width) % len(ids)
     _NETWORK_CACHE.update({"at": now, "ids": ids})
-    return chosen, len(ids)
+    return ids, len(ids)
 
 def _sources():
     # Independent public feeds. Failures are isolated so one provider endpoint
@@ -64,6 +71,8 @@ def _sources():
         "pump_fun_search": "/latest/dex/search?q=pump.fun",
         "meme_search": "/latest/dex/search?q=meme",
         "solana_meme_search": "/latest/dex/search?q=solana%20meme",
+        "broad_solana_search": "/latest/dex/search?q=solana",
+        "memecoin_search": "/latest/dex/search?q=memecoin",
     }
     for keyword in ("doge", "inu", "pepe", "frog", "cat", "bonk", "wif", "wojak", "mog", "elon", "trump"):
         paths["meme_keyword_" + keyword] = "/latest/dex/search?q=" + quote(keyword)
@@ -73,8 +82,9 @@ def _sources():
     with ThreadPoolExecutor(max_workers=12) as pool:
         jobs = {pool.submit(_get, path): name for name, path in paths.items()}
         for network in gecko_networks:
-            url = "https://api.geckoterminal.com/api/v2/networks/" + quote(network, safe="") + "/new_pools?page=1"
-            jobs[pool.submit(_get_url, url)] = "gecko_new_pools:" + network
+            base_url = "https://api.geckoterminal.com/api/v2/networks/" + quote(network, safe="")
+            jobs[pool.submit(_get_url, base_url + "/new_pools?page=1")] = "gecko_new_pools:" + network
+            jobs[pool.submit(_get_url, base_url + "/trending_pools?page=1")] = "gecko_trending_pools:" + network
         for future in as_completed(jobs):
             name = jobs[future]
             try:
@@ -170,30 +180,32 @@ def _score_token(t):
 @router.get("/status")
 def crawler_status():
     return {"ok": True, "crawler": "on-demand-public-source-crawler", "sources": [
-        "DexScreener latest token profiles", "DexScreener latest boosts",
-        "DexScreener top boosts", "DexScreener pair search (pump.fun, meme, Solana meme)", "GeckoTerminal newest pools across supported networks"
-    ], "mode": "live scan on request", "lastScan": None}
+        "DexScreener token profiles, boosts and pair search (filtered to Ethereum and Solana)",
+        "GeckoTerminal newest and trending pools on Ethereum and Solana"
+    ], "supportedChains": ["ethereum", "solana"], "mode": "live scan on request", "lastScan": None}
 
 @router.get("/scan")
 def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: str = Query("")):
+    chain = _normalise_chain_filter(chain)
     started = time.time()
     cached = _SCAN_CACHE.get("payload")
     if cached and time.time() - _SCAN_CACHE.get("at", 0.0) < 45:
         cached_tokens = cached.get("tokens", [])
-        if chain.lower() != "all":
-            cached_tokens = [t for t in cached_tokens if str(t.get("chainId", "")).lower() == chain.lower()]
+        if chain != "all":
+            cached_tokens = [t for t in cached_tokens if _normalise_chain_id(t.get("chainId")) == chain]
         if q.strip():
             term = q.strip().lower()
             cached_tokens = [t for t in cached_tokens if term in (str(t.get("name", "")) + " " + str(t.get("symbol", "")) + " " + str(t.get("tokenAddress", ""))).lower()]
-        return {**cached, "count": len(cached_tokens[:limit]), "tokens": cached_tokens[:limit], "cacheHit": True}
+        return {**cached, "count": len(cached_tokens[:limit]), "tokens": cached_tokens[:limit], "cacheHit": True, "dataState": "CACHED"}
     feeds, errors = _sources()
     tokens = {}
     def merge(token, source):
         address = token.get("tokenAddress")
         chain_id = token.get("chainId")
-        if not address or not chain_id:
+        if not address or not _is_supported_chain(chain_id):
             return
-        key = (str(chain_id).lower(), str(address).lower())
+        chain_id = _normalise_chain_id(chain_id)
+        key = (chain_id, str(address).lower())
         existing = tokens.get(key, {})
         # Prefer actual pair market data, but retain profile image/source metadata.
         merged = {**existing, **{k:v for k,v in token.items() if v not in (None, "", {})}}
@@ -207,7 +219,7 @@ def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: st
                 merge(_normalise_profile(p, name), name)
 
     for name, data in feeds.items():
-        if name not in ("pump_fun_search", "meme_search", "solana_meme_search") and not name.startswith("meme_keyword_"):
+        if name not in ("pump_fun_search", "meme_search", "solana_meme_search", "broad_solana_search", "memecoin_search") and not name.startswith("meme_keyword_"):
             continue
         for pair in (data.get("pairs") or []) if isinstance(data, dict) else []:
             merge(_pair_token(pair), name)
@@ -215,7 +227,7 @@ def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: st
     # Merge newest pools from every supported GeckoTerminal network feed.
     gecko_aliases = {"polygon_pos": "polygon", "eth": "ethereum", "avax": "avalanche"}
     for feed_name, gecko in feeds.items():
-        if not feed_name.startswith("gecko_new_pools:") or not isinstance(gecko, dict):
+        if not (feed_name.startswith("gecko_new_pools:") or feed_name.startswith("gecko_trending_pools:")) or not isinstance(gecko, dict):
             continue
         network = feed_name.split(":", 1)[1]
         chain_id = gecko_aliases.get(network, network)
@@ -319,12 +331,14 @@ def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: st
     output.sort(key=lambda t: (t.get("isNew", False), float(t.get("volume24h") or 0)), reverse=True)
     payload = {
         "ok": bool(output) or not errors,
+        "dataState": "LIVE" if output else "UNAVAILABLE",
         "mode": "live_public_data",
         "scannedAt": datetime.now(timezone.utc).isoformat(),
         "durationMs": int((time.time() - started) * 1000),
         "sourceCount": len([k for k in feeds if k != "_network_directory"]),
         "networkCoverage": {"sampledNetworks": (feeds.get("_network_directory") or {}).get("sampled", []),
-                            "discoveredNetworks": (feeds.get("_network_directory") or {}).get("total", 0)},
+                            "discoveredNetworks": (feeds.get("_network_directory") or {}).get("total", 0),
+                            "supportedChains": ["ethereum", "solana"]},
         "sourceErrors": errors,
         "count": len(output),
         "tokens": output,
@@ -334,8 +348,8 @@ def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: st
     _SCAN_CACHE["at"] = time.time()
     _SCAN_CACHE["payload"] = payload
     selected = output
-    if chain.lower() != "all":
-        selected = [t for t in selected if str(t.get("chainId", "")).lower() == chain.lower()]
+    if chain != "all":
+        selected = [t for t in selected if _normalise_chain_id(t.get("chainId")) == chain]
     if q.strip():
         term = q.strip().lower()
         selected = [t for t in selected if term in (str(t.get("name", "")) + " " + str(t.get("symbol", "")) + " " + str(t.get("tokenAddress", ""))).lower()]
@@ -344,7 +358,8 @@ def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: st
 
 @router.get("/search")
 def research_search(q: str = Query(..., min_length=2, max_length=120), chain: str = Query("all"), limit: int = Query(40, ge=1, le=100)):
-    """Cross-provider search over indexed DEX pools; not limited to featured coins."""
+    """Search indexed Ethereum and Solana DEX pools only."""
+    chain = _normalise_chain_filter(chain)
     query = q.strip()
     started = time.time()
     if len(query) < 2:
@@ -368,8 +383,9 @@ def research_search(q: str = Query(..., min_length=2, max_length=120), chain: st
     dex_payload = payloads.get("dexscreener") or {}
     for pair in dex_payload.get("pairs") or []:
         token = _pair_token(pair)
-        if not token.get("tokenAddress") or not token.get("chainId"):
+        if not token.get("tokenAddress") or not _is_supported_chain(token.get("chainId")):
             continue
+        token["chainId"] = _normalise_chain_id(token["chainId"])
         key = _token_key(token)
         changes, volume, liq, txns = token.get("priceChange") or {}, token.get("volume") or {}, token.get("liquidity") or {}, token.get("txns") or {}
         h1 = txns.get("h1") or {}
@@ -391,9 +407,9 @@ def research_search(q: str = Query(..., min_length=2, max_length=120), chain: st
         base_ref = (rels.get("base_token") or {}).get("data") or {}
         network_ref = (rels.get("network") or {}).get("data") or {}
         token_attrs = included_tokens.get(base_ref.get("id"), {})
-        chain_id = network_ref.get("id") or str(pool.get("id") or "").split("_", 1)[0]
+        chain_id = _normalise_chain_id(network_ref.get("id") or str(pool.get("id") or "").split("_", 1)[0])
         address = token_attrs.get("address")
-        if not chain_id or not address:
+        if not _is_supported_chain(chain_id) or not address:
             continue
         changes = attrs.get("price_change_percentage") or {}
         volume = attrs.get("volume_usd") or {}
@@ -448,15 +464,16 @@ def research_search(q: str = Query(..., min_length=2, max_length=120), chain: st
         token["txns1h"] = buys + sells
         token["buySellRatio1h"] = round(buys / max(sells, 1), 2)
         token.update(_score_token(token))
-    if chain.lower() != "all":
-        results = [t for t in results if str(t.get("chainId", "")).lower() == chain.lower()]
+    if chain != "all":
+        results = [t for t in results if _normalise_chain_id(t.get("chainId")) == chain]
     results.sort(key=lambda t: (t.get("opportunityScore", 0), float(t.get("volume24h") or 0)), reverse=True)
     return {
-        "ok": bool(results) or not errors, "query": query, "mode": "multi_provider_live_dex_search",
+        "ok": bool(results) or not errors, "dataState": "LIVE" if results else "UNAVAILABLE", "query": query, "mode": "multi_provider_live_dex_search",
         "count": len(results[:limit]), "sourceCount": len(payloads), "sourceErrors": errors,
         "durationMs": int((time.time()-started)*1000), "scannedAt": datetime.now(timezone.utc).isoformat(),
         "tokens": results[:limit],
-        "notice": "Search combines indexed DexScreener pairs and GeckoTerminal pool search across supported networks. It cannot guarantee every token or chain. Scores are heuristic market research, not forecasts or contract security audits."
+        "networkCoverage": {"supportedChains": ["ethereum", "solana"]},
+        "notice": "Search combines indexed DexScreener pairs and GeckoTerminal pools on Ethereum mainnet and Solana only. It cannot guarantee every token or pool. Scores are heuristic market research, not forecasts or contract security audits."
     }
 
 
@@ -709,10 +726,11 @@ def historical_chart(
 ):
     """Return real GeckoTerminal OHLCV candles at a user-selected timeframe."""
     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,40}", chain_id) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,160}", pool_address):
-        from fastapi import HTTPException
         raise HTTPException(400, "Invalid chain or pool identifier")
-    network_aliases = {"ethereum": "eth", "polygon": "polygon_pos", "avalanche": "avax", "binance-smart-chain": "bsc"}
-    network = network_aliases.get(chain_id.lower(), chain_id.lower())
+    normalized_chain = _normalise_chain_id(chain_id)
+    if normalized_chain not in _SUPPORTED_CHAIN_IDS:
+        raise HTTPException(400, "HUNTX Market Intelligence charts support Ethereum and Solana only.")
+    network = "eth" if normalized_chain == "ethereum" else "solana"
     cache_key = network + ":" + pool_address + ":" + timeframe + ":" + str(limit)
     cached = _CHART_CACHE.get(cache_key)
     if cached and time.time() - cached["at"] < 90:
@@ -743,7 +761,7 @@ def historical_chart(
                     time.sleep(0.45)
         if payload is None:
             if cached:
-                return {**cached["payload"], "cacheHit": True, "stale": True,
+                return {**cached["payload"], "cacheHit": True, "stale": True, "dataState": "DELAYED",
                         "notice": "Showing the last verified candles; the live provider is temporarily unavailable."}
             raise last_error or RuntimeError("No response from historical candle provider")
         data = payload.get("data") or {}
@@ -751,14 +769,13 @@ def historical_chart(
         rows = attrs.get("ohlcv_list") or []
         candles = [{"time": row[0], "open": row[1], "high": row[2], "low": row[3], "close": row[4], "volume": row[5]}
                    for row in reversed(rows) if isinstance(row, list) and len(row) >= 6]
-        result = {"ok": True, "timeframe": timeframe, "candles": candles, "count": len(candles)}
+        result = {"ok": True, "dataState": "LIVE", "timeframe": timeframe, "candles": candles, "count": len(candles)}
         if candles:
             _CHART_CACHE[cache_key] = {"at": time.time(), "payload": result}
         return {**result, "cacheHit": False}
     except Exception as exc:
-        from fastapi import HTTPException
         if cached:
-            return {**cached["payload"], "cacheHit": True, "stale": True,
+            return {**cached["payload"], "cacheHit": True, "stale": True, "dataState": "DELAYED",
                     "notice": "Showing the last verified candles; the live provider is temporarily unavailable."}
         raise HTTPException(502, "Live candle provider temporarily unavailable: " + str(exc)[:100])
 

@@ -9,6 +9,7 @@ Every result carries its source, a fetch timestamp and an explicit data state:
 No provider ever fabricates values. Fetchers are injected so tests never touch the network.
 """
 import json
+import math
 import os
 import time
 from dataclasses import dataclass, field
@@ -171,10 +172,29 @@ def sort_movers(rows, direction="gain", min_liquidity=5000):
 
 
 def dedupe(rows):
-    seen, out = set(), []
-    for r in rows:
-        k = r.get("tokenAddress")
-        if k and k not in seen:
-            seen.add(k)
-            out.append(r)
-    return out
+    """Keep one listing per chain/token, preferring the listing with deepest liquidity."""
+    best = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        address = str(row.get("tokenAddress") or "").strip().lower()
+        chain = str(row.get("chainId") or "").strip().lower()
+        if not address or not chain:
+            continue
+        key = (chain, address)
+        previous = best.get(key)
+        try:
+            liquidity = float(row.get("liquidityUsd") or 0)
+            if not math.isfinite(liquidity):
+                liquidity = 0
+        except (TypeError, ValueError):
+            liquidity = 0
+        try:
+            previous_liquidity = float((previous or {}).get("liquidityUsd") or 0)
+            if not math.isfinite(previous_liquidity):
+                previous_liquidity = 0
+        except (TypeError, ValueError):
+            previous_liquidity = 0
+        if previous is None or liquidity > previous_liquidity:
+            best[key] = row
+    return list(best.values())
