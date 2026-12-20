@@ -8,6 +8,7 @@ class IntelligenceApiAccessTests(unittest.TestCase):
     def test_crawler_routes_require_standard_entitlement(self):
         self.assert_route_is_gated("/crawler/scan")
         self.assert_route_is_gated("/crawler/search")
+        self.assert_route_is_gated("/crawler/new-launches")
         self.assert_route_is_gated("/crawler/x-search")
         self.assert_route_is_gated("/crawler/chart/{chain_id}/{pool_address}")
 
