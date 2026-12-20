@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, mapped_column
 
 from app import payments
 from app.launch.scoring import evaluate
-from app.main import Base, User, current_user, engine, entitlement, _audit, _solana_rpc
+from app.main import Base, User, current_user, require_standard_access, engine, entitlement, _audit, _solana_rpc
 from app.market import providers as mp
 
 router = APIRouter()
@@ -299,8 +299,7 @@ def _portfolio_item(row):
 
 
 @router.get("/me/portfolio", tags=["portfolio"])
-def get_portfolio(identity: dict = Depends(current_user)):
-    _require_standard(identity["id"])
+def get_portfolio(identity: dict = Depends(require_standard_access)):
     with Session(engine) as db:
         rows = db.query(PortfolioHolding).filter_by(user_id=identity["id"]).order_by(PortfolioHolding.chain_id, PortfolioHolding.symbol).limit(200).all()
         items = [_portfolio_item(row) for row in rows]
@@ -312,8 +311,7 @@ def get_portfolio(identity: dict = Depends(current_user)):
 
 
 @router.put("/me/portfolio", tags=["portfolio"])
-def replace_portfolio(payload: dict = Body(...), identity: dict = Depends(current_user)):
-    _require_standard(identity["id"])
+def replace_portfolio(payload: dict = Body(...), identity: dict = Depends(require_standard_access)):
     items = payload.get("items")
     if not isinstance(items, list) or len(items) > 200:
         raise HTTPException(400, "Portfolio items must be an array containing at most 200 holdings.")
