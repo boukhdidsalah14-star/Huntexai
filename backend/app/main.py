@@ -833,4 +833,6 @@ from app.ext_routes import router as ext_router
 app.include_router(ext_router)
 from app.trading_routes import router as trading_router
 app.include_router(trading_router)
+from app.assistant_routes import router as assistant_router
+app.include_router(assistant_router)
 Base.metadata.create_all(engine)
