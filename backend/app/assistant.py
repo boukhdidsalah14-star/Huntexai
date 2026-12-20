@@ -90,11 +90,18 @@ def brief_token(data):
 
 
 def brief_wallet(data):
-    sol = data.get("sol") if isinstance(data, dict) else None
-    holdings = data.get("tokens") or data.get("holdings") or []
+    data = data if isinstance(data, dict) else {}
+    sol = data.get("solBalance", data.get("sol"))
+    holdings = data.get("tokenHoldings") or data.get("tokens") or data.get("holdings") or []
+    count = len(holdings) if isinstance(holdings, list) else int(data.get("tokenCount") or 0)
     s = "This is public on-chain data. "
-    s += f"The wallet holds {sol} SOL and {len(holdings)} token accounts." if sol is not None else "Balance details were not returned."
-    return {"speech": s + " I cannot say who owns it.", "sources": [{"category": "wallet", "state": "LIVE", "source": "solana-rpc", "fetched_at": None}]}
+    s += f"The wallet holds {float(sol):.4f} SOL and {count} token accounts." if sol is not None else f"The wallet has {count} token accounts; SOL balance was not returned."
+    value = data.get("tokenPortfolioValueUsd")
+    if value is not None:
+        s += f" Estimated priced token value is ${float(value):,.2f}; unpriced holdings are excluded."
+    s += " I cannot say who owns it."
+    state = "CACHED" if data.get("cacheHit") else "LIVE"
+    return {"speech": s, "sources": [{"category": "wallet", "state": state, "source": "solana-rpc", "fetched_at": data.get("lastActivity")}]}
 
 
 def brief_positions(paper, trades):
