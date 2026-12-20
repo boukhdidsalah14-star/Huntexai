@@ -173,7 +173,22 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  useSpeechRecognitionEvent("end",()=>{setAssistantListening(false);setAssistantStatus("VOICE CAPTURE ENDED · REVIEW THE TRANSCRIPT BEFORE SENDING");});
  useSpeechRecognitionEvent("result",event=>{const transcript=event.results?.[0]?.transcript;if(transcript)setAssistantInput(transcript);});
  useSpeechRecognitionEvent("error",event=>{setAssistantListening(false);setAssistantStatus("VOICE INPUT ERROR · "+String(event.message||event.error||"Speech recognition unavailable"));});
- async function enableNotifications(){
+ async function registerRemotePush(token=authToken){
+    if(!token)return;
+    const projectId=Constants.easConfig?.projectId||Constants.expoConfig?.extra?.eas?.projectId||process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
+    if(Platform.OS==="web"||Constants.isDevice===false){setRemotePushStatus("REMOTE PUSH REQUIRES A PHYSICAL ANDROID / IOS DEVICE");return;}
+    if(!projectId){setRemotePushStatus("LOCAL ALERTS ACTIVE · REMOTE PUSH NEEDS AN EAS PROJECT ID");return;}
+    try{
+      const permission=await Notifications.getPermissionsAsync();
+      if(!permission.granted){setRemotePushStatus("REMOTE PUSH PERMISSION NOT GRANTED");return;}
+      const result=await Notifications.getExpoPushTokenAsync({projectId});
+      const response=await fetch("https://huntx-ai-api.onrender.com/me/push/register",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({token:result.data,platform:Platform.OS,prefs:{signals:true,trade_execution:true,trade_failures:true,stop_loss:true,take_profit:true,portfolio_pnl:true,new_launches:true,watchlist:true,system:true}})});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.detail||"Push token registration failed");
+      setRemotePushStatus("REMOTE PUSH TOKEN REGISTERED · EXPO FCM / APNS CREDENTIALS STILL REQUIRED");
+    }catch(error){setRemotePushStatus("REMOTE PUSH NOT REGISTERED · "+String(error.message||"SETUP REQUIRED").slice(0,120));}
+  }
+  async function enableNotifications(){
    try{
      let permission=await Notifications.getPermissionsAsync();
      if(!permission.granted)permission=await Notifications.requestPermissionsAsync();
@@ -181,6 +196,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
      if(Platform.OS==="android")await Notifications.setNotificationChannelAsync("huntx-alerts",{name:"HUNTX Alerts",importance:Notifications.AndroidImportance.HIGH,sound:"default"});
      await AsyncStorage.setItem("huntx_notifications_enabled","true");
      setNotificationsEnabled(true);setNotificationStatus("LOCAL ALERTS + TRIAL REMINDERS ENABLED");
+     if(authToken)await registerRemotePush(authToken);
      await Notifications.scheduleNotificationAsync({content:{title:"HUNTX AI alerts enabled",body:"You'll receive alerts for signal scans and confirmed Phantom trades.",sound:"default"},trigger:null});
    }catch(error){setNotificationStatus(String(error.message||"Could not enable notifications."));}
  }
@@ -217,6 +233,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
    if(!notificationsEnabled)return;
    try{await Notifications.scheduleNotificationAsync({content:{title,body,sound:"default"},trigger:null});}catch(error){}
  }
+ useEffect(()=>{if(authToken&&notificationsEnabled)registerRemotePush(authToken);},[authToken,notificationsEnabled]);
  useEffect(()=>{AsyncStorage.getItem("huntx_notifications_enabled").then(async value=>{
    if(value==="true"){const p=await Notifications.getPermissionsAsync();if(p.granted){setNotificationsEnabled(true);setNotificationStatus("LOCAL ALERTS + TRIAL REMINDERS ENABLED");}}
  }).catch(()=>{});},[]);
@@ -867,7 +884,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
   {trial&&!paid&&<View style={[s.statusPanel,{marginTop:12,borderColor:"#7c5ce7"}]}><Text style={s.statusEyebrow}>YOUR 10-DAY TRIAL · DAILY SIGNALS</Text><Text style={s.statusTitle}>10:00 AM + 7:00 PM LOCAL TIME</Text><Text style={s.mutedSmall}>Two daily high-priority market-signal slots. HUNTX uses your device time zone and only shows real, liquid, unflagged technical setups. A slot may remain empty when no setup qualifies.</Text><Text style={s.scanStatus}>{trialSignalStatus}</Text>{trialRecommendations.map(item=><View key={item.slot} style={{paddingVertical:8,borderBottomWidth:1,borderBottomColor:"#26354d"}}><Text style={s.feature}>{item.slot} · {item.signal?.symbol||"No qualifying signal"}</Text><Text style={s.mutedSmall}>{item.signal?String(item.signal.setup||"").replace("_"," ")+" · "+String(item.signal.timeframe||"1h")+" · Liquidity $"+Number(item.signal.liquidityUsd||0).toLocaleString():"No verified high-priority setup was available at the last check."}</Text></View>)}</View>}
   <View style={s.statusPanel}><Text style={s.statusEyebrow}>ACCOUNT ACCESS</Text><Text style={s.statusTitle}>{authStatus}</Text><Text style={s.mutedSmall}>{paid?"All standard and premium features are enabled.":trial?"Your 10-day trial includes discovery, research, portfolio tools and two daily high-priority signal recommendations at 10:00 AM and 7:00 PM in your local time zone. Full signal feed and trading remain premium.":"Sign in to check your account entitlement."}</Text></View>
   <Pressable style={s.button} onPress={()=>{setAuthUrl("https://huntx-ai-visual-preview.onrender.com/auth.html");setAuthOpen(true)}}><Text style={s.btnText}>{authUser?"MANAGE ACCOUNT / SIGN OUT":"SIGN IN / CREATE ACCOUNT"}</Text></Pressable>
-  <View style={[s.statusPanel,{marginTop:12}]}><Text style={s.statusEyebrow}>DEVICE NOTIFICATIONS</Text><Text style={s.statusTitle}>{notificationsEnabled?"ALERTS ENABLED":"ALERTS DISABLED"}</Text><Text style={s.mutedSmall}>Enable local reminders for the 10:00 AM and 7:00 PM trial signal windows. Reminders can arrive while the app is closed; open HUNTX to fetch the live recommendation. Actual signal delivery while closed needs remote push setup.</Text><Pressable style={[s.button,{marginTop:10}]} onPress={enableNotifications}><Text style={s.btnText}>{notificationsEnabled?"REFRESH NOTIFICATION PERMISSION":"ENABLE HUNTX ALERTS"}</Text></Pressable><Text style={s.scanStatus}>{notificationStatus}</Text></View>
+  <View style={[s.statusPanel,{marginTop:12}]}><Text style={s.statusEyebrow}>DEVICE NOTIFICATIONS</Text><Text style={s.statusTitle}>{notificationsEnabled?"ALERTS ENABLED":"ALERTS DISABLED"}</Text><Text style={s.mutedSmall}>Enable local reminders for the 10:00 AM and 7:00 PM trial signal windows. Reminders can arrive while the app is closed; open HUNTX to fetch the live recommendation. Actual signal delivery while closed needs remote push setup.</Text><Pressable style={[s.button,{marginTop:10}]} onPress={enableNotifications}><Text style={s.btnText}>{notificationsEnabled?"REFRESH NOTIFICATION PERMISSION":"ENABLE HUNTX ALERTS"}</Text></Pressable><Text style={s.scanStatus}>{notificationStatus}</Text><Text style={s.mutedSmall}>{remotePushStatus}</Text></View>
  </View>
  <Text style={s.section}>STANDARD ACCESS {trial&&!paid?"· "+daysLeft+" DAYS LEFT":""}</Text>
  {standard.map((x,i)=><View style={s.row} key={x}><Text style={s.check}>◈</Text><Text style={s.feature}>{x}</Text><Text style={s.status}>{allowed?"AVAILABLE":"LOCKED"}</Text></View>)}
