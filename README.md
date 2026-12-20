@@ -6,7 +6,7 @@ HUNTX AI is an Ethereum and Solana Android/iOS memecoin research app built with 
 
 - Dark interface with purple and light-blue accents.
 - Original spider crawler in `web/spider-crawler.html`; keep this implementation as the source of truth rather than redesigning it.
-- Ethereum mainnet and Solana token discovery and market research, wallet analysis, portfolio tracking, global search, and X search.
+- Ethereum mainnet and Solana token discovery and market research, Solana SPL + Token-2022 wallet analysis, on-chain token inspection, account-synced portfolio tracking, global search, and X search.
 - Market charts and token research tools for Ethereum and Solana where provider data is available. Other chains and Ethereum L2s are excluded from Market Intelligence.
 - Signals screen with selectable 15m, 1h, 4h, and 1d timeframes, scan refresh, and signal history.
 - Auto Trader area with trade history and user-configurable risk settings.
@@ -14,6 +14,7 @@ HUNTX AI is an Ethereum and Solana Android/iOS memecoin research app built with 
 - Separate HUNTX Command Center with selectable HUNTX Neural, JARVIS-inspired, and Overlord-inspired personas; animated orb or abstract face; text commands; native speech recognition; spoken replies; and English/French/Arabic command-intent recognition.
 - Command Center market briefings read the shared Ethereum + Solana crawler, while token risk evaluation and wallet overview currently support Solana addresses.
 - Trial and paid-feature UI. Billing is not connected yet.
+- Stage 3 connects live Solana RPC wallet/token data and account-synced portfolio snapshots; see `docs/SOLANA_DATA_STAGE3.md`.
 
 ## Command Center
 

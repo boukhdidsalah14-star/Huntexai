@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, mapped_column
 
 from app import payments
 from app.launch.scoring import evaluate
-from app.main import Base, User, current_user, engine, entitlement, _audit, _solana_rpc
+from app.main import Base, User, current_user, require_standard_access, engine, entitlement, _audit, _solana_rpc
 from app.market import providers as mp
 
 router = APIRouter()
@@ -51,6 +51,22 @@ class AssistantPref(Base):
     __tablename__ = "assistant_prefs"
     user_id = mapped_column(String, primary_key=True)
     prefs_json = mapped_column(String, nullable=False, default="{}")
+    updated_at = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class PortfolioHolding(Base):
+    __tablename__ = "portfolio_holdings"
+    __table_args__ = (UniqueConstraint("user_id", "chain_id", "token_address", name="uq_portfolio_user_chain_token"),)
+    id = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id = mapped_column(String, index=True, nullable=False)
+    chain_id = mapped_column(String, nullable=False)
+    token_address = mapped_column(String, nullable=False)
+    symbol = mapped_column(String, nullable=True)
+    name = mapped_column(String, nullable=True)
+    logo = mapped_column(String, nullable=True)
+    amount = mapped_column(Float, nullable=False)
+    price_usd = mapped_column(Float, nullable=True)
+    change_24h = mapped_column(Float, nullable=True)
     updated_at = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 
@@ -263,3 +279,67 @@ def delete_prefs(identity: dict = Depends(current_user)):
         db.query(AssistantPref).filter_by(user_id=identity["id"]).delete()
         db.commit()
     return {"ok": True}
+
+
+
+# ---------- account portfolio sync ----------
+PORTFOLIO_SOLANA_ADDRESS = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
+PORTFOLIO_EVM_ADDRESS = re.compile(r"^0x[a-fA-F0-9]{40}$")
+PORTFOLIO_CHAINS = {"solana", "ethereum"}
+
+
+def _portfolio_item(row):
+    return {
+        "chainId": row.chain_id, "tokenAddress": row.token_address,
+        "symbol": row.symbol, "name": row.name, "logo": row.logo,
+        "amount": row.amount, "priceUsd": row.price_usd,
+        "change24h": row.change_24h,
+        "updatedAt": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+@router.get("/me/portfolio", tags=["portfolio"])
+def get_portfolio(identity: dict = Depends(require_standard_access)):
+    with Session(engine) as db:
+        rows = db.query(PortfolioHolding).filter_by(user_id=identity["id"]).order_by(PortfolioHolding.chain_id, PortfolioHolding.symbol).limit(200).all()
+        items = [_portfolio_item(row) for row in rows]
+        total = sum((item["amount"] * item["priceUsd"]) for item in items if item["priceUsd"] is not None)
+        priced = sum(1 for item in items if item["priceUsd"] is not None)
+        return {"ok": True, "items": items, "count": len(items), "pricedCount": priced,
+                "unpricedCount": len(items) - priced, "estimatedValueUsd": round(total, 2),
+                "notice": "Account-synced quantities and latest saved price estimates. Refresh market prices before relying on valuations."}
+
+
+@router.put("/me/portfolio", tags=["portfolio"])
+def replace_portfolio(payload: dict = Body(...), identity: dict = Depends(require_standard_access)):
+    items = payload.get("items")
+    if not isinstance(items, list) or len(items) > 200:
+        raise HTTPException(400, "Portfolio items must be an array containing at most 200 holdings.")
+    normalized = {}
+    for item in items:
+        if not isinstance(item, dict):
+            raise HTTPException(400, "Every portfolio holding must be an object.")
+        chain = str(item.get("chainId") or "").lower()
+        address = str(item.get("tokenAddress") or "")
+        amount = mp._num(item.get("amount"))
+        price = mp._num(item.get("priceUsd")) if item.get("priceUsd") is not None else None
+        change = mp._num(item.get("change24h")) if item.get("change24h") is not None else None
+        valid_address = PORTFOLIO_SOLANA_ADDRESS.fullmatch(address) if chain == "solana" else PORTFOLIO_EVM_ADDRESS.fullmatch(address)
+        if chain not in PORTFOLIO_CHAINS or not valid_address:
+            raise HTTPException(400, "Each holding needs a supported Ethereum/Solana chain and a valid public token address.")
+        if amount is None or amount <= 0 or (price is not None and price < 0):
+            raise HTTPException(400, "Holding quantities must be positive and prices must be non-negative finite numbers.")
+        key = (chain, address.lower())
+        normalized[key] = {
+            "chain_id": chain, "token_address": address,
+            "symbol": str(item.get("symbol") or "")[:40] or None,
+            "name": str(item.get("name") or "")[:120] or None,
+            "logo": str(item.get("logo") or "")[:500] or None,
+            "amount": amount, "price_usd": price, "change_24h": change,
+        }
+    with Session(engine) as db:
+        db.query(PortfolioHolding).filter_by(user_id=identity["id"]).delete()
+        for item in normalized.values():
+            db.add(PortfolioHolding(user_id=identity["id"], **item))
+        db.commit()
+    return {"ok": True, "count": len(normalized), "synced": True}

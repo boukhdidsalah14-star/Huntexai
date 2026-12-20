@@ -1,97 +1,279 @@
-"""Public Solana wallet overview. This endpoint never accepts seed phrases or private keys."""
+"""Live public Solana wallet and token intelligence.
+
+Only public addresses are accepted. No seed phrases, private keys or signed
+transactions are requested or stored. Values are estimates from live DEX quotes.
+"""
 from concurrent.futures import ThreadPoolExecutor
-from urllib.request import Request, urlopen
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+from urllib.request import Request, urlopen
+from urllib.parse import quote
 from fastapi import APIRouter, HTTPException
-import json, re, time
+import json
+import math
+import os
+import re
+import time
 
 router = APIRouter(prefix="/wallet", tags=["wallet"])
-RPC = "https://api.mainnet-beta.solana.com"
-TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+DEFAULT_RPC = "https://api.mainnet-beta.solana.com"
+TOKEN_PROGRAMS = (
+    ("spl-token", "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"),
+    ("token-2022", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"),
+)
+WRAPPED_SOL_MINT = "So11111111111111111111111111111111111111112"
+ADDR = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
 _CACHE = {}
+_CACHE_TTL = 45
+_RPC_TIMEOUT = 12
+
+
+def _rpc_urls():
+    configured = os.getenv("SOLANA_RPC_URL") or os.getenv("SOLANA_RPC") or ""
+    urls = [configured.strip(), DEFAULT_RPC, "https://solana-rpc.publicnode.com"]
+    return list(dict.fromkeys(url for url in urls if url))
+
 
 def _rpc(method, params):
-    body = json.dumps({"jsonrpc":"2.0","id":1,"method":method,"params":params}).encode()
-    req = Request(RPC, data=body, headers={"Content-Type":"application/json","User-Agent":"HUNTX-AI/0.2"})
-    with urlopen(req, timeout=12) as response:
-        data = json.loads(response.read().decode())
-    if data.get("error"):
-        raise RuntimeError(str(data["error"])[:180])
-    return data.get("result")
+    """Try the configured RPC first, then independent public mainnet endpoints."""
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
+    errors = []
+    for endpoint in _rpc_urls():
+        try:
+            req = Request(endpoint, data=body, headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "User-Agent": "HUNTX-AI/0.3",
+            })
+            with urlopen(req, timeout=_RPC_TIMEOUT) as response:
+                data = json.loads(response.read().decode("utf-8"))
+            if data.get("error"):
+                raise RuntimeError("RPC returned an error")
+            return data.get("result")
+        except Exception as exc:
+            errors.append(type(exc).__name__)
+    raise RuntimeError("All configured Solana RPC endpoints failed (" + ", ".join(errors[:3]) + ").")
 
-@router.get("/solana/{address}")
-def solana_wallet(address: str):
-    if not re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{32,44}", address):
-        raise HTTPException(400, "Enter a valid public Solana wallet address.")
-    cached = _CACHE.get(address)
-    if cached and time.time() - cached["at"] < 60:
-        return {**cached["data"], "cacheHit": True}
+
+def _number(value):
     try:
-        with ThreadPoolExecutor(max_workers=3) as pool:
-            balance_f = pool.submit(_rpc, "getBalance", [address, {"commitment":"confirmed"}])
-            tokens_f = pool.submit(_rpc, "getTokenAccountsByOwner", [address, {"programId":TOKEN_PROGRAM}, {"encoding":"jsonParsed","commitment":"confirmed"}])
-            sigs_f = pool.submit(_rpc, "getSignaturesForAddress", [address, {"limit":30,"commitment":"confirmed"}])
-            balance = balance_f.result()
-            token_result = tokens_f.result()
-            signatures = sigs_f.result() or []
-        sol = (balance or {}).get("value", 0) / 1_000_000_000
-        holdings = []
-        for item in (token_result or {}).get("value", []):
+        result = float(value)
+        return result if math.isfinite(result) else None
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _market_pairs(mints):
+    """Fetch public DEX pair quotes in bounded batches; keep the deepest pair per mint."""
+    result = {}
+    unique = list(dict.fromkeys(mint for mint in mints if mint))
+    for offset in range(0, min(len(unique), 120), 30):
+        batch = unique[offset:offset + 30]
+        try:
+            url = "https://api.dexscreener.com/tokens/v1/solana/" + ",".join(quote(x, safe="") for x in batch)
+            req = Request(url, headers={"User-Agent": "HUNTX-AI/0.3", "Accept": "application/json"})
+            with urlopen(req, timeout=10) as response:
+                pairs = json.loads(response.read().decode("utf-8"))
+            for pair in pairs if isinstance(pairs, list) else []:
+                base = pair.get("baseToken") or {}
+                mint = base.get("address")
+                if not mint or mint not in batch:
+                    continue
+                liquidity = _number((pair.get("liquidity") or {}).get("usd")) or 0
+                previous = result.get(mint)
+                previous_liquidity = _number((previous.get("liquidity") or {}).get("usd")) or 0 if previous else -1
+                if previous is None or liquidity > previous_liquidity:
+                    result[mint] = pair
+        except Exception:
+            continue
+    return result
+
+
+def _aggregate_token_accounts(results):
+    """Aggregate multiple associated token accounts by mint without losing precision."""
+    totals = {}
+    for result in results:
+        for item in (result or {}).get("value", []):
             try:
                 info = item["account"]["data"]["parsed"]["info"]
                 amount = info.get("tokenAmount") or {}
-                ui = amount.get("uiAmount")
-                if ui is None:
-                    ui = float(amount.get("uiAmountString") or 0)
-                if float(ui or 0) > 0:
-                    holdings.append({"mint":info.get("mint"),"amount":ui,"decimals":amount.get("decimals",0)})
-            except Exception:
+                raw = Decimal(str(amount.get("amount") or "0"))
+                decimals = int(amount.get("decimals") or 0)
+                mint = str(info.get("mint") or "")
+                if not mint or raw <= 0 or decimals < 0 or decimals > 18:
+                    continue
+                row = totals.setdefault(mint, {"mint": mint, "_raw": Decimal(0), "decimals": decimals, "program": set()})
+                if row["decimals"] != decimals:
+                    continue
+                row["_raw"] += raw
+                row["program"].add("token-2022" if str((item.get("account") or {}).get("owner") or item.get("owner") or "") == TOKEN_PROGRAMS[1][1] else "spl-token")
+            except (KeyError, TypeError, ValueError, InvalidOperation):
                 continue
-        # Enrich token accounts with public DEX prices where available.
-        mint_list = [h["mint"] for h in holdings[:30] if h.get("mint")]
-        market_by_mint = {}
-        if mint_list:
+    holdings = []
+    for row in totals.values():
+        amount = row["_raw"] / (Decimal(10) ** row["decimals"])
+        holdings.append({
+            "mint": row["mint"], "amount": float(amount), "decimals": row["decimals"],
+            "tokenPrograms": sorted(row["program"]),
+        })
+    return holdings
+
+
+def _enrich_holdings(holdings):
+    mints = [item["mint"] for item in holdings[:120] if item.get("mint")]
+    market = _market_pairs(mints + [WRAPPED_SOL_MINT])
+    priced_value = 0.0
+    priced_count = 0
+    for item in holdings:
+        pair = market.get(item["mint"]) or {}
+        base = pair.get("baseToken") or {}
+        price = _number(pair.get("priceUsd"))
+        if price is not None and price <= 0:
+            price = None
+        item.update({
+            "symbol": base.get("symbol"), "name": base.get("name"),
+            "logo": (pair.get("info") or {}).get("imageUrl"),
+            "priceUsd": price, "change24h": _number((pair.get("priceChange") or {}).get("h24")),
+            "liquidityUsd": _number((pair.get("liquidity") or {}).get("usd")),
+            "estimatedValueUsd": round(item["amount"] * price, 8) if price is not None else None,
+            "priceSource": "dexscreener" if price is not None else None,
+        })
+        if item["estimatedValueUsd"] is not None:
+            priced_value += item["estimatedValueUsd"]
+            priced_count += 1
+    return market, priced_value, priced_count
+
+
+def _wallet_snapshot(address):
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        balance_f = pool.submit(_rpc, "getBalance", [address, {"commitment": "confirmed"}])
+        signatures_f = pool.submit(_rpc, "getSignaturesForAddress", [address, {"limit": 30, "commitment": "confirmed"}])
+        token_futures = [
+            (name, pool.submit(_rpc, "getTokenAccountsByOwner", [address, {"programId": program_id},
+                {"encoding": "jsonParsed", "commitment": "confirmed"}]))
+            for name, program_id in TOKEN_PROGRAMS
+        ]
+        balance = balance_f.result()
+        signatures = signatures_f.result() or []
+        token_results, token_program_coverage = [], {}
+        for name, future in token_futures:
             try:
-                req = Request("https://api.dexscreener.com/tokens/v1/solana/" + ",".join(mint_list),
-                              headers={"User-Agent":"HUNTX-AI/0.2","Accept":"application/json"})
-                with urlopen(req, timeout=9) as response:
-                    pairs = json.loads(response.read().decode("utf-8"))
-                for pair in pairs or []:
-                    base = pair.get("baseToken") or {}
-                    mint = base.get("address")
-                    if not mint:
-                        continue
-                    current = market_by_mint.get(mint)
-                    if not current or float((pair.get("liquidity") or {}).get("usd") or 0) > float((current.get("liquidity") or {}).get("usd") or 0):
-                        market_by_mint[mint] = pair
+                token_results.append(future.result())
+                token_program_coverage[name] = "LIVE"
             except Exception:
-                pass
-        token_value_total = 0.0
-        for holding in holdings:
-            pair = market_by_mint.get(holding.get("mint"), {})
-            base = pair.get("baseToken") or {}
-            price = float(pair.get("priceUsd") or 0)
-            holding["symbol"] = base.get("symbol")
-            holding["name"] = base.get("name")
-            holding["logo"] = (pair.get("info") or {}).get("imageUrl")
-            holding["priceUsd"] = price or None
-            holding["change24h"] = (pair.get("priceChange") or {}).get("h24")
-            holding["estimatedValueUsd"] = float(holding.get("amount") or 0) * price if price else None
-            if holding["estimatedValueUsd"] is not None:
-                token_value_total += holding["estimatedValueUsd"]
-        recent = [{"signature":s.get("signature"),"slot":s.get("slot"),"blockTime":s.get("blockTime"),"success":s.get("err") is None} for s in signatures]
-        successful = sum(1 for s in recent if s["success"])
-        last = next((s.get("blockTime") for s in recent if s.get("blockTime")), None)
-        data = {
-            "ok": True, "chain":"solana", "address":address,
-            "solBalance":sol, "tokenCount":len(holdings), "tokenHoldings":holdings[:40], "tokenPortfolioValueUsd":round(token_value_total, 2),
-            "recentTransactionCount":len(recent), "successfulRecentTransactions":successful,
-            "failedRecentTransactions":len(recent)-successful,
-            "lastActivity":datetime.fromtimestamp(last,timezone.utc).isoformat() if last else None,
-            "recentTransactions":recent[:12],
-            "notice":"Public on-chain snapshot. Token USD values are estimates where DEX prices are available; historical PnL, wallet labels and smart-money attribution are not provided by this basic RPC scan."
+                token_program_coverage[name] = "UNAVAILABLE"
+        if not token_results:
+            raise RuntimeError("Both Solana token account programs were unavailable.")
+    lamports = int((balance or {}).get("value") or 0)
+    sol = lamports / 1_000_000_000
+    holdings = _aggregate_token_accounts(token_results)
+    market, token_value, priced_count = _enrich_holdings(holdings)
+    sol_pair = market.get(WRAPPED_SOL_MINT) or {}
+    sol_price = _number(sol_pair.get("priceUsd"))
+    if sol_price is not None and sol_price <= 0:
+        sol_price = None
+    sol_value = sol * sol_price if sol_price is not None else None
+    recent = [{
+        "signature": item.get("signature"), "slot": item.get("slot"),
+        "blockTime": item.get("blockTime"), "success": item.get("err") is None,
+    } for item in signatures]
+    successful = sum(1 for item in recent if item["success"])
+    last = next((item.get("blockTime") for item in recent if item.get("blockTime")), None)
+    token_unpriced = max(0, len(holdings) - priced_count)
+    unpriced_assets = token_unpriced + (1 if sol > 0 and sol_value is None else 0)
+    total = token_value + (sol_value or 0)
+    has_price = priced_count > 0 or sol_price is not None
+    price_complete = unpriced_assets == 0
+    data = {
+        "ok": True, "chain": "solana", "address": address,
+        "dataState": "LIVE", "dataSource": "Solana mainnet RPC",
+        "scannedAt": datetime.now(timezone.utc).isoformat(),
+        "solBalance": sol, "solPriceUsd": sol_price, "tokenProgramCoverage": token_program_coverage,
+        "solEstimatedValueUsd": round(sol_value, 2) if sol_value is not None else None,
+        "tokenCount": len(holdings), "tokenHoldings": holdings[:120],
+        "tokenPortfolioValueUsd": round(token_value, 2),
+        "portfolioValueUsd": round(total, 2) if sol_value is not None or priced_count else None,
+        "pricedTokenCount": priced_count, "unpricedTokenCount": token_unpriced,
+        "unpricedAssetCount": unpriced_assets, "portfolioValueComplete": price_complete,
+        "priceState": "UNAVAILABLE" if not has_price else ("LIVE" if price_complete else "PARTIAL"),
+        "priceSource": "DexScreener" if has_price else None,
+        "recentTransactionCount": len(recent),
+        "successfulRecentTransactions": successful,
+        "failedRecentTransactions": len(recent) - successful,
+        "lastActivity": datetime.fromtimestamp(last, timezone.utc).isoformat() if last else None,
+        "recentTransactions": recent[:12],
+        "notice": "Public on-chain snapshot. USD values are estimates only for assets with a current DEX quote; unpriced holdings are excluded. This is not historical PnL, wallet attribution or a security audit.",
+    }
+    return data
+
+
+@router.get("/solana/{address}")
+def solana_wallet(address: str):
+    if not ADDR.fullmatch(address):
+        raise HTTPException(400, "Enter a valid public Solana wallet address.")
+    cached = _CACHE.get(address)
+    if cached and time.time() - cached["at"] < _CACHE_TTL:
+        return {**cached["data"], "cacheHit": True, "dataState": "CACHED"}
+    try:
+        data = _wallet_snapshot(address)
+        _CACHE[address] = {"at": time.time(), "data": data}
+        return {**data, "cacheHit": False}
+    except Exception:
+        raise HTTPException(502, "Solana wallet data is temporarily unavailable. Retry or configure a dedicated SOLANA_RPC_URL.")
+
+
+@router.get("/token/solana/{mint}")
+def solana_token(mint: str):
+    if not ADDR.fullmatch(mint):
+        raise HTTPException(400, "Enter a valid public Solana token mint.")
+    try:
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            info_f = pool.submit(_rpc, "getAccountInfo", [mint, {"encoding": "jsonParsed", "commitment": "confirmed"}])
+            supply_f = pool.submit(_rpc, "getTokenSupply", [mint, {"commitment": "confirmed"}])
+            largest_f = pool.submit(_rpc, "getTokenLargestAccounts", [mint, {"commitment": "confirmed"}])
+            account = info_f.result()
+            supply_result = supply_f.result()
+            largest_result = largest_f.result()
+        value = (account or {}).get("value") or {}
+        parsed = ((value.get("data") or {}).get("parsed") or {}).get("info") or {}
+        if not value:
+            raise HTTPException(404, "Token mint was not found on Solana mainnet.")
+        supply_info = (supply_result or {}).get("value") or parsed
+        supply_raw = _number(supply_info.get("amount"))
+        decimals = int(supply_info.get("decimals") or parsed.get("decimals") or 0)
+        largest = (largest_result or {}).get("value") or []
+        top_accounts = []
+        top_raw = 0.0
+        for row in largest[:10]:
+            amount = _number(row.get("amount"))
+            if amount is not None:
+                top_raw += amount
+            top_accounts.append({"address": row.get("address"), "amount": amount, "decimals": row.get("decimals")})
+        concentration = round(top_raw / supply_raw * 100, 2) if supply_raw and supply_raw > 0 else None
+        pair = (_market_pairs([mint]).get(mint) or {})
+        base = pair.get("baseToken") or {}
+        price = _number(pair.get("priceUsd"))
+        if price is not None and price <= 0:
+            price = None
+        return {
+            "ok": True, "chain": "solana", "mint": mint,
+            "name": base.get("name"), "symbol": base.get("symbol"),
+            "logo": (pair.get("info") or {}).get("imageUrl"),
+            "priceUsd": price, "change24h": _number((pair.get("priceChange") or {}).get("h24")),
+            "liquidityUsd": _number((pair.get("liquidity") or {}).get("usd")),
+            "volume24h": _number((pair.get("volume") or {}).get("h24")),
+            "marketCap": _number(pair.get("marketCap") or pair.get("fdv")),
+            "decimals": decimals,
+            "supply": float(supply_raw / (10 ** decimals)) if supply_raw is not None else None,
+            "mintAuthorityActive": parsed.get("mintAuthority") is not None if "mintAuthority" in parsed else None,
+            "freezeAuthorityActive": parsed.get("freezeAuthority") is not None if "freezeAuthority" in parsed else None,
+            "largest10TokenAccountsPercent": concentration,
+            "largestTokenAccounts": top_accounts,
+            "dataState": "LIVE", "dataSource": ["Solana mainnet RPC"] + (["DexScreener"] if pair else []),
+            "scannedAt": datetime.now(timezone.utc).isoformat(),
+            "notice": "Top-ten figure is the share held by the ten largest token accounts, not verified beneficial owners. Pool and exchange accounts may be included. Missing authority fields remain unverified.",
         }
-        _CACHE[address] = {"at":time.time(),"data":data}
-        return {**data,"cacheHit":False}
-    except Exception as exc:
-        raise HTTPException(502, "Solana public RPC unavailable: " + str(exc)[:140])
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(502, "Solana token data is temporarily unavailable. Retry or configure a dedicated SOLANA_RPC_URL.")
