@@ -885,6 +885,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
   <View style={s.statusPanel}><Text style={s.statusEyebrow}>ACCOUNT ACCESS</Text><Text style={s.statusTitle}>{authStatus}</Text><Text style={s.mutedSmall}>{paid?"All standard and premium features are enabled.":trial?"Your 10-day trial includes discovery, research, portfolio tools and two daily high-priority signal recommendations at 10:00 AM and 7:00 PM in your local time zone. Full signal feed and trading remain premium.":"Sign in to check your account entitlement."}</Text></View>
   <Pressable style={s.button} onPress={()=>{setAuthUrl("https://huntx-ai-visual-preview.onrender.com/auth.html");setAuthOpen(true)}}><Text style={s.btnText}>{authUser?"MANAGE ACCOUNT / SIGN OUT":"SIGN IN / CREATE ACCOUNT"}</Text></Pressable>
   <View style={[s.statusPanel,{marginTop:12}]}><Text style={s.statusEyebrow}>DEVICE NOTIFICATIONS</Text><Text style={s.statusTitle}>{notificationsEnabled?"ALERTS ENABLED":"ALERTS DISABLED"}</Text><Text style={s.mutedSmall}>Enable local reminders for the 10:00 AM and 7:00 PM trial signal windows. Reminders can arrive while the app is closed; open HUNTX to fetch the live recommendation. Actual signal delivery while closed needs remote push setup.</Text><Pressable style={[s.button,{marginTop:10}]} onPress={enableNotifications}><Text style={s.btnText}>{notificationsEnabled?"REFRESH NOTIFICATION PERMISSION":"ENABLE HUNTX ALERTS"}</Text></Pressable><Text style={s.scanStatus}>{notificationStatus}</Text><Text style={s.mutedSmall}>{remotePushStatus}</Text></View>
+  <View style={[s.statusPanel,{marginTop:12}]}><Text style={s.statusEyebrow}>BIOMETRIC APP LOCK</Text><Text style={s.statusTitle}>{biometricEnabled?"DEVICE BIOMETRIC LOCK ON":"OPTIONAL DEVICE LOCK"}</Text><Text style={s.mutedSmall}>Use your phone's built-in Face ID, fingerprint, or secure device authentication to unlock HUNTX. The app never accesses or stores face images or fingerprint data.</Text><Pressable style={[s.button,{marginTop:10}]} onPress={async()=>{try{if(biometricEnabled)await onDisableBiometric();else await onEnableBiometric();}catch(error){setAuthStatus(String(error.message||"Biometric setup unavailable."));}}}><Text style={s.btnText}>{biometricEnabled?"DISABLE BIOMETRIC LOCK":"ENABLE FACE ID / FINGERPRINT"}</Text></Pressable><Text style={s.scanStatus}>{biometricEnabled?"Protected by the device operating system.":"Requires biometrics enrolled in device settings and a rebuilt app."}</Text></View>
  </View>
  <Text style={s.section}>STANDARD ACCESS {trial&&!paid?"· "+daysLeft+" DAYS LEFT":""}</Text>
  {standard.map((x,i)=><View style={s.row} key={x}><Text style={s.check}>◈</Text><Text style={s.feature}>{x}</Text><Text style={s.status}>{allowed?"AVAILABLE":"LOCKED"}</Text></View>)}
@@ -934,7 +935,56 @@ class StartupErrorBoundary extends React.Component {
   }
 }
 const phantomConfig={redirectURI:ExpoLinking.createURL(""),sdkKey:process.env.EXPO_PUBLIC_PHANTOM_SDK_KEY||"huntx-ai-sdk-key-not-configured",autoShowLoginIfNeeded:false};
-export default function App(){return <StartupErrorBoundary><PhantomProvider config={phantomConfig}><AppContent/></PhantomProvider></StartupErrorBoundary>;}
+function BiometricGate({children}){
+ const [ready,setReady]=useState(false),[enabled,setEnabled]=useState(false),[locked,setLocked]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
+ const busyRef=useRef(false),lockedRef=useRef(false);
+ function setLock(value){lockedRef.current=value;setLocked(value);}
+ async function authenticate(){
+   if(busyRef.current)return false;
+   busyRef.current=true;setBusy(true);
+   try{
+     const result=await LocalAuthentication.authenticateAsync({promptMessage:"Unlock HUNTX AI",cancelLabel:"Cancel",biometricsSecurityLevel:"strong"});
+     if(result.success){setLock(false);setMessage("");return true;}
+     setMessage(result.error==="user_cancel"?"Unlock cancelled.":"Authentication was not completed. Try again.");
+     return false;
+   }catch(error){setMessage(String(error.message||"Biometric authentication unavailable."));return false;}
+   finally{busyRef.current=false;setBusy(false);}
+ }
+ async function enable(){
+   const hardware=await LocalAuthentication.hasHardwareAsync();
+   const enrolled=await LocalAuthentication.isEnrolledAsync();
+   if(!hardware||!enrolled)throw new Error("Set up Face ID or a fingerprint in your device settings first.");
+   if(!await authenticate())throw new Error("Biometric verification was not completed.");
+   await SecureStore.setItemAsync("huntx_biometric_lock_v1","true");
+   setEnabled(true);setLock(false);
+ }
+ async function disable(){
+   if(!await authenticate())throw new Error("Verify your identity before disabling the app lock.");
+   await SecureStore.deleteItemAsync("huntx_biometric_lock_v1");
+   setEnabled(false);setLock(false);
+ }
+ useEffect(()=>{
+   let live=true;
+   SecureStore.getItemAsync("huntx_biometric_lock_v1").then(async value=>{
+     if(!live)return;
+     const on=value==="true";setEnabled(on);setLock(on);setReady(true);
+     if(on)await authenticate();
+   }).catch(()=>{if(live){setMessage("Could not read secure biometric settings.");setReady(true);}});
+   return()=>{live=false;};
+ },[]);
+ useEffect(()=>{
+   const sub=AppState.addEventListener("change",state=>{
+     if(!enabled||busyRef.current)return;
+     if(state!=="active")setLock(true);
+     else if(lockedRef.current)authenticate();
+   });
+   return()=>sub.remove();
+ },[enabled]);
+ if(!ready)return <SafeAreaView style={s.root}><View style={{flex:1,justifyContent:"center",alignItems:"center"}}><BrandLogo/><Text style={s.scanStatus}>SECURE DEVICE CHECK…</Text></View></SafeAreaView>;
+ if(locked)return <SafeAreaView style={s.root}><View style={{flex:1,justifyContent:"center",alignItems:"center",padding:24}}><BrandLogo/><Text style={[s.h2,{marginTop:28}]}>HUNTX is locked</Text><Text style={[s.muted,{textAlign:"center",marginTop:8}]}>Authenticate with your device to continue. Your biometric data stays with the operating system.</Text><Pressable disabled={busy} style={s.button} onPress={authenticate}><Text style={s.btnText}>{busy?"VERIFYING…":"UNLOCK HUNTX"}</Text></Pressable><Text style={s.scanStatus}>{message}</Text></View></SafeAreaView>;
+ return typeof children==="function"?children({enabled,enable,disable}):children;
+}
+export default function App(){return <StartupErrorBoundary><BiometricGate>{({enabled,enable,disable})=><PhantomProvider config={phantomConfig}><AppContent biometricEnabled={enabled} onEnableBiometric={enable} onDisableBiometric={disable}/></PhantomProvider>}</BiometricGate></StartupErrorBoundary>;}}
 
 const spider=StyleSheet.create({
  container:{width:100,height:94,alignItems:"center",justifyContent:"center"},
