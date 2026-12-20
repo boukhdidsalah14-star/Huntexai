@@ -329,6 +329,7 @@ function AppContent(){
  }).catch(()=>{});},[authToken]);
  async function sendAssistantMessage(){
   const message=assistantInput.trim();if(!message||assistantBusy)return;
+  if(/\b(seed phrase|recovery phrase|mnemonic|private key|secret key|password)\b/i.test(message)){setAssistantInput("");setAssistantStatus("SECURITY BLOCK · NEVER SEND WALLET SECRETS OR PASSWORDS TO CHAT");setAssistantMessages(prev=>[...prev,{role:"assistant",text:"I cannot accept recovery phrases, private keys, secret keys, or passwords. HUNTX never needs them."}].slice(-30));return;}
   if(!authToken){setAssistantStatus("SIGN IN REQUIRED · YOUR COMMANDS ARE PRIVATE TO YOUR ACCOUNT");setAssistantMessages(prev=>[...prev,{role:"assistant",text:"Please sign in from the Account page to connect the secure Command Center."}]);return;}
   setAssistantInput("");setAssistantMessages(prev=>[...prev,{role:"user",text:message}].slice(-30));setAssistantBusy(true);setAssistantStatus("QUERYING VERIFIED HUNTX DATA…");
   try{
