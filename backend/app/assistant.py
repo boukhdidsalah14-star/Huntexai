@@ -101,7 +101,7 @@ def brief_wallet(data):
         s += f" Estimated priced token value is ${float(value):,.2f}; unpriced holdings are excluded."
     s += " I cannot say who owns it."
     state = "CACHED" if data.get("cacheHit") else "LIVE"
-    return {"speech": s, "sources": [{"category": "wallet", "state": state, "source": "solana-rpc", "fetched_at": data.get("lastActivity")}]}
+    return {"speech": s, "sources": [{"category": "wallet", "state": state, "source": "solana-rpc", "fetched_at": None}]}
 
 
 def brief_positions(paper, trades):
