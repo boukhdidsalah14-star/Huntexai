@@ -260,13 +260,19 @@ function AppContent(){
    }catch(e){setRiskSettingsScope(String(e.message||"ACCOUNT RISK SETTINGS NOT SYNCED"));}
  }
  async function savePortfolio(next){setPortfolio(next);try{await AsyncStorage.setItem("huntx_portfolio_v1",JSON.stringify(next));setPortfolioStatus("PORTFOLIO SAVED ON THIS DEVICE");}catch(e){setPortfolioStatus("Could not save portfolio on this device.");}}
+ async function apiFetch(url,options={}){
+   const headers={Accept:"application/json",...(options.headers||{})};
+   if(authToken)headers.Authorization="Bearer "+authToken;
+   return fetch(url,{...options,headers});
+ }
+
  async function addPortfolioAsset(){
    if(!allowed){setPortfolioStatus("Your 10-day trial has ended. Subscribe to restore portfolio access.");return}
    const query=portfolioSymbol.trim(),amount=Number(portfolioAmount);
    if(!query||!Number.isFinite(amount)||amount<=0){setPortfolioStatus("Enter a token name or contract and a positive holding amount.");return}
    setPortfolioBusy(true);setPortfolioStatus("Finding the token's live market pair…");
    try{
-     const response=await fetch("https://huntx-ai-api.onrender.com/crawler/search?q="+encodeURIComponent(query)+"&chain=all&limit=20");
+     const response=await apiFetch("https://huntx-ai-api.onrender.com/crawler/search?q="+encodeURIComponent(query)+"&chain=all&limit=20");
      const data=await response.json();if(!response.ok)throw new Error(data.detail||"Token lookup unavailable");
      const token=(data.tokens||[]).find(t=>t.priceUsd&&t.tokenAddress);
      if(!token)throw new Error("No priced market pair found. Try its contract address.");
@@ -284,7 +290,7 @@ function AppContent(){
    try{
      const next=await Promise.all(portfolio.map(async item=>{
        try{
-         const r=await fetch("https://huntx-ai-api.onrender.com/crawler/search?q="+encodeURIComponent(item.tokenAddress)+"&chain=all&limit=20");
+         const r=await apiFetch("https://huntx-ai-api.onrender.com/crawler/search?q="+encodeURIComponent(item.tokenAddress)+"&chain=all&limit=20");
          const d=await r.json();const match=(d.tokens||[]).find(t=>String(t.tokenAddress).toLowerCase()===String(item.tokenAddress).toLowerCase()&&t.priceUsd);
          return match?{...item,priceUsd:Number(match.priceUsd),logo:match.logo||item.logo,change24h:match.change24h}:item;
        }catch(e){return item}
@@ -294,7 +300,7 @@ function AppContent(){
  }
  useEffect(()=>{if(authToken&&paid){loadSignalHistory(authToken);loadTradeHistory(authToken);loadAccountRiskSettings(authToken)}},[authToken,paid]);
  useEffect(()=>{if(!authToken||!paid)return;const timer=setInterval(()=>{loadTradeHistory(authToken)},30000);return()=>clearInterval(timer)},[authToken,paid]);
- useEffect(()=>{if(!selectedTrade){setTradeCandles([]);setTradeChartStatus("");return}let active=true;setTradeCandles([]);setTradeChartStatus("Loading real trade candles…");const pool=selectedTrade.pool_address||selectedTrade.poolAddress;const chain=selectedTrade.chain_id||selectedTrade.chainId;if(!pool||!chain){setTradeChartStatus("No indexed pool is linked to this trade.");return()=>{active=false}}const controller=new AbortController();fetch("https://huntx-ai-api.onrender.com/crawler/chart/"+encodeURIComponent(chain)+"/"+encodeURIComponent(pool)+"?timeframe="+encodeURIComponent(tradeTimeframe)+"&limit=120",{headers:{Accept:"application/json"},cache:"no-store",signal:controller.signal}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Chart unavailable");return d}).then(d=>{if(active){const rows=(d.candles||[]).filter(c=>[c.open,c.high,c.low,c.close].every(v=>Number.isFinite(Number(v))));setTradeCandles(rows);setTradeChartStatus(rows.length?"REAL "+tradeTimeframe.toUpperCase()+" CANDLES":"No historical candles available.")}}).catch(e=>{if(active)setTradeChartStatus(String(e.message||"Trade chart unavailable"))});return()=>{active=false;controller.abort()}},[selectedTrade,tradeTimeframe]);
+ useEffect(()=>{if(!selectedTrade){setTradeCandles([]);setTradeChartStatus("");return}let active=true;setTradeCandles([]);setTradeChartStatus("Loading real trade candles…");const pool=selectedTrade.pool_address||selectedTrade.poolAddress;const chain=selectedTrade.chain_id||selectedTrade.chainId;if(!pool||!chain){setTradeChartStatus("No indexed pool is linked to this trade.");return()=>{active=false}}const controller=new AbortController();apiFetch("https://huntx-ai-api.onrender.com/crawler/chart/"+encodeURIComponent(chain)+"/"+encodeURIComponent(pool)+"?timeframe="+encodeURIComponent(tradeTimeframe)+"&limit=120",{headers:{Accept:"application/json"},cache:"no-store",signal:controller.signal}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Chart unavailable");return d}).then(d=>{if(active){const rows=(d.candles||[]).filter(c=>[c.open,c.high,c.low,c.close].every(v=>Number.isFinite(Number(v))));setTradeCandles(rows);setTradeChartStatus(rows.length?"REAL "+tradeTimeframe.toUpperCase()+" CANDLES":"No historical candles available.")}}).catch(e=>{if(active)setTradeChartStatus(String(e.message||"Trade chart unavailable"))});return()=>{active=false;controller.abort()}},[selectedTrade,tradeTimeframe]);
  const portfolioValue=portfolio.reduce((sum,item)=>sum+(Number(item.amount)||0)*(Number(item.priceUsd)||0),0);
  const allowed=paid||trial;
  const marketFilteredTokens=crawlerTokens.filter(t=>marketMode==="gain"?t.change24h!=null&&Number.isFinite(Number(t.change24h))&&Number(t.change24h)>0:marketMode==="loss"?t.change24h!=null&&Number.isFinite(Number(t.change24h))&&Number(t.change24h)<0:(t.isNew===true||(t.ageMinutes!=null&&Number.isFinite(Number(t.ageMinutes))&&Number(t.ageMinutes)<=1440)));
@@ -306,7 +312,7 @@ function AppContent(){
    if(!address){setWalletStatus("Enter a public Solana wallet address.");return}
    setWalletBusy(true);setWalletStatus("Reading public on-chain data…");
    try{
-     const response=await fetch("https://huntx-ai-api.onrender.com/wallet/solana/"+encodeURIComponent(address));
+     const response=await apiFetch("https://huntx-ai-api.onrender.com/wallet/solana/"+encodeURIComponent(address));
      const data=await response.json();
      if(!response.ok)throw new Error(data.detail||"Wallet lookup failed");
      setWalletData(data);setWalletStatus("WALLET SNAPSHOT READY");
@@ -320,7 +326,7 @@ function AppContent(){
    setBacktestBusy(old=>({...old,[key]:true}));
    setBacktestResults(old=>({...old,[key]:"Loading historical hourly candles…"}));
    try{
-     const response=await fetch("https://huntx-ai-api.onrender.com/crawler/backtest/"+encodeURIComponent(token.chainId)+"/"+encodeURIComponent(token.pairAddress));
+     const response=await apiFetch("https://huntx-ai-api.onrender.com/crawler/backtest/"+encodeURIComponent(token.chainId)+"/"+encodeURIComponent(token.pairAddress));
      const data=await response.json();if(!response.ok)throw new Error(data.detail||"Backtest unavailable");
      if(!data.available){setBacktestResults(old=>({...old,[key]:data.reason||"Not enough history."}));return}
      setBacktestResults(old=>({...old,[key]:data}));
@@ -378,7 +384,7 @@ function AppContent(){
    if(signalBusy)return;
    setSignalBusy(true);setSignalStatus("Scanning real market candles for technical setups…");
    try{
-     const response=await fetch("https://huntx-ai-api.onrender.com/crawler/signals/live?limit=12&timeframe="+encodeURIComponent(signalTimeframe)+"",{headers:{Accept:"application/json",Authorization:"Bearer "+authToken},cache:"no-store"});
+     const response=await apiFetch("https://huntx-ai-api.onrender.com/crawler/signals/live?limit=12&timeframe="+encodeURIComponent(signalTimeframe)+"",{headers:{Accept:"application/json",Authorization:"Bearer "+authToken},cache:"no-store"});
      const data=await response.json();
      if(!response.ok)throw new Error(data.detail||"Signal scan unavailable");
      setLiveSignals(Array.isArray(data.signals)?data.signals:[]);
@@ -405,12 +411,12 @@ function AppContent(){
    const results=[];
    try{
      const jobs=await Promise.allSettled([
-       fetch("https://huntx-ai-api.onrender.com/crawler/search?q="+encodeURIComponent(query)+"&chain=all&limit=30").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Token search unavailable");return d.tokens||[]}),
-       fetch("https://huntx-ai-api.onrender.com/crawler/x-search?q="+encodeURIComponent(query)+"&limit=15").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"X search unavailable");return d.posts||[]})
+       apiFetch("https://huntx-ai-api.onrender.com/crawler/search?q="+encodeURIComponent(query)+"&chain=all&limit=30").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Token search unavailable");return d.tokens||[]}),
+       apiFetch("https://huntx-ai-api.onrender.com/crawler/x-search?q="+encodeURIComponent(query)+"&limit=15").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"X search unavailable");return d.posts||[]})
      ]);
      if(jobs[0].status==="fulfilled")results.push(...jobs[0].value.map(t=>({...t,type:"TOKEN",source:"LIVE TOKEN MARKET"})));
      if(jobs[1].status==="fulfilled")results.push(...jobs[1].value.map(p=>({...p,type:"X POST",source:"PUBLIC X"})));
-     if(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(query)){const r=await fetch("https://huntx-ai-api.onrender.com/wallet/solana/"+encodeURIComponent(query));const d=await r.json();if(r.ok)results.unshift({...d,type:"WALLET",source:"SOLANA PUBLIC RPC"});}
+     if(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(query)){const r=await apiFetch("https://huntx-ai-api.onrender.com/wallet/solana/"+encodeURIComponent(query));const d=await r.json();if(r.ok)results.unshift({...d,type:"WALLET",source:"SOLANA PUBLIC RPC"});}
      setGlobalResults(results);setGlobalStatus("GLOBAL SEARCH · "+results.length+" RESULTS · "+(jobs.filter(j=>j.status==="fulfilled").length)+" LIVE SOURCES");
      if(!results.length)setGlobalStatus("No matching public records returned. "+jobs.filter(j=>j.status==="rejected").map(j=>String(j.reason?.message||j.reason)).join(" · "));
    }catch(error){setGlobalStatus("GLOBAL SEARCH ERROR · "+String(error.message||error))}
@@ -423,7 +429,7 @@ function AppContent(){
    if(query.length<2){setXStatus("Enter at least two characters.");return}
    setXBusy(true);setXStatus("Searching recent public X posts…");
    try{
-     const response=await fetch("https://huntx-ai-api.onrender.com/crawler/x-search?q="+encodeURIComponent(query)+"&limit=20");
+     const response=await apiFetch("https://huntx-ai-api.onrender.com/crawler/x-search?q="+encodeURIComponent(query)+"&limit=20");
      const data=await response.json();
      if(!response.ok)throw new Error(data.detail||"X search unavailable");
      setXPosts(data.posts||[]);
