@@ -20,8 +20,7 @@ TOKEN_2022_PROGRAM = wallet.TOKEN_PROGRAMS[1][1]
 
 def token_account(mint, amount, decimals, program):
     return {
-        "owner": program,
-        "account": {"data": {"parsed": {"info": {
+        "account": {"owner": program, "data": {"parsed": {"info": {
             "mint": mint,
             "tokenAmount": {"amount": str(amount), "decimals": decimals, "uiAmount": None, "uiAmountString": None},
         }}}},
