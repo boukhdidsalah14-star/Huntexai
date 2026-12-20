@@ -1,6 +1,7 @@
 """Command Center and push routes. Import app.main first."""
 import json
 import os
+import re
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Body, Depends, HTTPException
@@ -65,6 +66,8 @@ def identities():
 def command(payload: dict = Body(...), identity: dict = Depends(current_user)):
     uid = identity["id"]
     text = str(payload.get("text") or "")[:500]
+    if re.search(r"\b(seed phrase|recovery phrase|mnemonic|private key|secret key|password)\b", text, re.I):
+        raise HTTPException(400, "Never enter a wallet recovery phrase, private key, or password in Command Center.")
     persona = str(payload.get("identity") or ai.DEFAULT_IDENTITY).upper()
     language = str(payload.get("language") or "en").lower()
     if persona not in ai.IDENTITIES:
