@@ -144,6 +144,19 @@ class MarketCrawlerStateTests(unittest.TestCase):
             crawler.historical_chart("base", "PoolAddress", "1h", 100)
         self.assertEqual(chart_error.exception.status_code, 400)
 
+    def test_real_chart_provider_network_aliases_for_both_supported_chains(self):
+        urls = []
+        def fake_get(url):
+            urls.append(url)
+            return {"data": {"attributes": {"ohlcv_list": [[1734652800, 1, 2, 0.5, 1.5, 100]]}}}
+        with patch.object(crawler, "_get_url", side_effect=fake_get):
+            eth = crawler.historical_chart("ethereum", "EthPool", "1m", 20)
+            sol = crawler.historical_chart("solana", "SolPool", "1d", 20)
+        self.assertEqual(eth["count"], 1)
+        self.assertEqual(sol["count"], 1)
+        self.assertIn("/networks/eth/pools/EthPool/ohlcv/minute?aggregate=1", urls[0])
+        self.assertIn("/networks/solana/pools/SolPool/ohlcv/day?aggregate=1", urls[1])
+
     def test_total_provider_failure_is_unavailable_not_empty_live(self):
         with patch.object(crawler, "_sources", return_value=({}, {"dexscreener": "offline"})):
             result = crawler.scan(limit=80, chain="all", q="")
