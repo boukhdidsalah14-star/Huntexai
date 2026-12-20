@@ -704,6 +704,17 @@ def confirm_trading_order(payload:dict=Body(...),identity:dict=Depends(current_u
         intent.status="CONFIRMED"
         db.commit()
         db.refresh(record)
+        try:
+            from app.ext_routes import notify_user
+            notify_user(identity["id"], "trade_execution", "HUNTX trade confirmed",
+                        f"{side} {record.symbol} · confirmed on Solana",
+                        {"event": "trade_execution", "trade_id": record.id, "chain": "solana"})
+            if side == "SELL" and record.pnl_usd is not None:
+                notify_user(identity["id"], "portfolio_pnl", "HUNTX realized P/L",
+                            f"{record.symbol}: {record.pnl_usd:+.2f} USD realized",
+                            {"event": "portfolio_pnl", "trade_id": record.id, "chain": "solana"})
+        except Exception:
+            pass
         return {"ok":True,"trade_id":record.id,"side":side,"status":record.status,"quantity":qty,
             "entry_price":record.entry_price,"exit_price":record.exit_price,"pnl_usd":record.pnl_usd,
             "tx_signature":signature,"explorer_url":"https://solscan.io/tx/"+signature}
@@ -758,6 +769,7 @@ def save_signal_history(payload:dict=Body(...), identity:dict=Depends(current_us
     items=payload.get("items") or []
     if not isinstance(items,list) or len(items)>50: raise HTTPException(400,"Send at most 50 signal records.")
     saved=0
+    new_signals=[]
     with Session(engine) as db:
         user=db.get(User,identity["id"])
         if not user or not entitlement(user)["premium_access"]: raise HTTPException(403,"Saving signal history requires an active premium subscription.")
@@ -773,9 +785,21 @@ def save_signal_history(payload:dict=Body(...), identity:dict=Depends(current_us
             try:
                 if item.get("detectedAt"): detected=datetime.fromisoformat(str(item["detectedAt"]).replace("Z","+00:00"))
             except ValueError: pass
-            db.add(SignalHistory(user_id=identity["id"],signal_id=signal_id,symbol=str(item.get("symbol") or item.get("name") or "Unknown")[:100],chain_id=str(item.get("chainId") or "")[:80],token_address=str(item.get("tokenAddress") or "")[:200],pool_address=str(item.get("poolAddress") or "")[:200],setup=setup,timeframe=str(item.get("timeframe") or "")[:12],strategy=str(item.get("strategy") or "")[:100],reference_price=price,logo=str(item.get("logo") or "")[:1000] or None,detected_at=detected))
+            symbol=str(item.get("symbol") or item.get("name") or "Unknown")[:100]
+            timeframe=str(item.get("timeframe") or "")[:12]
+            db.add(SignalHistory(user_id=identity["id"],signal_id=signal_id,symbol=symbol,chain_id=str(item.get("chainId") or "")[:80],token_address=str(item.get("tokenAddress") or "")[:200],pool_address=str(item.get("poolAddress") or "")[:200],setup=setup,timeframe=timeframe,strategy=str(item.get("strategy") or "")[:100],reference_price=price,logo=str(item.get("logo") or "")[:1000] or None,detected_at=detected))
+            new_signals.append({"symbol":symbol,"setup":setup,"timeframe":timeframe,"signal_id":signal_id})
             saved+=1
         db.commit()
+    if new_signals:
+        try:
+            from app.ext_routes import notify_user
+            for signal in new_signals:
+                notify_user(identity["id"], "signals", "HUNTX new trading signal",
+                            f'{signal["symbol"]} · {signal["setup"].replace("_", " ")} · {signal["timeframe"]}',
+                            {"event":"signal","signal_id":signal["signal_id"]})
+        except Exception:
+            pass
     return {"ok":True,"saved":saved}
 
 @app.get("/me/trades")

@@ -234,6 +234,26 @@ def push_register(payload: dict = Body(...), identity: dict = Depends(current_us
     return {"ok": True}
 
 
+def notify_user(user_id, category, title, body, data=None):
+    """Send a best-effort category-filtered push after a verified server-side event."""
+    if category not in PUSH_CATEGORIES:
+        return {"attempted": 0, "accepted": 0, "errors": ["unsupported_category"], "invalid_tokens": []}
+    try:
+        with Session(engine) as db:
+            rows = db.query(PushToken).filter_by(user_id=str(user_id)).all()
+            devices = []
+            for row in rows:
+                try:
+                    prefs = json.loads(row.prefs_json or "{}")
+                except (TypeError, ValueError):
+                    prefs = {}
+                devices.append((row.token, prefs))
+        from app.push import send
+        return send(devices, category, title, body, data or {})
+    except Exception as exc:
+        return {"attempted": 0, "accepted": 0, "errors": [str(exc)[:120]], "invalid_tokens": []}
+
+
 @router.delete("/me/push/register", tags=["push"])
 def push_unregister(token: str = Query(...), identity: dict = Depends(current_user)):
     with Session(engine) as db:
