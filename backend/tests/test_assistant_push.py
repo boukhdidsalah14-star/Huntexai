@@ -51,6 +51,13 @@ class IntentTests(unittest.TestCase):
         out = ai.brief_category("new launches", empty)
         self.assertIn("No new launches data is available", out["speech"])
 
+    def test_wallet_briefing_uses_real_public_rpc_fields(self):
+        out = ai.brief_wallet({"solBalance": 2.5, "tokenHoldings": [{"mint": "A"}, {"mint": "B"}], "tokenPortfolioValueUsd": 120.0})
+        self.assertIn("2.5000 SOL", out["speech"])
+        self.assertIn("2 token accounts", out["speech"])
+        self.assertIn("$120.00", out["speech"])
+        self.assertIn("I cannot say who owns it", out["speech"])
+
     def test_token_briefing_reports_unverified_and_critical(self):
         report = {"score": 12.0, "verdict": "REJECTED", "critical": ["Mint authority is still active: new supply can be created."], "warnings": [], "unverified": ["Sellability"]}
         data = {"token": {"symbol": "AAA", "liquidityUsd": 5000, "volume24h": None}, "report": report, "data_state": "LIVE", "data_source": "dexscreener", "fetched_at": 1.0}
