@@ -11,7 +11,19 @@ HUNTX AI is an Ethereum and Solana Android/iOS memecoin research app built with 
 - Signals screen with selectable 15m, 1h, 4h, and 1d timeframes, scan refresh, and signal history.
 - Auto Trader area with trade history and user-configurable risk settings.
 - Local notifications for supported in-app signal and trade events.
+- Separate HUNTX Command Center with selectable HUNTX Neural, JARVIS-inspired, and Overlord-inspired personas; animated orb or abstract face; text commands; native speech recognition; spoken replies; and English/French/Arabic command-intent recognition.
+- Command Center market briefings read the shared Ethereum + Solana crawler, while token risk evaluation and wallet overview currently support Solana addresses.
 - Trial and paid-feature UI. Billing is not connected yet.
+
+## Command Center
+
+- Open the **AI** tab to use the separate Command Center page. The existing crawler and its visual implementation are not modified by this feature.
+- The user can choose HUNTX Neural, JARVIS-inspired, or Overlord-inspired presentation, an orb or abstract face, voice input language (English/French/Arabic), and spoken replies.
+- Market briefings use the same live Ethereum + Solana crawler as Market Intelligence. New-launch, token-risk, wallet and position commands use their existing backend data services.
+- Assistant replies are composed from verified backend results and disclose unavailable data. This is a deterministic intent router, not a general-purpose LLM chat service.
+- Voice/text commands cannot buy, sell, swap, or resume trading. Emergency-stop requests only enable the server-side stop; disabling it remains an explicit action in Auto Trader.
+- Native speech recognition needs a rebuilt Android/iOS app with microphone/speech permission. Expo Go does not contain the native speech module. Spoken replies use the device's standard system voice; no actor or copyrighted character voice is imitated.
+- Current command intents include market briefings, new launches, Solana token evaluation, public Solana wallet overview, positions, and emergency stop. English/French/Arabic command phrases are supported for these common intents; spoken responses are currently English.
 
 ## Risk settings
 
@@ -19,7 +31,7 @@ The user chooses their own maximum trade amount, maximum open positions, daily l
 
 ## Build status
 
-- Android standalone APK workflow completed successfully for the current December 18, 2026 build. The APK is available as the `HUNTX-AI-Android-standalone-APK` artifact in GitHub Actions; artifacts expire, so retain a downloaded copy.
+- The Ethereum + Solana Market Intelligence stage passed backend tests and Android APK CI on its December 20, 2026 commit. The Command Center stage is under separate CI verification.
 - iOS simulator build is being run separately. A simulator build is not an App Store release.
 - Backend health endpoint is deployed at https://huntx-ai-api.onrender.com/health.
 - Preview: https://huntx-ai-visual-preview.onrender.com
