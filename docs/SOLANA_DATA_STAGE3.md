@@ -26,6 +26,7 @@ All wallet and token endpoints are behind the standard account/trial entitlement
 
 - Wallet search continues to accept a public Solana address and displays balance, token holdings and recent transaction status.
 - Portfolio Intelligence can sync the connected Phantom public address into the account portfolio. It never reads or transmits Phantom private keys.
+- Activation prerequisite: the mobile build needs the `PHANTOM_SDK_KEY` GitHub Actions secret (exposed to the app as `EXPO_PUBLIC_PHANTOM_SDK_KEY`). The current build environment reports this secret as empty, so the Phantom connect/sync action stays explicitly gated until the owner adds the key from the Phantom developer portal.
 - Existing manual portfolio entries and market-price refresh remain available.
 - Solana token market detail can request an on-chain mint inspection. The UI displays missing authority information as unverified and includes the token-account concentration caveat.
 - The original spider crawler source files are not edited by this stage.
