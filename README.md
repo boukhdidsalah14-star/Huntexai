@@ -1,13 +1,13 @@
 # HUNTX AI
 
-HUNTX AI is a Solana-focused Android/iOS memecoin research app built with Expo React Native and a FastAPI backend.
+HUNTX AI is a Ethereum and Solana Android/iOS memecoin research app built with Expo React Native and a FastAPI backend.
 
 ## Current app scope
 
 - Dark interface with purple and light-blue accents.
 - Original spider crawler in `web/spider-crawler.html`; keep this implementation as the source of truth rather than redesigning it.
-- Token discovery and market research, wallet analysis, portfolio tracking, global search, and X search.
-- Market charts and token research tools where provider data is available.
+- Ethereum mainnet and Solana token discovery and market research, wallet analysis, portfolio tracking, global search, and X search.
+- Market charts and token research tools for Ethereum and Solana where provider data is available. Other chains and Ethereum L2s are excluded from Market Intelligence.
 - Signals screen with selectable 15m, 1h, 4h, and 1d timeframes, scan refresh, and signal history.
 - Auto Trader area with trade history and user-configurable risk settings.
 - Local notifications for supported in-app signal and trade events.
