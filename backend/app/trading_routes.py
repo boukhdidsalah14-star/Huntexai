@@ -1,0 +1,274 @@
+"""Paper trading and trading-authorisation routes. Import app.main first (see ext_routes)."""
+import os
+import re
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from sqlalchemy import DateTime, Float, Integer, String
+from sqlalchemy.orm import Session, mapped_column
+
+from app import trading_engine as te
+from app.launch.scoring import evaluate
+from app.main import Base, EmergencyStop, _audit, current_user, engine
+from app import ext_routes as ext
+from app.market import providers as mp
+
+router = APIRouter(tags=["trading"])
+ADDR = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
+
+
+class PaperPosition(Base):
+    __tablename__ = "paper_positions"
+    id = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id = mapped_column(String, index=True, nullable=False)
+    mint = mapped_column(String, nullable=False)
+    symbol = mapped_column(String, nullable=True)
+    status = mapped_column(String, nullable=False, default="OPEN")
+    mode = mapped_column(String, nullable=True)
+    entry_price = mapped_column(Float, nullable=False)
+    quantity = mapped_column(Float, nullable=False)
+    cost_usd = mapped_column(Float, nullable=False)
+    entry_fee_usd = mapped_column(Float, nullable=False)
+    stop_loss_pct = mapped_column(Float, nullable=True)
+    take_profit_pct = mapped_column(Float, nullable=True)
+    exit_price = mapped_column(Float, nullable=True)
+    exit_reason = mapped_column(String, nullable=True)
+    pnl_usd = mapped_column(Float, nullable=True)
+    score = mapped_column(Float, nullable=True)
+    opened_at = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    closed_at = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TradingAuthorization(Base):
+    """Public-key-only record of a user's delegated trading session. Never stores private keys or seed phrases."""
+    __tablename__ = "trading_authorizations"
+    user_id = mapped_column(String, primary_key=True)
+    status = mapped_column(String, nullable=False, default="INACTIVE")  # INACTIVE ACTIVE PAUSED REVOKED
+    session_wallet = mapped_column(String, nullable=True)
+    mode = mapped_column(String, nullable=False, default="CONFIRMED_OPPORTUNITY")
+    max_trade_usd = mapped_column(Float, nullable=True)
+    daily_spend_limit_usd = mapped_column(Float, nullable=True)
+    max_open_positions = mapped_column(Integer, nullable=True)
+    max_slippage_bps = mapped_column(Integer, nullable=True)
+    min_liquidity_usd = mapped_column(Float, nullable=True)
+    min_score = mapped_column(Float, nullable=True)
+    stop_loss_pct = mapped_column(Float, nullable=True)
+    take_profit_pct = mapped_column(Float, nullable=True)
+    expires_at = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+
+
+Base.metadata.create_all(engine)
+
+CFG_FIELDS = {"max_trade_usd": float, "daily_spend_limit_usd": float, "max_open_positions": int, "max_slippage_bps": int,
+              "min_liquidity_usd": float, "min_score": float, "stop_loss_pct": float, "take_profit_pct": float}
+
+
+def _auto_enabled():
+    return os.getenv("AUTO_TRADING_ENABLED", "false").lower() == "true"
+
+
+def _cfg(auth):
+    return {k: getattr(auth, k) for k in CFG_FIELDS} | {"mode": auth.mode}
+
+
+def _utc(d):
+    return d.replace(tzinfo=timezone.utc) if d is not None and d.tzinfo is None else d
+
+
+# ---------- paper trading ----------
+def _pair(mint):
+    r = mp.resolve(ext._cache, "pair:" + mint, [("dexscreener", lambda: [x for x in ext._dex.search(mint) if x["tokenAddress"] == mint][:1])])
+    if not r.data:
+        raise HTTPException(404, "No market data available for this token from any provider.")
+    return r.data[0], r
+
+
+@router.post("/paper/open")
+def paper_open(payload: dict = Body(...), identity: dict = Depends(current_user)):
+    ext._require_standard(identity["id"])
+    mint = str(payload.get("mint") or "")
+    if not ADDR.fullmatch(mint):
+        raise HTTPException(400, "Enter a valid Solana token mint.")
+    try:
+        amount = float(payload.get("amount_usd"))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Enter a valid USD amount.")
+    mode = str(payload.get("mode") or "CONFIRMED_OPPORTUNITY")
+    if mode not in ("EARLY_LAUNCH", "CONFIRMED_OPPORTUNITY"):
+        raise HTTPException(400, "Invalid mode.")
+    pair, result = _pair(mint)
+    if not pair.get("priceUsd"):
+        raise HTTPException(409, "Provider returned no price for this token.")
+    report = evaluate(ext._facts_for(mint, pair), mode)
+    uid = identity["id"]
+    with Session(engine) as db:
+        auth = db.get(TradingAuthorization, uid)
+        cfg = _cfg(auth) if auth and auth.max_trade_usd is not None else None
+        if not cfg:
+            raise HTTPException(409, "Set your own trading limits first (max trade, daily limit, max positions). HUNTX does not assume any.")
+        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        rows = db.query(PaperPosition).filter(PaperPosition.user_id == uid).all()
+        spent = sum(r.cost_usd for r in rows if _utc(r.opened_at) >= today)
+        open_rows = [r for r in rows if r.status == "OPEN"]
+        stopped = db.get(EmergencyStop, uid)
+        ok, reasons = te.pre_trade_check(cfg, amount_usd=amount, report=report, liquidity_usd=pair.get("liquidityUsd"), spent_today_usd=spent,
+                                         open_positions=len(open_rows), duplicate_open=any(r.mint == mint for r in open_rows),
+                                         paused=auth.status == "PAUSED", emergency_stop=bool(stopped and stopped.active), mode=mode)
+        if not ok:
+            raise HTTPException(409, {"message": "Paper trade blocked by safety and risk checks.", "reasons": reasons, "report": report})
+        fill = te.simulate_fill("BUY", pair["priceUsd"], usd=amount, slippage_bps=cfg["max_slippage_bps"] or 100)
+        pos = PaperPosition(user_id=uid, mint=mint, symbol=pair.get("symbol"), mode=mode, entry_price=fill["exec_price"], quantity=fill["quantity"],
+                            cost_usd=amount, entry_fee_usd=fill["fee_usd"], stop_loss_pct=cfg["stop_loss_pct"], take_profit_pct=cfg["take_profit_pct"], score=report["score"])
+        db.add(pos)
+        db.commit()
+        pid = pos.id
+    _audit(uid, "PAPER_OPEN", {"position": pid, "mint": mint, "amount_usd": amount})
+    return {"label": te.LABEL_SIMULATED, "position_id": pid, "fill": fill, "data_state": result.state, "data_source": result.source}
+
+
+def _close(db, pos, price, reason):
+    fill = te.simulate_fill("SELL", price, quantity=pos.quantity, slippage_bps=100)
+    pos.exit_price, pos.exit_reason, pos.status = fill["exec_price"], reason, "CLOSED"
+    pos.pnl_usd = round(fill["notional_usd"] - pos.cost_usd, 6)
+    pos.closed_at = datetime.now(timezone.utc)
+    return fill
+
+
+@router.post("/paper/close")
+def paper_close(payload: dict = Body(...), identity: dict = Depends(current_user)):
+    ext._require_standard(identity["id"])
+    with Session(engine) as db:
+        pos = db.query(PaperPosition).filter_by(id=payload.get("position_id"), user_id=identity["id"]).with_for_update().first()
+        if not pos:
+            raise HTTPException(404, "Paper position not found.")
+        if pos.status != "OPEN":
+            raise HTTPException(409, "Position is already closed.")
+        pair, result = _pair(pos.mint)
+        fill = _close(db, pos, pair["priceUsd"], "MANUAL")
+        db.commit()
+        out = {"label": te.LABEL_SIMULATED, "pnl_usd": pos.pnl_usd, "fill": fill, "data_state": result.state}
+    _audit(identity["id"], "PAPER_CLOSE", {"position": pos.id, "pnl_usd": pos.pnl_usd})
+    return out
+
+
+@router.get("/paper/positions")
+def paper_positions(identity: dict = Depends(current_user)):
+    ext._require_standard(identity["id"])
+    with Session(engine) as db:
+        rows = db.query(PaperPosition).filter_by(user_id=identity["id"]).order_by(PaperPosition.id.desc()).limit(200).all()
+        items = [{"id": r.id, "label": te.LABEL_SIMULATED, "symbol": r.symbol, "mint": r.mint, "status": r.status, "mode": r.mode, "entry_price": r.entry_price,
+                  "quantity": r.quantity, "cost_usd": r.cost_usd, "exit_price": r.exit_price, "exit_reason": r.exit_reason, "pnl_usd": r.pnl_usd,
+                  "score": r.score, "opened_at": r.opened_at.isoformat() if r.opened_at else None} for r in rows]
+        closed = [{"pnl_usd": r.pnl_usd} for r in rows if r.status == "CLOSED" and r.pnl_usd is not None]
+        return {"items": items, "summary": te.summarize(closed)}
+
+
+@router.post("/paper/check-exits")
+def paper_check_exits(identity: dict = Depends(current_user)):
+    """Applies each open position's own stop-loss/take-profit using current real prices."""
+    ext._require_standard(identity["id"])
+    closed = []
+    with Session(engine) as db:
+        for pos in db.query(PaperPosition).filter_by(user_id=identity["id"], status="OPEN").with_for_update().all():
+            try:
+                pair, _ = _pair(pos.mint)
+            except HTTPException:
+                continue
+            why = te.exit_reason(pos.entry_price, float(pair["priceUsd"] or 0), pos.stop_loss_pct, pos.take_profit_pct)
+            if why:
+                _close(db, pos, pair["priceUsd"], why)
+                closed.append({"id": pos.id, "reason": why, "pnl_usd": pos.pnl_usd})
+        db.commit()
+    return {"label": te.LABEL_SIMULATED, "closed": closed}
+
+
+# ---------- authorisation (public key + limits only) ----------
+@router.get("/me/auto-trading")
+def auto_get(identity: dict = Depends(current_user)):
+    with Session(engine) as db:
+        a = db.get(TradingAuthorization, identity["id"])
+        return {"engine_enabled": _auto_enabled(), "status": a.status if a else "INACTIVE", "session_wallet": a.session_wallet if a else None,
+                "config": _cfg(a) if a else None,
+                "notice": "Automated real-money execution is disabled until the signing and execution flow has been fully tested. Paper trading is available."}
+
+
+@router.put("/me/auto-trading/config")
+def auto_config(payload: dict = Body(...), identity: dict = Depends(current_user)):
+    updates = {}
+    for k, cast in CFG_FIELDS.items():
+        if k in payload and payload[k] is not None:
+            try:
+                v = cast(payload[k])
+            except (TypeError, ValueError):
+                raise HTTPException(400, f"Invalid {k}.")
+            if v <= 0:
+                raise HTTPException(400, f"{k} must be positive.")
+            updates[k] = v
+    mode = payload.get("mode")
+    if mode is not None and mode not in ("EARLY_LAUNCH", "CONFIRMED_OPPORTUNITY"):
+        raise HTTPException(400, "Invalid mode.")
+    with Session(engine) as db:
+        a = db.get(TradingAuthorization, identity["id"])
+        if not a:
+            a = TradingAuthorization(user_id=identity["id"])
+            db.add(a)
+        for k, v in updates.items():
+            setattr(a, k, v)
+        if mode:
+            a.mode = mode
+        db.commit()
+    _audit(identity["id"], "AUTO_CONFIG_UPDATED", updates)
+    return {"ok": True}
+
+
+@router.post("/me/auto-trading/activate")
+def auto_activate(payload: dict = Body(...), identity: dict = Depends(current_user)):
+    ext._require_premium(identity["id"])
+    if not _auto_enabled():
+        raise HTTPException(503, "Automated real-money trading is disabled on this deployment until its signing and execution flow has passed safe testing.")
+    wallet = str(payload.get("session_wallet") or "")
+    if not ADDR.fullmatch(wallet):
+        raise HTTPException(400, "Provide the public address of your dedicated trading wallet. Never send a private key or seed phrase.")
+    if payload.get("acknowledge_risk") is not True:
+        raise HTTPException(400, "You must explicitly acknowledge the risks to activate.")
+    with Session(engine) as db:
+        a = db.get(TradingAuthorization, identity["id"])
+        if not a or any(getattr(a, k) is None for k in ("max_trade_usd", "daily_spend_limit_usd", "max_open_positions", "max_slippage_bps", "min_liquidity_usd")):
+            raise HTTPException(409, "Set every risk limit yourself before activating.")
+        a.status, a.session_wallet = "ACTIVE", wallet
+        a.expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+        db.commit()
+    _audit(identity["id"], "AUTO_ACTIVATED", {"session_wallet": wallet})
+    return {"ok": True, "status": "ACTIVE", "expires_in_days": 7}
+
+
+def _set_status(uid, allowed_from, new, event):
+    with Session(engine) as db:
+        a = db.get(TradingAuthorization, uid)
+        if not a or a.status not in allowed_from:
+            raise HTTPException(409, f"Cannot {event.lower()} from the current state.")
+        a.status = new
+        db.commit()
+    _audit(uid, event)
+    return {"ok": True, "status": new}
+
+
+@router.post("/me/auto-trading/pause")
+def auto_pause(identity: dict = Depends(current_user)):
+    return _set_status(identity["id"], ("ACTIVE",), "PAUSED", "AUTO_PAUSED")
+
+
+@router.post("/me/auto-trading/resume")
+def auto_resume(identity: dict = Depends(current_user)):
+    return _set_status(identity["id"], ("PAUSED",), "ACTIVE", "AUTO_RESUMED")
+
+
+@router.post("/me/auto-trading/revoke")
+def auto_revoke(identity: dict = Depends(current_user)):
+    out = _set_status(identity["id"], ("ACTIVE", "PAUSED", "INACTIVE"), "REVOKED", "AUTO_REVOKED")
+    with Session(engine) as db:
+        a = db.get(TradingAuthorization, identity["id"])
+        a.session_wallet = None
+        db.commit()
+    return out

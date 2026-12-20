@@ -831,4 +831,6 @@ def check_feature(user_id:str,feature:str, identity: dict = Depends(current_user
 # Extended routes (market, launch radar, billing, push, assistant prefs). Must stay at the end of this module.
 from app.ext_routes import router as ext_router
 app.include_router(ext_router)
+from app.trading_routes import router as trading_router
+app.include_router(trading_router)
 Base.metadata.create_all(engine)
