@@ -704,6 +704,17 @@ def confirm_trading_order(payload:dict=Body(...),identity:dict=Depends(current_u
         intent.status="CONFIRMED"
         db.commit()
         db.refresh(record)
+        try:
+            from app.ext_routes import notify_user
+            notify_user(identity["id"], "trade_execution", "HUNTX trade confirmed",
+                        f"{side} {record.symbol} · confirmed on Solana",
+                        {"event": "trade_execution", "trade_id": record.id, "chain": "solana"})
+            if side == "SELL" and record.pnl_usd is not None:
+                notify_user(identity["id"], "portfolio_pnl", "HUNTX realized P/L",
+                            f"{record.symbol}: {record.pnl_usd:+.2f} USD realized",
+                            {"event": "portfolio_pnl", "trade_id": record.id, "chain": "solana"})
+        except Exception:
+            pass
         return {"ok":True,"trade_id":record.id,"side":side,"status":record.status,"quantity":qty,
             "entry_price":record.entry_price,"exit_price":record.exit_price,"pnl_usd":record.pnl_usd,
             "tx_signature":signature,"explorer_url":"https://solscan.io/tx/"+signature}
