@@ -8,6 +8,8 @@ import {SafeAreaView,ScrollView,View,Text,Image,Pressable,TextInput,Linking,Back
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 import * as Notifications from "expo-notifications";
+import * as Speech from "expo-speech";
+import {ExpoSpeechRecognitionModule,useSpeechRecognitionEvent} from "expo-speech-recognition";
 import { AppState, Platform } from "react-native";
 import { WebView } from "react-native-webview";
 import CRAWLER_HTML from "./crawlerHtml";
@@ -78,6 +80,29 @@ function SpiderRadar({tokens=[],records=null,mode="token",height=300,status="",b
  </View>;
 }
 
+function CommandOrb({identity,avatar,listening,busy}){
+ const pulse=useRef(new Animated.Value(0)).current;
+ const palette=identity==="OVERLORD"?["#ef4444","#7f1d1d"]:identity==="JARVIS"?["#67e8f9","#0e7490"]:["#22d3ee","#8b5cf6"];
+ useEffect(()=>{
+  const loop=Animated.loop(Animated.sequence([Animated.timing(pulse,{toValue:1,duration:1400,useNativeDriver:true}),Animated.timing(pulse,{toValue:0,duration:1400,useNativeDriver:true})]));
+  loop.start();return()=>loop.stop();
+ },[pulse]);
+ const scale=pulse.interpolate({inputRange:[0,1],outputRange:[1,1.055]});
+ return <View style={{alignItems:"center",justifyContent:"center",paddingVertical:18}}>
+  <Animated.View style={{width:174,height:174,borderRadius:90,alignItems:"center",justifyContent:"center",transform:[{scale}],borderWidth:1.5,borderColor:palette[0],backgroundColor:"#071326",shadowColor:palette[0],shadowOpacity:.8,shadowRadius:24,elevation:12}}>
+   <View style={{position:"absolute",width:148,height:148,borderRadius:76,borderWidth:1,borderColor:palette[1],opacity:.8}}/>
+   {avatar==="face"?<View style={{width:92,height:112,borderRadius:42,borderWidth:1.5,borderColor:palette[0],backgroundColor:"#0b1a2d",alignItems:"center",justifyContent:"center"}}>
+    <View style={{flexDirection:"row",gap:24,marginTop:4}}><View style={{width:9,height:9,borderRadius:5,backgroundColor:palette[0],shadowColor:palette[0],shadowOpacity:1,shadowRadius:8}}/><View style={{width:9,height:9,borderRadius:5,backgroundColor:palette[0],shadowColor:palette[0],shadowOpacity:1,shadowRadius:8}}/></View>
+    <View style={{width:34,height:3,borderRadius:3,backgroundColor:palette[0],marginTop:23,opacity:.9}}/>
+    <View style={{position:"absolute",top:13,left:12,right:12,height:1,backgroundColor:palette[0],opacity:.35}}/>
+   </View>:<View style={{width:96,height:96,borderRadius:50,backgroundColor:palette[1],borderWidth:2,borderColor:palette[0],alignItems:"center",justifyContent:"center",shadowColor:palette[0],shadowOpacity:1,shadowRadius:20,elevation:10}}>
+    <View style={{width:63,height:63,borderRadius:34,borderWidth:1.5,borderColor:"#d9fbff",backgroundColor:"#071326",alignItems:"center",justifyContent:"center"}}><View style={{width:30,height:30,borderRadius:16,borderWidth:2,borderColor:palette[0],backgroundColor:palette[1],opacity:.9}}/></View>
+   </View>}
+  </Animated.View>
+  <Text style={{color:palette[0],fontSize:10,fontWeight:"900",letterSpacing:3,marginTop:15}}>{busy?"PROCESSING":listening?"LISTENING":"SYSTEM ONLINE"}</Text>
+ </View>;
+}
+
 function AppContent(){
  const {phantom,isLoggedIn,addresses,showLoginOptions,logout}=usePhantom();
  const phantomSdkReady=!!process.env.EXPO_PUBLIC_PHANTOM_SDK_KEY;
@@ -132,6 +157,18 @@ function AppContent(){
   const [trialRecommendations,setTrialRecommendations]=useState([]),[trialSignalStatus,setTrialSignalStatus]=useState("TWO DAILY LOCAL-TIME SLOTS · 10:00 AM AND 7:00 PM");
  const [authOpen,setAuthOpen]=useState(false),[authUrl,setAuthUrl]=useState("https://huntx-ai-visual-preview.onrender.com/auth.html");
  const [authToken,setAuthToken]=useState(""),[authUser,setAuthUser]=useState(null),[authStatus,setAuthStatus]=useState("Sign in to start your secure 10-day research trial.");
+ const [assistantIdentity,setAssistantIdentity]=useState("HUNTX_NEURAL");
+ const [assistantAvatar,setAssistantAvatar]=useState("orb");
+ const [assistantLanguage,setAssistantLanguage]=useState("en");
+ const [assistantVoiceOutput,setAssistantVoiceOutput]=useState(true);
+ const [assistantInput,setAssistantInput]=useState("");
+ const [assistantMessages,setAssistantMessages]=useState([{role:"assistant",text:"Command Center initialized. I can brief live markets, find new launches, analyze a Solana token, inspect a public Solana wallet, or summarize your positions. I only report data returned by HUNTX services."}]);
+ const [assistantBusy,setAssistantBusy]=useState(false),[assistantListening,setAssistantListening]=useState(false);
+ const [assistantStatus,setAssistantStatus]=useState("READY · SIGN IN TO CONNECT YOUR PRIVATE COMMAND SESSION");
+ useSpeechRecognitionEvent("start",()=>{setAssistantListening(true);setAssistantStatus("MICROPHONE ACTIVE · SPEAK YOUR REQUEST");});
+ useSpeechRecognitionEvent("end",()=>{setAssistantListening(false);setAssistantStatus("VOICE CAPTURE ENDED · REVIEW THE TRANSCRIPT BEFORE SENDING");});
+ useSpeechRecognitionEvent("result",event=>{const transcript=event.results?.[0]?.transcript;if(transcript)setAssistantInput(transcript);});
+ useSpeechRecognitionEvent("error",event=>{setAssistantListening(false);setAssistantStatus("VOICE INPUT ERROR · "+String(event.message||event.error||"Speech recognition unavailable"));});
  async function enableNotifications(){
    try{
      let permission=await Notifications.getPermissionsAsync();
@@ -265,6 +302,53 @@ function AppContent(){
    if(authToken)headers.Authorization="Bearer "+authToken;
    return fetch(url,{...options,headers});
  }
+ const assistantLocale=assistantLanguage==="fr"?"fr-FR":assistantLanguage==="ar"?"ar-DZ":"en-US";
+ async function saveAssistantPreferences(identityValue=assistantIdentity,languageValue=assistantLanguage){
+  const prefs={identity:identityValue,language:languageValue};
+  try{
+   await AsyncStorage.setItem("huntx_assistant_preferences_v1",JSON.stringify({...prefs,avatar:assistantAvatar,voiceOutput:assistantVoiceOutput}));
+   if(authToken){
+    const response=await apiFetch("https://huntx-ai-api.onrender.com/me/assistant/preferences",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({preferences:prefs})});
+    const data=await response.json();if(!response.ok)throw new Error(data.detail||"Could not sync assistant preferences");
+    setAssistantStatus("PERSONA + LANGUAGE SAVED TO YOUR ACCOUNT");
+   }else setAssistantStatus("PERSONA + LANGUAGE SAVED ON THIS DEVICE");
+  }catch(error){setAssistantStatus(String(error.message||"Could not save assistant preferences"));}
+ }
+ useEffect(()=>{AsyncStorage.getItem("huntx_assistant_preferences_v1").then(raw=>{
+  if(!raw)return;const p=JSON.parse(raw);
+  if(["HUNTX_NEURAL","JARVIS","OVERLORD"].includes(p.identity))setAssistantIdentity(p.identity);
+  if(["en","fr","ar"].includes(p.language))setAssistantLanguage(p.language);
+  if(["orb","face"].includes(p.avatar))setAssistantAvatar(p.avatar);
+  if(typeof p.voiceOutput==="boolean")setAssistantVoiceOutput(p.voiceOutput);
+ }).catch(()=>{});},[]);
+ useEffect(()=>{if(!authToken)return;apiFetch("https://huntx-ai-api.onrender.com/me/assistant/preferences").then(async response=>{
+  const data=await response.json();if(!response.ok)throw new Error(data.detail||"Preference sync unavailable");
+  const p=data.preferences||{};
+  if(["HUNTX_NEURAL","JARVIS","OVERLORD"].includes(p.identity))setAssistantIdentity(p.identity);
+  if(["en","fr","ar"].includes(p.language))setAssistantLanguage(p.language);
+ }).catch(()=>{});},[authToken]);
+ async function sendAssistantMessage(){
+  const message=assistantInput.trim();if(!message||assistantBusy)return;
+  if(!authToken){setAssistantStatus("SIGN IN REQUIRED · YOUR COMMANDS ARE PRIVATE TO YOUR ACCOUNT");setAssistantMessages(prev=>[...prev,{role:"assistant",text:"Please sign in from the Account page to connect the secure Command Center."}]);return;}
+  setAssistantInput("");setAssistantMessages(prev=>[...prev,{role:"user",text:message}].slice(-30));setAssistantBusy(true);setAssistantStatus("QUERYING VERIFIED HUNTX DATA…");
+  try{
+   const response=await apiFetch("https://huntx-ai-api.onrender.com/assistant/command",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:message,identity:assistantIdentity,language:assistantLanguage})});
+   const data=await response.json();if(!response.ok)throw new Error(data.detail||"Command Center request failed");
+   const reply=String(data.speech||"No response was returned."),sources=Array.isArray(data.sources)?data.sources:[];
+   setAssistantMessages(prev=>[...prev,{role:"assistant",text:reply,sources,intent:data.intent}].slice(-30));
+   setAssistantStatus(data.error?"REQUEST BLOCKED · "+data.error.detail:"COMPLETE · "+String(data.intent||"COMMAND").replace(/_/g," ").toUpperCase());
+   if(assistantVoiceOutput){Speech.stop();Speech.speak(reply,{language:assistantLocale,rate:assistantIdentity==="OVERLORD"?0.9:1.0,pitch:assistantIdentity==="OVERLORD"?0.88:1.0});}
+  }catch(error){const msg=String(error.message||"Command Center unavailable");setAssistantMessages(prev=>[...prev,{role:"assistant",text:"I could not complete that request. "+msg}].slice(-30));setAssistantStatus(msg);}
+  finally{setAssistantBusy(false);}
+ }
+ async function startAssistantVoice(){
+  try{const permission=await ExpoSpeechRecognitionModule.requestPermissionsAsync();if(!permission.granted){setAssistantStatus("MICROPHONE / SPEECH PERMISSION NOT GRANTED");return;}
+   setAssistantInput("");ExpoSpeechRecognitionModule.start({lang:assistantLocale,interimResults:true,continuous:false,maxAlternatives:1});
+  }catch(error){setAssistantStatus("VOICE INPUT UNAVAILABLE · "+String(error.message||"Check the microphone permission"));}
+ }
+ function stopAssistantVoice(){try{ExpoSpeechRecognitionModule.stop();}catch(error){setAssistantListening(false);}}
+ function setAssistantPersona(value){setAssistantIdentity(value);saveAssistantPreferences(value,assistantLanguage);}
+ function setAssistantLang(value){setAssistantLanguage(value);saveAssistantPreferences(assistantIdentity,value);}
 
  async function addPortfolioAsset(){
    if(!allowed){setPortfolioStatus("Your 10-day trial has ended. Subscribe to restore portfolio access.");return}
@@ -495,7 +579,7 @@ function AppContent(){
  },[selectedToken]);
  return <SafeAreaView style={s.root}><View style={{flex:1,minHeight:0}}><ScrollView horizontal={false} directionalLockEnabled={true} nestedScrollEnabled={true} showsHorizontalScrollIndicator={false} contentContainerStyle={[s.pad,{width:"100%",alignSelf:"stretch"}]}>
  <BrandLogo/><Text style={s.sub}>MULTI-CHAIN INTELLIGENCE · MOBILE</Text>
- <Text style={s.pageKicker}>{({home:"LIVE DISCOVERY",market:"MARKET RADAR",wallet:"WALLET SEARCH",twitter:"X INTELLIGENCE",global:"GLOBAL SEARCH",signals:"PREMIUM SIGNALS",auto:"AUTOMATION",account:"YOUR HUNTX ACCOUNT"})[activeTab]}</Text>
+ <Text style={s.pageKicker}>{({home:"LIVE DISCOVERY",market:"MARKET RADAR",wallet:"WALLET SEARCH",twitter:"X INTELLIGENCE",global:"GLOBAL SEARCH",signals:"PREMIUM SIGNALS",auto:"AUTOMATION",command:"FUTURE INTELLIGENCE",account:"YOUR HUNTX ACCOUNT"})[activeTab]}</Text>
 {activeTab==="home"&&<><View style={s.hero}><Text style={s.h1}>Your on-chain radar.</Text><Text style={s.muted}>Your original HUNTX crawler traces real discovery records from live public sources. No demo activity or fabricated findings.</Text><SpiderRadar tokens={crawlerTokens} height={420} status={crawlerStatus} busy={crawlerBusy}/><Text style={s.scanStatus}>{crawlerStatus}</Text><Text style={s.h2}>AI Spider Search Engine</Text><Text style={s.muted}>Search new launches and indexed memecoins across supported chains. The crawler follows returned records and highlights evidence from public market feeds.</Text><View style={s.searchRow}><TextInput value={spiderQuery} onChangeText={setSpiderQuery} placeholder="Search ticker, token or contract" placeholderTextColor="#68839a" style={[s.input,{flex:1,marginBottom:0}]}/><Pressable style={[s.scanButton,crawlerBusy&&{opacity:.55}]} disabled={crawlerBusy} onPress={scanSpider}><Text style={s.btnText}>{crawlerBusy?"…":"SCAN"}</Text></Pressable></View><Text style={s.scanStatus}>{crawlerStatus}</Text>{crawlerTokens.slice(0,12).map((t,i)=>{const key=String(t.chainId)+":"+String(t.pairAddress||"");const result=backtestResults[key];return <View key={(t.chainId||"")+":"+(t.tokenAddress||i)}><Pressable style={s.tokenRow} onPress={()=>t.url&&Linking.openURL(t.url)}><View style={s.tokenLogo}>{t.logo?<Image source={{uri:t.logo}} style={{width:34,height:34,borderRadius:17}}/>:<Text style={s.check}>✦</Text>}</View><View style={{flex:1}}><Text style={s.feature}>{t.symbol||t.name||"Unknown token"}</Text><Text style={s.mutedSmall}>{t.chainId||"Chain"} · {t.ageMinutes==null?"Age unknown":t.ageMinutes+"m old"} · {t.marketRiskLevel||"unrated"} · score {t.opportunityScore??"—"}/100</Text></View><View style={{alignItems:"flex-end"}}><Text style={{color:t.change24h==null?"#7894aa":Number(t.change24h)>=0?"#00e6a0":"#ff6680",fontWeight:"800"}}>{t.isNew===true?"NEW":t.change24h==null?"—":(Number(t.change24h)>=0?"+":"")+Number(t.change24h).toFixed(1)+"%"}</Text><Text style={s.mutedSmall}>Liq {t.liquidityUsd?("$"+Number(t.liquidityUsd).toLocaleString()):"—"}</Text></View></Pressable><Pressable onPress={()=>runTokenBacktest(t)} style={{alignSelf:"flex-end",paddingVertical:6,paddingHorizontal:10}}><Text style={{color:"#b8d8ff",fontSize:10,fontWeight:"900"}}>{backtestBusy[key]?"TESTING…":"RUN HISTORICAL BACKTEST"}</Text></Pressable>{result&&<View style={{padding:10,backgroundColor:"#06101d",borderRadius:10,marginBottom:8}}>{typeof result==="string"?<Text style={s.mutedSmall}>{result}</Text>:<><Text style={s.feature}>Historical {result.timeframe} · {result.strategy}</Text><Text style={s.mutedSmall}>Trades {result.trades} · Wins {result.wins} · Losses {result.losses}</Text><Text style={s.mutedSmall}>Win rate {result.winRatePct}% · Loss rate {result.lossRatePct}%</Text><Text style={s.mutedSmall}>Net {result.netReturnPct}% · Max drawdown {result.maxDrawdownPct}% · Profit factor {result.profitFactor}</Text><Text style={s.mutedSmall}>{result.disclaimer}</Text></>}</View>}</View>})}{!crawlerTokens.length&&!crawlerBusy&&<Text style={s.mutedSmall}>No tokens returned yet. Retry the scan.</Text>}<Text style={s.mutedSmall}>Public discovery feed only. Token listings are not safety certification or investment advice.</Text></View>
 
 </>}
@@ -649,6 +733,40 @@ function AppContent(){
   {["Phantom must approve every transaction","Server checks user risk limits before each BUY order","SELL remains available to reduce exposure","Unattended background execution is disabled"].map(x=><View style={s.row} key={x}><Text style={s.check}>◈</Text><Text style={s.feature}>{x}</Text></View>)}
   <Text style={s.mutedSmall}>BUY risk checks run on the server before an order is prepared. Trade history is written only after Jupiter reports success and Solana confirms the signed transaction. Unattended trading is not enabled.</Text>
  </View>}
+{activeTab==="command"&&<View style={s.hero}>
+  <Text style={s.h2}>HUNTX COMMAND CENTER</Text>
+  <Text style={s.muted}>A private intelligence console connected to HUNTX market and wallet services. Voice and text requests read data; they never execute trades.</Text>
+  <CommandOrb identity={assistantIdentity} avatar={assistantAvatar} listening={assistantListening} busy={assistantBusy}/>
+  <Text style={s.section}>CHOOSE YOUR INTELLIGENCE</Text>
+  <View style={{flexDirection:"row",flexWrap:"wrap",gap:7}}>
+   {[["HUNTX_NEURAL","HUNTX NEURAL"],["JARVIS","JARVIS-INSPIRED"],["OVERLORD","OVERLORD / ULTRON-INSPIRED"]].map(([key,label])=><Pressable key={key} onPress={()=>setAssistantPersona(key)} style={{flexGrow:1,padding:10,borderRadius:10,borderWidth:1,borderColor:assistantIdentity===key?"#8b5cf6":"#29415a",backgroundColor:assistantIdentity===key?"#2b1c4b":"#071827"}}><Text style={{color:"#eaf8ff",fontSize:9,fontWeight:"900",textAlign:"center"}}>{label}</Text></Pressable>)}
+  </View>
+  <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",marginTop:14}}>
+   <Text style={s.statusEyebrow}>AVATAR INTERFACE</Text><View style={{flexDirection:"row",gap:6}}>
+    {["orb","face"].map(v=><Pressable key={v} onPress={()=>{setAssistantAvatar(v);AsyncStorage.setItem("huntx_assistant_preferences_v1",JSON.stringify({identity:assistantIdentity,language:assistantLanguage,avatar:v,voiceOutput:assistantVoiceOutput})).catch(()=>{});}} style={{paddingVertical:7,paddingHorizontal:12,borderRadius:8,borderWidth:1,borderColor:assistantAvatar===v?"#22d3ee":"#29415a",backgroundColor:assistantAvatar===v?"#0b3446":"#071827"}}><Text style={{color:"#dffaff",fontSize:9,fontWeight:"900"}}>{v.toUpperCase()}</Text></Pressable>)}
+   </View>
+  </View>
+  <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",marginTop:14}}>
+   <Text style={s.statusEyebrow}>LANGUAGE</Text><View style={{flexDirection:"row",gap:6}}>
+    {[["en","EN"],["fr","FR"],["ar","AR"]].map(([v,label])=><Pressable key={v} onPress={()=>setAssistantLang(v)} style={{paddingVertical:7,paddingHorizontal:12,borderRadius:8,borderWidth:1,borderColor:assistantLanguage===v?"#8b5cf6":"#29415a",backgroundColor:assistantLanguage===v?"#2b1c4b":"#071827"}}><Text style={{color:"#dffaff",fontSize:9,fontWeight:"900"}}>{label}</Text></Pressable>)}
+   </View>
+  </View>
+  <Pressable onPress={()=>setAssistantVoiceOutput(v=>!v)} style={{alignSelf:"flex-start",marginTop:12,paddingVertical:7,paddingHorizontal:10,borderRadius:8,borderWidth:1,borderColor:"#29415a"}}><Text style={{color:"#b8d8ff",fontSize:9,fontWeight:"900"}}>{assistantVoiceOutput?"VOICE REPLIES · ON":"VOICE REPLIES · OFF"}</Text></Pressable>
+  <Text style={s.scanStatus}>{assistantStatus}</Text>
+  <ScrollView nestedScrollEnabled style={{maxHeight:310,borderWidth:1,borderColor:"#263858",borderRadius:12,padding:9,backgroundColor:"#050b17"}} contentContainerStyle={{gap:10}}>
+   {assistantMessages.map((m,i)=><View key={i} style={{alignSelf:m.role==="user"?"flex-end":"stretch",maxWidth:"94%",padding:11,borderRadius:12,backgroundColor:m.role==="user"?"#252047":"#0a1c2b",borderWidth:1,borderColor:m.role==="user"?"#7255c9":"#1c5063"}}>
+    <Text style={{color:m.role==="user"?"#e9ddff":"#d9f7ff",fontSize:12,lineHeight:18}}>{m.text}</Text>
+    {!!m.sources?.length&&<View style={{marginTop:7,borderTopWidth:1,borderTopColor:"#29415a",paddingTop:6}}>{m.sources.map((src,j)=><Text key={j} style={{color:"#82a9bf",fontSize:9,marginTop:3}}>{String(src.category||"source").toUpperCase()} · {src.state||"STATUS UNKNOWN"} · {src.source||"PROVIDER UNKNOWN"}</Text>)}</View>}
+   </View>)}
+   {assistantBusy&&<Text style={{color:"#67e8f9",fontSize:10}}>HUNTX IS ANALYZING VERIFIED RECORDS…</Text>}
+  </ScrollView>
+  <TextInput value={assistantInput} onChangeText={setAssistantInput} placeholder="Ask for a market briefing, new launches, token risk or wallet analysis…" placeholderTextColor="#68839a" multiline style={[s.input,{minHeight:82,textAlignVertical:"top",marginTop:12}]}/>
+  <View style={{flexDirection:"row",gap:8}}>
+   <Pressable disabled={assistantBusy} onPress={assistantListening?stopAssistantVoice:startAssistantVoice} style={{flex:1,padding:13,borderRadius:10,alignItems:"center",backgroundColor:assistantListening?"#6d263e":"#0c3b50",borderWidth:1,borderColor:assistantListening?"#fb7185":"#22d3ee"}}><Text style={{color:"#eaf8ff",fontWeight:"900",fontSize:10}}>{assistantListening?"STOP MIC":"🎙 VOICE"}</Text></Pressable>
+   <Pressable disabled={assistantBusy||!assistantInput.trim()} onPress={sendAssistantMessage} style={{flex:2,padding:13,borderRadius:10,alignItems:"center",backgroundColor:assistantBusy?"#3a3150":"#9b72ff"}}><Text style={{color:"#06101b",fontWeight:"900",fontSize:10}}>{assistantBusy?"PROCESSING…":"SEND COMMAND"}</Text></Pressable>
+  </View>
+  <Text style={s.mutedSmall}>Supported now: live market briefing, new launches, Solana token risk evaluation, public Solana wallet overview, positions and emergency stop. Trade requests are refused in chat. Voice recognition requires the installed HUNTX native build and microphone permission.</Text>
+ </View>}
 {activeTab==="account"&&<> 
  <View style={s.hero}>
   <Text style={s.h2}>HUNTX ACCOUNT</Text>
@@ -680,7 +798,7 @@ function AppContent(){
  </Modal>
  <View style={s.bottomNav}>
   {[
-   {key:"home",label:"HOME",glyph:"⌂"},{key:"market",label:"MARKET",glyph:"◉"},{key:"wallet",label:"WALLET",glyph:"◈"},{key:"twitter",label:"X",glyph:"𝕏"},{key:"global",label:"GLOBAL",glyph:"⌕"},{key:"signals",label:"SIGNALS",glyph:"⌁"},{key:"auto",label:"AUTO",glyph:"⚡"},{key:"account",label:"ACCOUNT",glyph:"◎"}
+   {key:"home",label:"HOME",glyph:"⌂"},{key:"market",label:"MARKET",glyph:"◉"},{key:"wallet",label:"WALLET",glyph:"◈"},{key:"twitter",label:"X",glyph:"𝕏"},{key:"global",label:"GLOBAL",glyph:"⌕"},{key:"command",label:"AI",glyph:"⦿"},{key:"signals",label:"SIGNALS",glyph:"⌁"},{key:"auto",label:"AUTO",glyph:"⚡"},{key:"account",label:"ACCOUNT",glyph:"◎"}
   ].map(tab=><Pressable key={tab.key} onPress={()=>{setActiveTab(tab.key);if(tab.key!=="market")setSelectedToken(null)}} style={[s.navItem,activeTab===tab.key&&s.navItemActive]}>
    <Text style={[s.navGlyph,activeTab===tab.key&&s.navTextActive]}>{tab.glyph}</Text><Text numberOfLines={1} adjustsFontSizeToFit style={[s.navLabel,activeTab===tab.key&&s.navTextActive]}>{tab.label}</Text>
   </Pressable>)}
