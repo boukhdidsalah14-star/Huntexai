@@ -1,0 +1,24 @@
+# Environment variables (backend)
+
+Never commit values. Set them in the Render dashboard.
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `DATABASE_URL` | yes (prod) | Postgres URL. SQLite default is for development only. |
+| `NEON_AUTH_BASE_URL`, `NEON_AUTH_JWKS_URL` | yes | JWT verification for all `/me/*`, `/market/*`, `/launch/*`, `/billing/*` routes. |
+| `SOLANA_RPC_URL` | recommended | Paid RPC (Helius/QuickNode). Public RPC is rate limited and is used for payment verification and token authority checks. |
+| `JUPITER_API_KEY` | recommended | Jupiter swap API rate limits. |
+| `BIRDEYE_API_KEY` | optional | Enables Birdeye as a trending provider. Without it Birdeye reports itself unavailable. |
+| `X_BEARER_TOKEN` | optional | Official X API search. |
+| `PAYMENT_WALLET_ADDRESS` | for billing | Merchant Solana wallet that receives payments. Billing returns 503 until set. |
+| `PLAN_PRICE_USDC` | for billing | Price per period, e.g. `30`. No default is assumed. |
+| `PLAN_DAYS` | no | Days of premium per payment (default 30). |
+| `PAYMENT_MINT` | no | Token mint accepted (default mainnet USDC). |
+| `RATE_LIMIT_PER_MIN`, `RATE_LIMIT_TRADING_PER_MIN` | no | Defaults 120 and 20. |
+
+Not yet implemented (needs owner accounts): `ANTHROPIC_API_KEY` for the Command Center, Expo/EAS project id + FCM/APNs credentials for remote push delivery.
+
+## Payment flow (USDC on Solana, Solana Pay reference)
+1. App calls `POST /billing/invoice` -> receives `reference`, `pay_to`, `amount`.
+2. User pays from their wallet including `reference` as a read-only account key.
+3. App calls `POST /billing/verify`. The server only grants premium after a *finalized* transaction that includes the reference and increases the merchant's balance of the configured mint by at least the invoice amount. A transaction signature can pay only one invoice; verifying twice does not extend premium twice.

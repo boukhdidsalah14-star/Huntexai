@@ -1,0 +1,265 @@
+"""Additional API surface: market data, launch radar, payments, push tokens, assistant preferences.
+Imported by app.main at the bottom of that module (it depends on main's models and auth).
+Import app.main first; importing this module directly first is a circular import."""
+import json
+import re
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from sqlalchemy import Boolean, DateTime, Float, Integer, String, UniqueConstraint
+from sqlalchemy.orm import Session, mapped_column
+
+from app import payments
+from app.launch.scoring import evaluate
+from app.main import Base, User, current_user, engine, entitlement, _audit, _solana_rpc
+from app.market import providers as mp
+
+router = APIRouter()
+_cache = mp.MarketCache(ttl=30, stale_ttl=1800)
+_dex = mp.DexScreenerProvider()
+_birdeye = mp.BirdeyeProvider()
+ADDR = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
+
+
+class PaymentInvoice(Base):
+    __tablename__ = "payment_invoices"
+    id = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id = mapped_column(String, index=True, nullable=False)
+    reference = mapped_column(String, unique=True, nullable=False)
+    amount = mapped_column(String, nullable=False)
+    mint = mapped_column(String, nullable=False)
+    wallet = mapped_column(String, nullable=False)
+    days = mapped_column(Integer, nullable=False)
+    status = mapped_column(String, nullable=False, default="PENDING")
+    tx_signature = mapped_column(String, unique=True, nullable=True)
+    created_at = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    paid_at = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PushToken(Base):
+    __tablename__ = "push_tokens"
+    __table_args__ = (UniqueConstraint("token", name="uq_push_token"),)
+    id = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id = mapped_column(String, index=True, nullable=False)
+    token = mapped_column(String, nullable=False)
+    platform = mapped_column(String, nullable=True)
+    prefs_json = mapped_column(String, nullable=False, default="{}")
+    updated_at = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class AssistantPref(Base):
+    __tablename__ = "assistant_prefs"
+    user_id = mapped_column(String, primary_key=True)
+    prefs_json = mapped_column(String, nullable=False, default="{}")
+    updated_at = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+Base.metadata.create_all(engine)
+
+PUSH_CATEGORIES = {"signals", "trade_execution", "trade_failures", "stop_loss", "take_profit", "portfolio_pnl", "new_launches", "watchlist", "system"}
+PREF_FIELDS = {"identity": {"HUNTX_NEURAL", "JARVIS", "OVERLORD"}, "language": {"en", "fr", "ar"}}
+SECRET_WORDS = re.compile(r"(seed|mnemonic|private|secret|password|phrase)", re.I)
+
+
+def _require_standard(user_id):
+    with Session(engine) as db:
+        user = db.get(User, user_id)
+        if not user or not entitlement(user)["standard_access"]:
+            raise HTTPException(403, "Your trial has ended. Subscribe to keep using HUNTX AI.")
+
+
+def _require_premium(user_id):
+    with Session(engine) as db:
+        user = db.get(User, user_id)
+        if not user or not entitlement(user)["premium_access"]:
+            raise HTTPException(403, "An active premium subscription is required for this feature.")
+
+
+# ---------- market ----------
+@router.get("/market/{category}", tags=["market"])
+def market_category(category: str, limit: int = Query(30, ge=1, le=100), identity: dict = Depends(current_user)):
+    _require_standard(identity["id"])
+    if category not in ("gainers", "losers", "new", "trending"):
+        raise HTTPException(404, "Unknown market category.")
+    if category == "new":
+        providers = [("dexscreener", _dex.new_launches)]
+    elif category == "trending":
+        providers = ([("birdeye", _birdeye.trending)] if _birdeye.configured else []) + [("dexscreener", lambda: _dex.search("solana"))]
+    else:
+        providers = [("dexscreener", lambda: _dex.search("solana"))]
+    result = mp.resolve(_cache, "market:" + category, providers)
+    if category in ("gainers", "losers"):
+        result.data = mp.sort_movers(mp.dedupe(result.data), "gain" if category == "gainers" else "loss")
+    result.data = mp.dedupe(result.data)[:limit]
+    return result.as_dict()
+
+
+# ---------- launch radar ----------
+def _facts_for(mint, pair):
+    """Collect verified facts for the safety gate. Anything we cannot verify stays None."""
+    facts = {"liquidity_usd": pair.get("liquidityUsd"), "volume_24h": pair.get("volume24h"), "change_1h": pair.get("change1h"),
+             "buys": pair.get("buys24h"), "sells": pair.get("sells24h")}
+    try:
+        info = _solana_rpc("getAccountInfo", [mint, {"encoding": "jsonParsed", "commitment": "confirmed"}])
+        parsed = (((info or {}).get("value") or {}).get("data") or {}).get("parsed", {}).get("info", {})
+        if "mintAuthority" in parsed:
+            facts["mint_authority_active"] = parsed.get("mintAuthority") is not None
+        if "freezeAuthority" in parsed:
+            facts["freeze_authority_active"] = parsed.get("freezeAuthority") is not None
+        supply = float(parsed.get("supply") or 0)
+        largest = _solana_rpc("getTokenLargestAccounts", [mint, {"commitment": "confirmed"}])
+        if supply > 0 and largest:
+            decimals = int(parsed.get("decimals") or 0)
+            top = sum(float(a.get("amount") or 0) for a in (largest.get("value") or [])[:10])
+            facts["top10_holder_percent"] = round(top / supply * 100, 2) if decimals >= 0 else None
+    except Exception:
+        pass  # leave unverified
+    return facts
+
+
+@router.get("/launch/evaluate/{mint}", tags=["launch"])
+def launch_evaluate(mint: str, mode: str = Query("CONFIRMED_OPPORTUNITY"), identity: dict = Depends(current_user)):
+    _require_standard(identity["id"])
+    if not ADDR.fullmatch(mint):
+        raise HTTPException(400, "Enter a valid Solana token mint.")
+    if mode not in ("EARLY_LAUNCH", "CONFIRMED_OPPORTUNITY"):
+        raise HTTPException(400, "Mode must be EARLY_LAUNCH or CONFIRMED_OPPORTUNITY.")
+    result = mp.resolve(_cache, "pair:" + mint, [("dexscreener", lambda: [r for r in _dex.search(mint) if r["tokenAddress"] == mint][:1])])
+    if not result.data:
+        raise HTTPException(404, "No market data available for this token from any provider.")
+    pair = result.data[0]
+    report = evaluate(_facts_for(mint, pair), mode)
+    return {"token": pair, "data_state": result.state, "data_source": result.source, "fetched_at": result.fetched_at, "report": report}
+
+
+# ---------- payments ----------
+@router.get("/billing/plan", tags=["billing"])
+def billing_plan(identity: dict = Depends(current_user)):
+    cfg = payments.config()
+    if not cfg:
+        return {"configured": False, "message": "Payments are not configured yet."}
+    return {"configured": True, "amount": str(cfg["amount"]), "mint": cfg["mint"], "days": cfg["days"], "currency": "USDC"}
+
+
+@router.post("/billing/invoice", tags=["billing"])
+def billing_invoice(identity: dict = Depends(current_user)):
+    cfg = payments.config()
+    if not cfg:
+        raise HTTPException(503, "Payments are not configured yet.")
+    ref = payments.new_reference()
+    with Session(engine) as db:
+        db.add(PaymentInvoice(user_id=identity["id"], reference=ref, amount=str(cfg["amount"]), mint=cfg["mint"], wallet=cfg["wallet"], days=cfg["days"]))
+        db.commit()
+    _audit(identity["id"], "INVOICE_CREATED", {"reference": ref, "amount": str(cfg["amount"])})
+    return {"reference": ref, "pay_to": cfg["wallet"], "amount": str(cfg["amount"]), "mint": cfg["mint"],
+            "instructions": "Send exactly this amount of USDC to the address and include the reference as a read-only account (Solana Pay). Then call /billing/verify."}
+
+
+@router.post("/billing/verify", tags=["billing"])
+def billing_verify(payload: dict = Body(...), identity: dict = Depends(current_user)):
+    ref = str(payload.get("reference") or "")
+    with Session(engine) as db:
+        inv = db.query(PaymentInvoice).filter_by(reference=ref, user_id=identity["id"]).with_for_update().first()
+        if not inv:
+            raise HTTPException(404, "Invoice not found for this account.")
+        if inv.status == "PAID":
+            return {"ok": True, "status": "PAID", "already_processed": True}
+        try:
+            sigs = _solana_rpc("getSignaturesForAddress", [ref, {"commitment": "finalized", "limit": 5}]) or []
+        except Exception as exc:
+            raise HTTPException(502, "Could not query the Solana network: " + str(exc)[:120])
+        for s in sigs:
+            if s.get("err") is not None:
+                continue
+            if db.query(PaymentInvoice).filter_by(tx_signature=s["signature"]).first():
+                continue
+            try:
+                tx = _solana_rpc("getTransaction", [s["signature"], {"encoding": "jsonParsed", "commitment": "finalized", "maxSupportedTransactionVersion": 0}])
+            except Exception:
+                continue
+            ok, reason, _ = payments.verify_payment(tx, inv.wallet, inv.mint, inv.amount, ref)
+            if ok:
+                user = db.get(User, identity["id"])
+                now = datetime.now(timezone.utc)
+                base = user.paid_until if user.paid_until and user.paid_until > now else now
+                if base.tzinfo is None:
+                    base = base.replace(tzinfo=timezone.utc)
+                user.paid_until = base + timedelta(days=inv.days)
+                inv.status, inv.tx_signature, inv.paid_at = "PAID", s["signature"], now
+                db.commit()
+                _audit(identity["id"], "PAYMENT_VERIFIED", {"reference": ref, "signature": s["signature"]})
+                return {"ok": True, "status": "PAID", "paid_until": user.paid_until.isoformat()}
+        return {"ok": False, "status": "PENDING", "message": "No finalized payment matching this invoice was found yet."}
+
+
+@router.get("/billing/history", tags=["billing"])
+def billing_history(identity: dict = Depends(current_user)):
+    with Session(engine) as db:
+        rows = db.query(PaymentInvoice).filter_by(user_id=identity["id"]).order_by(PaymentInvoice.id.desc()).limit(50).all()
+        return {"items": [{"reference": r.reference, "amount": r.amount, "status": r.status, "tx_signature": r.tx_signature,
+                           "created_at": r.created_at.isoformat() if r.created_at else None} for r in rows]}
+
+
+# ---------- push tokens ----------
+@router.post("/me/push/register", tags=["push"])
+def push_register(payload: dict = Body(...), identity: dict = Depends(current_user)):
+    token = str(payload.get("token") or "")
+    if not re.fullmatch(r"Expo(nent)?PushToken\[[A-Za-z0-9_\-]{10,60}\]", token):
+        raise HTTPException(400, "A valid Expo push token is required.")
+    prefs = payload.get("prefs") or {}
+    prefs = {k: bool(v) for k, v in prefs.items() if k in PUSH_CATEGORIES} if isinstance(prefs, dict) else {}
+    with Session(engine) as db:
+        row = db.query(PushToken).filter_by(token=token).first()
+        if row:
+            row.user_id, row.platform, row.prefs_json = identity["id"], str(payload.get("platform") or "")[:20], json.dumps(prefs)
+        else:
+            db.add(PushToken(user_id=identity["id"], token=token, platform=str(payload.get("platform") or "")[:20], prefs_json=json.dumps(prefs)))
+        db.commit()
+    return {"ok": True}
+
+
+@router.delete("/me/push/register", tags=["push"])
+def push_unregister(token: str = Query(...), identity: dict = Depends(current_user)):
+    with Session(engine) as db:
+        db.query(PushToken).filter_by(token=token, user_id=identity["id"]).delete()
+        db.commit()
+    return {"ok": True}
+
+
+# ---------- assistant preferences ----------
+@router.get("/me/assistant/preferences", tags=["assistant"])
+def get_prefs(identity: dict = Depends(current_user)):
+    with Session(engine) as db:
+        row = db.get(AssistantPref, identity["id"])
+        return {"preferences": json.loads(row.prefs_json) if row else {}}
+
+
+@router.put("/me/assistant/preferences", tags=["assistant"])
+def put_prefs(payload: dict = Body(...), identity: dict = Depends(current_user)):
+    prefs = payload.get("preferences")
+    if not isinstance(prefs, dict):
+        raise HTTPException(400, "'preferences' must be an object.")
+    for k, allowed in PREF_FIELDS.items():
+        if k in prefs and prefs[k] not in allowed:
+            raise HTTPException(400, f"Invalid value for {k}.")
+    if SECRET_WORDS.search(json.dumps(prefs)):
+        raise HTTPException(400, "Wallet secrets and credentials cannot be stored in assistant memory.")
+    text = json.dumps(prefs)
+    if len(text) > 8000:
+        raise HTTPException(400, "Preferences are too large.")
+    with Session(engine) as db:
+        row = db.get(AssistantPref, identity["id"])
+        if row:
+            row.prefs_json = text
+        else:
+            db.add(AssistantPref(user_id=identity["id"], prefs_json=text))
+        db.commit()
+    return {"ok": True, "preferences": prefs}
+
+
+@router.delete("/me/assistant/preferences", tags=["assistant"])
+def delete_prefs(identity: dict = Depends(current_user)):
+    with Session(engine) as db:
+        db.query(AssistantPref).filter_by(user_id=identity["id"]).delete()
+        db.commit()
+    return {"ok": True}

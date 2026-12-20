@@ -164,7 +164,9 @@ STANDARD={"spider_search","meme_discovery","wallet_analysis","token_research","m
 PREMIUM={"signals","auto_trading","advanced_trading","premium_analytics"}
 def entitlement(user):
     now=datetime.now(timezone.utc)
-    paid=bool(user.paid_until and user.paid_until>now)
+    paid_until=user.paid_until
+    if paid_until and paid_until.tzinfo is None: paid_until=paid_until.replace(tzinfo=timezone.utc)
+    paid=bool(paid_until and paid_until>now)
     start=user.trial_started_at
     if start and start.tzinfo is None: start=start.replace(tzinfo=timezone.utc)
     trial=bool(start and now<start+timedelta(days=TRIAL_DAYS) and not user.trial_disabled)
@@ -825,3 +827,8 @@ def check_feature(user_id:str,feature:str, identity: dict = Depends(current_user
         elif feature in STANDARD: allowed=e["standard_access"]
         else: raise HTTPException(404,"unknown feature")
         return {"feature":feature,"allowed":allowed,"reason":"active_subscription" if e["paid"] else ("trial" if e["trial_active"] else "trial_expired")}
+
+# Extended routes (market, launch radar, billing, push, assistant prefs). Must stay at the end of this module.
+from app.ext_routes import router as ext_router
+app.include_router(ext_router)
+Base.metadata.create_all(engine)
