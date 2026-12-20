@@ -283,7 +283,8 @@ def delete_prefs(identity: dict = Depends(current_user)):
 
 
 # ---------- account portfolio sync ----------
-PORTFOLIO_ADDRESS = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
+PORTFOLIO_SOLANA_ADDRESS = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
+PORTFOLIO_EVM_ADDRESS = re.compile(r"^0x[a-fA-F0-9]{40}$")
 PORTFOLIO_CHAINS = {"solana", "ethereum"}
 
 
@@ -325,7 +326,8 @@ def replace_portfolio(payload: dict = Body(...), identity: dict = Depends(curren
         amount = mp._num(item.get("amount"))
         price = mp._num(item.get("priceUsd")) if item.get("priceUsd") is not None else None
         change = mp._num(item.get("change24h")) if item.get("change24h") is not None else None
-        if chain not in PORTFOLIO_CHAINS or not PORTFOLIO_ADDRESS.fullmatch(address):
+        valid_address = PORTFOLIO_SOLANA_ADDRESS.fullmatch(address) if chain == "solana" else PORTFOLIO_EVM_ADDRESS.fullmatch(address)
+        if chain not in PORTFOLIO_CHAINS or not valid_address:
             raise HTTPException(400, "Each holding needs a supported Ethereum/Solana chain and a valid public token address.")
         if amount is None or amount <= 0 or (price is not None and price < 0):
             raise HTTPException(400, "Holding quantities must be positive and prices must be non-negative finite numbers.")
