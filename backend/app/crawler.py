@@ -64,6 +64,8 @@ def _sources():
         "pump_fun_search": "/latest/dex/search?q=pump.fun",
         "meme_search": "/latest/dex/search?q=meme",
         "solana_meme_search": "/latest/dex/search?q=solana%20meme",
+        "broad_solana_search": "/latest/dex/search?q=solana",
+        "memecoin_search": "/latest/dex/search?q=memecoin",
     }
     for keyword in ("doge", "inu", "pepe", "frog", "cat", "bonk", "wif", "wojak", "mog", "elon", "trump"):
         paths["meme_keyword_" + keyword] = "/latest/dex/search?q=" + quote(keyword)
@@ -73,8 +75,9 @@ def _sources():
     with ThreadPoolExecutor(max_workers=12) as pool:
         jobs = {pool.submit(_get, path): name for name, path in paths.items()}
         for network in gecko_networks:
-            url = "https://api.geckoterminal.com/api/v2/networks/" + quote(network, safe="") + "/new_pools?page=1"
-            jobs[pool.submit(_get_url, url)] = "gecko_new_pools:" + network
+            base_url = "https://api.geckoterminal.com/api/v2/networks/" + quote(network, safe="")
+            jobs[pool.submit(_get_url, base_url + "/new_pools?page=1")] = "gecko_new_pools:" + network
+            jobs[pool.submit(_get_url, base_url + "/trending_pools?page=1")] = "gecko_trending_pools:" + network
         for future in as_completed(jobs):
             name = jobs[future]
             try:
@@ -207,7 +210,7 @@ def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: st
                 merge(_normalise_profile(p, name), name)
 
     for name, data in feeds.items():
-        if name not in ("pump_fun_search", "meme_search", "solana_meme_search") and not name.startswith("meme_keyword_"):
+        if name not in ("pump_fun_search", "meme_search", "solana_meme_search", "broad_solana_search", "memecoin_search") and not name.startswith("meme_keyword_"):
             continue
         for pair in (data.get("pairs") or []) if isinstance(data, dict) else []:
             merge(_pair_token(pair), name)
@@ -215,7 +218,7 @@ def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: st
     # Merge newest pools from every supported GeckoTerminal network feed.
     gecko_aliases = {"polygon_pos": "polygon", "eth": "ethereum", "avax": "avalanche"}
     for feed_name, gecko in feeds.items():
-        if not feed_name.startswith("gecko_new_pools:") or not isinstance(gecko, dict):
+        if not (feed_name.startswith("gecko_new_pools:") or feed_name.startswith("gecko_trending_pools:")) or not isinstance(gecko, dict):
             continue
         network = feed_name.split(":", 1)[1]
         chain_id = gecko_aliases.get(network, network)
