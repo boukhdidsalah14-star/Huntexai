@@ -780,7 +780,6 @@ def historical_chart(
             _CHART_CACHE[cache_key] = {"at": time.time(), "payload": result}
         return {**result, "cacheHit": False}
     except Exception as exc:
-        from fastapi import HTTPException
         if cached:
             return {**cached["payload"], "cacheHit": True, "stale": True, "dataState": "DELAYED",
                     "notice": "Showing the last verified candles; the live provider is temporarily unavailable."}
