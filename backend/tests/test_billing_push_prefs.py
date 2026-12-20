@@ -188,6 +188,20 @@ class PushAndPrefsTests(DbCase):
         with Session(self.engine) as db:
             self.assertEqual(db.query(ext.PushToken).one().user_id, "u2")
 
+    def test_remote_push_dispatch_uses_account_tokens_and_category_preferences(self):
+        with Session(self.engine) as db:
+            db.add(ext.PushToken(user_id="u1", token=self.TOKEN, platform="android", prefs_json='{"signals": false, "trade_execution": true}'))
+            db.commit()
+        with mock.patch("app.push.send", return_value={"attempted": 1, "accepted": 1, "errors": [], "invalid_tokens": []}) as sender:
+            result = ext.notify_user("u1", "trade_execution", "Trade confirmed", "BUY TOKEN")
+        self.assertEqual(result["accepted"], 1)
+        sender.assert_called_once_with([(self.TOKEN, {"signals": False, "trade_execution": True})],
+                                        "trade_execution", "Trade confirmed", "BUY TOKEN", {})
+        with mock.patch("app.push.send") as sender:
+            rejected = ext.notify_user("u1", "unknown", "Title", "Body")
+        self.assertEqual(rejected["attempted"], 0)
+        sender.assert_not_called()
+
     def test_prefs_roundtrip_and_delete(self):
         ext.put_prefs({"preferences": {"identity": "HUNTX_NEURAL", "language": "fr", "watchlist": ["BONK"]}}, self.uid)
         self.assertEqual(ext.get_prefs(self.uid)["preferences"]["language"], "fr")
