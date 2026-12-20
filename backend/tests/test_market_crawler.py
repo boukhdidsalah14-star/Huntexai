@@ -45,7 +45,7 @@ class MarketCrawlerStateTests(unittest.TestCase):
                     "relationships": {"base_token": {"data": {"id": "solana_MintTrending"}}},
                 }],
             },
-            "_network_directory": {"sampled": ["solana"], "total": 10},
+            "_network_directory": {"sampled": ["solana", "eth"], "total": 2},
         }, {})
 
     @staticmethod
@@ -100,6 +100,49 @@ class MarketCrawlerStateTests(unittest.TestCase):
         self.assertEqual(first["dataState"], "LIVE")
         self.assertTrue(second["cacheHit"])
         self.assertEqual(second["dataState"], "CACHED")
+
+    def test_market_scope_is_exactly_ethereum_and_solana(self):
+        self.assertEqual(crawler._discover_networks(), (["solana", "eth"], 2))
+        self.assertTrue(crawler._is_supported_chain("solana"))
+        self.assertTrue(crawler._is_supported_chain("ethereum"))
+        self.assertTrue(crawler._is_supported_chain("eth"))
+        for unsupported in ("base", "bsc", "arbitrum", "polygon", "optimism", "avalanche", "ton", "sui"):
+            self.assertFalse(crawler._is_supported_chain(unsupported))
+
+    def test_scan_filters_profiles_and_search_pairs_to_supported_chains(self):
+        feeds, errors = self.feeds()
+        feeds["latest_profiles"].append({
+            "chainId": "base", "tokenAddress": "BaseOnlyMint",
+            "name": "Unsupported Base Token", "symbol": "BASE",
+        })
+        feeds["latest_profiles"].append({
+            "chainId": "ethereum", "tokenAddress": "EthMint",
+            "name": "Ethereum Token", "symbol": "ETHX",
+        })
+        feeds["meme_search"] = {"pairs": [{
+            "chainId": "arbitrum", "pairAddress": "ArbPool",
+            "baseToken": {"address": "ArbMint", "name": "Arbitrum Token", "symbol": "ARB"},
+        }]}
+        with patch.object(crawler, "_sources", return_value=(feeds, errors)), patch.object(
+            crawler, "_get", return_value=[]
+        ):
+            result = crawler.scan(limit=80, chain="all", q="")
+        chains = {item["chainId"] for item in result["tokens"]}
+        addresses = {item["tokenAddress"] for item in result["tokens"]}
+        self.assertEqual(chains, {"solana", "ethereum"})
+        self.assertIn("EthMint", addresses)
+        self.assertNotIn("BaseOnlyMint", addresses)
+        self.assertNotIn("ArbMint", addresses)
+        self.assertEqual(result["networkCoverage"]["supportedChains"], ["ethereum", "solana"])
+
+    def test_unsupported_chain_filter_and_chart_are_rejected(self):
+        from fastapi import HTTPException
+        with self.assertRaises(HTTPException) as scan_error:
+            crawler.scan(limit=20, chain="base", q="")
+        self.assertEqual(scan_error.exception.status_code, 400)
+        with self.assertRaises(HTTPException) as chart_error:
+            crawler.historical_chart("base", "PoolAddress", "1h", 100)
+        self.assertEqual(chart_error.exception.status_code, 400)
 
     def test_total_provider_failure_is_unavailable_not_empty_live(self):
         with patch.object(crawler, "_sources", return_value=({}, {"dexscreener": "offline"})):
