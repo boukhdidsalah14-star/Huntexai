@@ -24,18 +24,26 @@ def _trial_cap():
         return 20
 
 
+def _metric(item, key):
+    try:
+        value = float(item.get(key) or 0)
+        return value if value == value and abs(value) != float("inf") else 0.0
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+
+
 def _market_snapshot(category, uid):
     """Use the shared Ethereum + Solana crawler so Command Center never reports a Solana-only market view."""
     data = crawlermod.scan(limit=120, chain="all", q="")
     items = list(data.get("tokens") or [])
     if category == "gainers":
-        items = [x for x in items if x.get("change24h") is not None and float(x.get("change24h")) > 0 and float(x.get("liquidityUsd") or 0) >= 5000]
-        items.sort(key=lambda x: float(x.get("change24h") or 0), reverse=True)
+        items = [x for x in items if x.get("change24h") is not None and _metric(x, "change24h") > 0 and _metric(x, "liquidityUsd") >= 5000]
+        items.sort(key=lambda x: _metric(x, "change24h"), reverse=True)
     elif category == "new":
-        items = [x for x in items if x.get("isNew") is True or (x.get("ageMinutes") is not None and float(x.get("ageMinutes")) <= 1440)]
-        items.sort(key=lambda x: float(x.get("ageMinutes") or 0))
+        items = [x for x in items if x.get("isNew") is True or (x.get("ageMinutes") is not None and _metric(x, "ageMinutes") <= 1440)]
+        items.sort(key=lambda x: _metric(x, "ageMinutes"))
     elif category == "trending":
-        items.sort(key=lambda x: float(x.get("volume24h") or 0), reverse=True)
+        items.sort(key=lambda x: _metric(x, "volume24h"), reverse=True)
     state = data.get("dataState") or ("LIVE" if items else "UNAVAILABLE")
     if not items and state not in ("DELAYED", "CACHED"):
         state = "UNAVAILABLE"
