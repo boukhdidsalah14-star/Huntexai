@@ -394,9 +394,12 @@ function AppContent(){
      const response=await fetch("https://huntx-ai-api.onrender.com/wallet/solana/"+encodeURIComponent(address),{headers:{Authorization:"Bearer "+authToken,Accept:"application/json"},cache:"no-store"});
      const data=await response.json();if(!response.ok)throw new Error(data.detail||"Wallet portfolio unavailable");
      const rows=[];
-     if(Number(data.solBalance)>0)rows.push({key:"solana:so11111111111111111111111111111111111111112",chainId:"solana",tokenAddress:"So11111111111111111111111111111111111111112",symbol:"SOL",name:"Solana",logo:null,amount:Number(data.solBalance),priceUsd:data.solPriceUsd==null?null:Number(data.solPriceUsd),addedAt:Date.now()});
+     const wrappedSol="So11111111111111111111111111111111111111112";
+     const wrappedHolding=(data.tokenHoldings||[]).find(item=>String(item.mint||"").toLowerCase()===wrappedSol.toLowerCase());
+     const solAmount=Number(data.solBalance||0)+Number(wrappedHolding?.amount||0);
+     if(solAmount>0)rows.push({key:"solana:"+wrappedSol.toLowerCase(),chainId:"solana",tokenAddress:wrappedSol,symbol:"SOL",name:"Solana",logo:null,amount:solAmount,priceUsd:data.solPriceUsd??wrappedHolding?.priceUsd??null,addedAt:Date.now()});
      for(const item of data.tokenHoldings||[]){
-       if(!item.mint||!(Number(item.amount)>0))continue;
+       if(!item.mint||!(Number(item.amount)>0)||String(item.mint).toLowerCase()===wrappedSol.toLowerCase())continue;
        rows.push({key:"solana:"+String(item.mint).toLowerCase(),chainId:"solana",tokenAddress:item.mint,symbol:item.symbol||item.name||item.mint.slice(0,6),name:item.name||item.symbol||"Solana token",logo:item.logo||null,amount:Number(item.amount),priceUsd:item.priceUsd==null?null:Number(item.priceUsd),change24h:item.change24h==null?null:Number(item.change24h),addedAt:Date.now()});
      }
      await savePortfolio(rows);
