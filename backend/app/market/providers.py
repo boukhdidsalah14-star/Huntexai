@@ -9,6 +9,7 @@ Every result carries its source, a fetch timestamp and an explicit data state:
 No provider ever fabricates values. Fetchers are injected so tests never touch the network.
 """
 import json
+import math
 import os
 import time
 from dataclasses import dataclass, field
@@ -184,13 +185,13 @@ def dedupe(rows):
         previous = best.get(key)
         try:
             liquidity = float(row.get("liquidityUsd") or 0)
-            if not __import__("math").isfinite(liquidity):
+            if not math.isfinite(liquidity):
                 liquidity = 0
         except (TypeError, ValueError):
             liquidity = 0
         try:
             previous_liquidity = float((previous or {}).get("liquidityUsd") or 0)
-            if not __import__("math").isfinite(previous_liquidity):
+            if not math.isfinite(previous_liquidity):
                 previous_liquidity = 0
         except (TypeError, ValueError):
             previous_liquidity = 0
