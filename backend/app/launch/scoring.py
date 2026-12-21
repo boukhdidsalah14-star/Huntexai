@@ -45,13 +45,17 @@ def safety_gate(t):
             unverified.append(label)
 
     tax = _number(t.get("tax_percent"))
-    if tax is not None:
-        if tax >= 25:
-            critical.append(f"Suspicious transfer tax ({tax:.0f}%).")
-        elif tax >= 10:
-            warnings.append(f"High transfer tax ({tax:.0f}%).")
-    if t.get("known_malicious_association") is True:
+    if tax is None or not 0 <= tax <= 100:
+        unverified.append("Transfer tax")
+    elif tax >= 25:
+        critical.append(f"Suspicious transfer tax ({tax:.0f}%).")
+    elif tax >= 10:
+        warnings.append(f"High transfer tax ({tax:.0f}%).")
+    malicious = t.get("known_malicious_association")
+    if malicious is True:
         critical.append("Linked to a wallet on a reliable malicious list.")
+    elif malicious is not False:
+        unverified.append("Malicious-wallet association")
 
     top10 = _number(t.get("top10_holder_percent"))
     if top10 is None or not 0 <= top10 <= 100:
