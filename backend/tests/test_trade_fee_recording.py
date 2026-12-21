@@ -106,6 +106,39 @@ class ConfirmedTradeFeeLedgerTests(unittest.TestCase):
             self.assertEqual(db.query(m.TradeFeeLedger).count(), 0)
             self.assertEqual(db.query(m.TradeRecord).count(), 0)
 
+    def test_confirmation_requires_explicit_wallet_signer_metadata(self):
+        tx = self._tx()
+        tx["transaction"]["message"]["accountKeys"][0]["signer"] = False
+        with mock.patch.object(m, "_solana_rpc", return_value=tx):
+            with self.assertRaises(Exception):
+                m.confirm_trading_order({"request_id": "fee-request", "signature": self.SIGNATURE}, {"id": "fee-user"})
+        with Session(self.engine) as db:
+            self.assertEqual(db.query(m.TradeFeeLedger).count(), 0)
+            self.assertEqual(db.query(m.TradeRecord).count(), 0)
+
+    def test_buy_cannot_spend_more_sol_than_authorized_order(self):
+        tx = self._tx()
+        tx["meta"]["postBalances"] = [8_000_000_000]
+        with mock.patch.object(m, "_solana_rpc", return_value=tx):
+            with self.assertRaises(Exception):
+                m.confirm_trading_order({"request_id": "fee-request", "signature": self.SIGNATURE}, {"id": "fee-user"})
+        with Session(self.engine) as db:
+            self.assertEqual(db.query(m.TradeFeeLedger).count(), 0)
+            self.assertEqual(db.query(m.TradeRecord).count(), 0)
+
+    def test_sell_cannot_spend_more_tokens_than_authorized_order(self):
+        with Session(self.engine) as db:
+            intent = db.query(m.TradeIntent).filter_by(request_id="fee-request").first()
+            intent.side = "SELL"
+            intent.amount_atomic = "500000"
+            db.commit()
+        with mock.patch.object(m, "_solana_rpc", return_value=self._tx(side="SELL")):
+            with self.assertRaises(Exception):
+                m.confirm_trading_order({"request_id": "fee-request", "signature": self.SIGNATURE}, {"id": "fee-user"})
+        with Session(self.engine) as db:
+            self.assertEqual(db.query(m.TradeFeeLedger).count(), 0)
+            self.assertEqual(db.query(m.TradeRecord).count(), 0)
+
 
 if __name__ == "__main__":
     unittest.main()
