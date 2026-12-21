@@ -25,7 +25,7 @@ Use only public addresses with a documented, maintained source. Do not add a wal
 - The endpoint is a research and risk-screening tool, not a guarantee of safety, sellability, or profit.
 - Largest token accounts are not necessarily distinct beneficial owners; wrapped or custodial accounts can affect concentration interpretation.
 - Smart-wallet labels are not currently supplied by an external verified intelligence provider. Matching is intentionally disabled unless the operator supplies the explicit label map.
-- Token-2022 extensions, transfer-fee mechanics, transaction simulation/sellability, deployer wallet history, and historical liquidity-collapse detection need additional provider/on-chain coverage before they can be represented as verified.
+- Token-2022 extensions and transfer-fee mechanics, transaction simulation/sellability, malicious-wallet association screening, deployer wallet history, and historical liquidity-collapse detection need additional provider/on-chain coverage before they can be represented as verified. Until the required checks are genuinely supplied, confirmed-opportunity verdicts and paper-trade gates fail closed rather than treating missing evidence as a clean result.
 - No trading action is initiated by this endpoint.
 
 ## Verification status
