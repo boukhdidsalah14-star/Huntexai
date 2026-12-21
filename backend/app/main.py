@@ -711,12 +711,14 @@ def confirm_trading_order(payload:dict=Body(...),identity:dict=Depends(current_u
             raise HTTPException(409,"On-chain network fee data is invalid.")
         if fee<0:
             raise HTTPException(409,"On-chain network fee data is invalid.")
-        # Wallet SOL delta includes the network fee. Exclude it from trade
-        # notional so the 1% HUNTX fee is not calculated on network costs.
+        # Only adjust for the network fee when this wallet is the transaction
+        # fee payer (the first account key). Another payer's fee is not part of
+        # this wallet's SOL delta and must not distort the trade notional.
+        wallet_network_fee=fee if wallet_index==0 else 0
         if side=="BUY":
-            sol_amount=max(0.0,(abs(sol_delta)-fee)/1_000_000_000)
+            sol_amount=max(0.0,(abs(sol_delta)-wallet_network_fee)/1_000_000_000)
         else:
-            sol_amount=max(0.0,(sol_delta+fee)/1_000_000_000)
+            sol_amount=max(0.0,(sol_delta+wallet_network_fee)/1_000_000_000)
         usd_value=sol_amount*float(intent.sol_price_usd)
         if usd_value<=0: raise HTTPException(409,"Could not verify the executed SOL value.")
         price=usd_value/qty
