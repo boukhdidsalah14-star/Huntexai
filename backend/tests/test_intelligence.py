@@ -31,6 +31,7 @@ class TokenDangerSummaryTests(unittest.TestCase):
         self.assertEqual(configured_smart_wallet_labels("[]"), {})
         labels = configured_smart_wallet_labels('{"11111111111111111111111111111111":"Tracked fund"}')
         self.assertEqual(labels["11111111111111111111111111111111"], "Tracked fund")
+        self.assertEqual(configured_smart_wallet_labels('{"not-a-solana-address":"Unverified"}'), {})
 
     def test_only_explicitly_labelled_public_wallets_match(self):
         holders = [
