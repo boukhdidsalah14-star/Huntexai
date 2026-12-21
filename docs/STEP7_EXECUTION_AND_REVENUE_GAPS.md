@@ -104,3 +104,33 @@ The product target is **three-chain trading**, not Solana-only. The current Step
 - BSC fee recipient (EVM address; may be the same EVM address as Ethereum only if explicitly confirmed).
 - Fee asset choice for each chain, with exact token mint/contract addresses validated against the selected network. Never request private keys or seed phrases.
 - Explicit approval for any live fee-collection test and production activation.
+
+
+## Owner-selected fee recipients and buyer extension scope
+
+The owner has selected these **public receiving addresses** for the current three-chain configuration:
+
+| Network | Fee recipient |
+|---|---|
+| Solana | `GqPh42YttGBWoarA4oqCWcCD8izWATg65QweEDEkQsGr` |
+| Ethereum | `0x52294E36286795126E649b682c0Ce5Cb92271852` |
+| BNB Smart Chain | `0x52294E36286795126E649b682c0Ce5Cb92271852` |
+
+The same EVM address is intentionally assigned to Ethereum and BSC because the owner supplied it for both networks. The Solana address is used only on Solana. These are public recipient addresses, not private keys or signing credentials.
+
+The canonical values and environment-variable overrides are recorded in `backend/app/chain_config.py`. This is configuration only: it does **not** enable on-chain fee transfers, does not mark accrued fees as collected, and does not make the Ethereum or BSC trading adapters ready. The current fee ledger remains `ACCRUED_NOT_COLLECTED` until a separately implemented and verified collection flow exists.
+
+### Included now
+- Configure the Solana, Ethereum and BSC public fee-recipient addresses.
+- Keep Solana as the only existing manual trading adapter.
+- Keep Ethereum and BSC explicitly marked as adapter-not-implemented.
+- Keep chain-specific recipient configuration separate from trading enablement.
+
+### Reserved for a future business owner
+- Base and Robinhood Chain are intentionally **not configured as active chains** and have no fee recipient assigned.
+- The codebase records Base and Robinhood Chain as future extension targets only. A buyer/maintainer can add their own preferred chains, RPC providers, routers, wallet support, token allowlists, fee recipients and chain-specific tests.
+- Do not assume the Ethereum/BSC EVM address should be reused for Base; the future owner must explicitly configure and verify a Base recipient.
+- Robinhood Chain's production chain identity, supported wallet flow, RPC and trading routes must be verified before adding a chain ID or enabling it.
+- The chain registry must remain extensible; adding a chain must not require rewriting the shared fee ledger, user entitlements or risk-policy domain.
+
+No live fee collection, merge, deployment or real-money trading activation is performed by this configuration change.
