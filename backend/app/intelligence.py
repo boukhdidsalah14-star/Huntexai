@@ -25,14 +25,17 @@ def risk_summary(report):
         level = "LOWER"
     else:
         level = "INCOMPLETE"
-    checks = 8
-    verified = max(0, checks - len(unverified))
+    checks = 5  # mint authority, freeze authority, sellability, holder concentration, liquidity
+    core_unverified = {"Mint authority", "Freeze authority", "Sellability", "Holder concentration", "Liquidity"}
+    missing = len(core_unverified.intersection(unverified))
+    verified = max(0, checks - missing)
     return {
         "level": level,
         "score": score,
         "verified_checks": verified,
         "total_checks": checks,
         "coverage_percent": round(verified / checks * 100),
+        "coverage_basis": "core safety facts: mint authority, freeze authority, sellability, holder concentration, and liquidity",
         "critical_count": len(critical),
         "warning_count": len(warnings),
         "unverified_count": len(unverified),
