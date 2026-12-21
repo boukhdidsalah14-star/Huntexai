@@ -3,7 +3,8 @@ finalized transaction that credits the merchant wallet with at least the invoice
 """
 import os
 import secrets
-from decimal import Decimal
+import re
+from decimal import Decimal, InvalidOperation
 
 B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 USDC_MINT_MAINNET = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
@@ -25,14 +26,20 @@ def config():
     price = os.getenv("PLAN_PRICE_USDC", "").strip()
     if not wallet or not price:
         return None
+    mint = os.getenv("PAYMENT_MINT", USDC_MINT_MAINNET).strip()
     try:
         amount = Decimal(price)
         days = int(os.getenv("PLAN_DAYS", "30"))
-    except Exception:
+    except (InvalidOperation, TypeError, ValueError):
         return None
-    if amount <= 0 or days <= 0:
+    # Solana public addresses must be valid base58 strings; reject malformed
+    # merchant destinations and token mints before creating payment invoices.
+    address_pattern = r"[1-9A-HJ-NP-Za-km-z]{32,44}"
+    if (not amount.is_finite() or amount <= 0 or days <= 0
+            or not re.fullmatch(address_pattern, wallet)
+            or not re.fullmatch(address_pattern, mint)):
         return None
-    return {"wallet": wallet, "amount": amount, "days": days, "mint": os.getenv("PAYMENT_MINT", USDC_MINT_MAINNET)}
+    return {"wallet": wallet, "amount": amount, "days": days, "mint": mint}
 
 
 def _ui(balance):
