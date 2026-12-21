@@ -17,6 +17,7 @@ HUNTX AI is an Ethereum and Solana Android/iOS memecoin research app built with 
 - Trial and paid-feature UI. Billing is not connected yet.
 - Stage 3 connects live Solana RPC wallet/token data and account-synced portfolio snapshots; see `docs/SOLANA_DATA_STAGE3.md`.
 - Step 6 adds an explainable Solana token danger scan, evidence coverage, top-holder owner resolution where RPC supports it, and explicitly labelled smart-wallet matches; see `docs/STEP6_TOKEN_DANGER_SMART_WALLET.md`.
+- The approved commercial model is hybrid subscription plus a 1.00% HUNTX fee on every successfully executed buy and sell; failed/reverted transactions are not charged. This fee is not live until execution verification and fee-ledger integration are implemented. The multi-chain feature-parity target is Solana, Ethereum, and BNB Smart Chain; see `docs/REVENUE_MODEL_AND_MULTICHAIN_ROADMAP.md`.
 
 ## Command Center
 
