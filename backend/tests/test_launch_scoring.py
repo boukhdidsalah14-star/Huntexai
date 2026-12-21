@@ -11,7 +11,7 @@ class StepSixScoringTests(unittest.TestCase):
         facts = {
             "mint_authority_active": True, "freeze_authority_active": False, "sellable": True,
             "liquidity_usd": 500000, "volume_24h": 900000, "buys": 90, "sells": 10,
-            "unique_buyers": 50, "top10_holder_percent": 10,
+            "unique_buyers": 50, "top10_holder_percent": 10, "tax_percent": 0, "known_malicious_association": False,
             "liquidity_drop_percent_1h": 0, "smart_wallet_buyers": 3, "social_mentions": 20,
         }
         result = evaluate(facts)
@@ -22,7 +22,7 @@ class StepSixScoringTests(unittest.TestCase):
         facts = {
             "mint_authority_active": False, "freeze_authority_active": False,
             "liquidity_usd": 100000, "volume_24h": 300000, "buys": 40, "sells": 20,
-            "unique_buyers": 50, "top10_holder_percent": 20, "liquidity_drop_percent_1h": 5,
+            "unique_buyers": 50, "top10_holder_percent": 20, "liquidity_drop_percent_1h": 5, "tax_percent": 0, "known_malicious_association": False,
         }
         result = evaluate(facts, "CONFIRMED_OPPORTUNITY")
         self.assertIn("Sellability", result["unverified"])
@@ -46,7 +46,7 @@ class StepSixScoringTests(unittest.TestCase):
             "mint_authority_active": False, "freeze_authority_active": False, "sellable": True,
             "top10_holder_percent": 85, "liquidity_usd": 100000,
         })
-        self.assertTrue(any("Top 10 holders" in item for item in critical))
+        self.assertTrue(any("Top 10 largest token accounts" in item for item in critical))
         self.assertEqual(warnings, [])
 
     def test_invalid_numeric_values_do_not_crash_or_earn_credit(self):
