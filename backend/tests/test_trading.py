@@ -17,7 +17,7 @@ from app.market import providers as mp
 
 MINT = "Mint" + "1" * 40
 GOOD = {"mint_authority_active": False, "freeze_authority_active": False, "sellable": True, "tax_percent": 0, "top10_holder_percent": 25,
-        "liquidity_usd": 120000, "liquidity_drop_percent_1h": 0, "buys": 400, "sells": 150, "unique_buyers": 90, "volume_24h": 250000,
+        "known_malicious_association": False, "liquidity_usd": 120000, "liquidity_drop_percent_1h": 0, "buys": 400, "sells": 150, "unique_buyers": 90, "volume_24h": 250000,
         "change_1h": 6, "smart_wallet_buyers": 2, "social_mentions": 10}
 CFG = {"max_trade_usd": 25, "daily_spend_limit_usd": 60, "max_open_positions": 2, "min_liquidity_usd": 20000, "min_score": 50, "max_slippage_bps": 150,
        "stop_loss_pct": 20, "take_profit_pct": 50}
