@@ -697,8 +697,10 @@ def confirm_trading_order(payload:dict=Body(...),identity:dict=Depends(current_u
     key_strings=[k.get("pubkey") if isinstance(k,dict) else str(k) for k in keys]
     if wallet not in key_strings: raise HTTPException(403,"The confirmed transaction does not involve the wallet used for this order.")
     wallet_index=key_strings.index(wallet)
-    if isinstance(keys[wallet_index],dict) and not keys[wallet_index].get("signer"):
-        raise HTTPException(403,"The connected wallet did not sign this transaction.")
+    # jsonParsed account keys must explicitly identify the connected wallet as
+    # a signer. Missing signer metadata is not proof of wallet authorization.
+    if not isinstance(keys[wallet_index],dict) or keys[wallet_index].get("signer") is not True:
+        raise HTTPException(403,"The connected wallet is not verified as a signer of this transaction.")
     pre=meta.get("preBalances") or []
     post=meta.get("postBalances") or []
     if wallet_index>=len(pre) or wallet_index>=len(post): raise HTTPException(409,"Transaction balance data is incomplete.")
@@ -711,10 +713,28 @@ def confirm_trading_order(payload:dict=Body(...),identity:dict=Depends(current_u
                 if amount is not None: total+=Decimal(str(amount))
         return total
     token_delta=token_balance(meta.get("postTokenBalances"))-token_balance(meta.get("preTokenBalances"))
-    if side=="BUY" and not (token_delta>0 and sol_delta<0):
-        raise HTTPException(409,"The confirmed transaction does not match the expected token purchase.")
-    if side=="SELL" and not (token_delta<0 and sol_delta>0):
-        raise HTTPException(409,"The confirmed transaction does not match the expected token sale.")
+    # Reject transactions whose verified wallet-side input exceeds the amount
+    # committed to this order. A router quote/request ID alone is not sufficient
+    # evidence that the signed transaction respected the user's order limits.
+    try:
+        requested_atomic=Decimal(str(intent.amount_atomic))
+        network_fee_lamports=Decimal(str(meta.get("fee") or 0))
+    except (InvalidOperation, TypeError, ValueError):
+        raise HTTPException(409,"The confirmed transaction amount or network fee is invalid.")
+    if not requested_atomic.is_finite() or requested_atomic<=0 or not network_fee_lamports.is_finite() or network_fee_lamports<0:
+        raise HTTPException(409,"The confirmed transaction amount or network fee is invalid.")
+    if side=="BUY":
+        wallet_paid_fee=wallet_index==0
+        actual_sol_input=Decimal(max(0,-sol_delta))-(network_fee_lamports if wallet_paid_fee else Decimal(0))
+        if actual_sol_input<=0 or actual_sol_input>requested_atomic:
+            raise HTTPException(409,"The confirmed SOL input exceeds or does not match the authorized order amount.")
+        if token_delta<=0:
+            raise HTTPException(409,"The confirmed transaction does not match the expected token purchase.")
+    elif side=="SELL":
+        if token_delta>=0 or Decimal(abs(token_delta))>requested_atomic:
+            raise HTTPException(409,"The confirmed token input exceeds or does not match the authorized sell amount.")
+        if sol_delta<=0:
+            raise HTTPException(409,"The confirmed transaction does not match the expected token sale.")
     with Session(engine) as db:
         intent=db.query(TradeIntent).filter_by(user_id=identity["id"],request_id=request_id).with_for_update().first()
         if not intent: raise HTTPException(404,"Trading order not found.")
