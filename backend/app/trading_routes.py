@@ -65,7 +65,10 @@ CFG_FIELDS = {"max_trade_usd": float, "daily_spend_limit_usd": float, "max_open_
 
 
 def _auto_enabled():
-    return os.getenv("AUTO_TRADING_ENABLED", "false").lower() == "true"
+    # Fail closed: this repository has no production delegated-signer adapter
+    # or monitored real-execution worker. An environment flag alone must never
+    # enable unattended real-money trading.
+    return False
 
 
 def _cfg(auth):
