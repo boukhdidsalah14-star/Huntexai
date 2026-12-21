@@ -16,6 +16,7 @@ HUNTX AI is an Ethereum and Solana Android/iOS memecoin research app built with 
 - Command Center market briefings read the shared Ethereum + Solana crawler, while token risk evaluation and wallet overview currently support Solana addresses.
 - Trial and paid-feature UI. Billing is not connected yet.
 - Stage 3 connects live Solana RPC wallet/token data and account-synced portfolio snapshots; see `docs/SOLANA_DATA_STAGE3.md`.
+- Step 6 adds an explainable Solana token danger scan, evidence coverage, top-holder owner resolution where RPC supports it, and explicitly labelled smart-wallet matches; see `docs/STEP6_TOKEN_DANGER_SMART_WALLET.md`.
 
 ## Command Center
 
