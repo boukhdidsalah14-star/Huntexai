@@ -519,6 +519,10 @@ def my_audit_log(limit:int=Query(50,ge=1,le=200),identity:dict=Depends(current_u
         rows=db.query(AuditLog).filter_by(user_id=identity["id"]).order_by(AuditLog.id.desc()).limit(limit).all()
         return {"items":[{"id":r.id,"event":r.event,"detail":r.detail,"created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]}
 
+def _explorer_url(chain,tx):
+    base={"solana":"https://solscan.io/tx/","ethereum":"https://etherscan.io/tx/","bsc":"https://bscscan.com/tx/"}.get(str(chain))
+    return base+tx if base and tx else None
+
 @app.get("/me/trading/fees")
 def my_trading_fees(limit:int=Query(100,ge=1,le=200),identity:dict=Depends(current_user)):
     with Session(engine) as db:
@@ -529,7 +533,7 @@ def my_trading_fees(limit:int=Query(100,ge=1,le=200),identity:dict=Depends(curre
                 "fee_base_usd":str(r.fee_base_usd),"fee_amount_usd":str(r.fee_amount_usd),
                 "asset":r.native_asset,"fee_amount_atomic":r.fee_amount_atomic,"recipient":r.fee_recipient,"finality":r.finality,
                 "network_fee_atomic":r.network_fee_atomic,
-                "explorer_url":("https://solscan.io/tx/"+r.tx_signature) if r.chain_id=="solana" else None,
+                "explorer_url":_explorer_url(r.chain_id,r.tx_signature),
                 "status":r.status,"created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]
         return {"ok":True,"count":len(items),"items":items,
                 "notice":"COLLECTED means the native-asset transfer was verified in a finalized transaction. Older ACCRUED_NOT_COLLECTED rows were never transferred."}
@@ -624,6 +628,7 @@ def my_trade_history(limit:int=100, identity:dict=Depends(current_user)):
         user=db.get(User,identity["id"])
         if not user or not entitlement(user)["premium_access"]: raise HTTPException(403,"Trade history requires an active premium subscription.")
         reconcile_submitted(identity["id"])
+        reconcile_evm(identity["id"])
         rows=db.query(TradeRecord).filter(TradeRecord.user_id==identity["id"]).order_by(TradeRecord.created_at.desc()).limit(limit).all()
         # Mark open positions to market using the highest-liquidity live DexScreener pair.
         # If market data is unavailable, return null values rather than inventing a price or P/L.
@@ -655,7 +660,7 @@ def my_trade_history(limit:int=100, identity:dict=Depends(current_user)):
                 "status":r.status,"entry_price":r.entry_price,"exit_price":r.exit_price,"quantity":r.quantity,
                 "pnl_usd":r.pnl_usd,"current_price":current_price,"unrealized_pnl_usd":unrealised_pnl,
                 "unrealized_pnl_percent":unrealised_pct,"market_data_status":market_status,
-                "tx_signature":r.tx_signature,"explorer_url":("https://solscan.io/tx/"+r.tx_signature) if r.tx_signature and r.chain_id=="solana" else None,"opened_at":r.opened_at.isoformat() if r.opened_at else None,
+                "tx_signature":r.tx_signature,"explorer_url":_explorer_url(r.chain_id,r.tx_signature),"opened_at":r.opened_at.isoformat() if r.opened_at else None,
                 "closed_at":r.closed_at.isoformat() if r.closed_at else None,
                 "created_at":r.created_at.isoformat() if r.created_at else None})
         return {"ok":True,"count":len(items),"items":items}
@@ -685,6 +690,8 @@ from app.trading_routes import router as trading_router
 app.include_router(trading_router)
 from app.solana_routes import router as solana_router, reconcile_submitted
 app.include_router(solana_router)
+from app.evm_routes import router as evm_router, reconcile_evm
+app.include_router(evm_router)
 from app.assistant_routes import router as assistant_router
 app.include_router(assistant_router)
 Base.metadata.create_all(engine)

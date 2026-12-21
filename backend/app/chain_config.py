@@ -31,12 +31,12 @@ CURRENT_CHAIN_CONFIG = {
     "ethereum": {
         "chain_id": 1,
         "fee_recipient": ETHEREUM_FEE_RECIPIENT,
-        "trading_status": "adapter_not_implemented",
+        "trading_status": "backend_adapter_only_needs_live_test",
     },
     "bsc": {
         "chain_id": 56,
         "fee_recipient": BSC_FEE_RECIPIENT,
-        "trading_status": "adapter_not_implemented",
+        "trading_status": "backend_adapter_only_needs_live_test",
     },
 }
 

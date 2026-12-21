@@ -55,3 +55,7 @@ The user chooses their own maximum trade amount, maximum open positions, daily l
 - Never request or store the user's main Phantom recovery phrase or private key.
 - Never represent a submitted or simulated action as a confirmed on-chain trade. Only show an execution as confirmed after verifying its transaction.
 - Keep real automatic trading disabled until separately authorized and fully tested.
+
+## Trading fees
+
+See `docs/TRADING_AND_FEES.md` for fee collection, required server settings and what is not yet live.

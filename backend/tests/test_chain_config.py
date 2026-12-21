@@ -18,8 +18,8 @@ class ChainConfigurationTests(unittest.TestCase):
         self.assertEqual(CURRENT_CHAIN_CONFIG["bsc"]["fee_recipient"], expected_evm)
 
     def test_evm_chains_are_not_misrepresented_as_trading_ready(self):
-        self.assertEqual(CURRENT_CHAIN_CONFIG["ethereum"]["trading_status"], "adapter_not_implemented")
-        self.assertEqual(CURRENT_CHAIN_CONFIG["bsc"]["trading_status"], "adapter_not_implemented")
+        self.assertEqual(CURRENT_CHAIN_CONFIG["ethereum"]["trading_status"], "backend_adapter_only_needs_live_test")
+        self.assertEqual(CURRENT_CHAIN_CONFIG["bsc"]["trading_status"], "backend_adapter_only_needs_live_test")
 
     def test_base_and_robinhood_are_future_owner_configuration(self):
         self.assertEqual(FUTURE_CHAIN_TARGETS["base"]["status"], "future_owner_configuration")

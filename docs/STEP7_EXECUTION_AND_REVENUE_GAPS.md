@@ -1,5 +1,7 @@
 # Step 7 — Solana Trading & Revenue Implementation Gate
 
+> **Update 2026-12-21:** native-asset fee collection is now implemented (Solana app + backend; ETH/BSC backend only), not yet run with live funds. See `TRADING_AND_FEES.md`. The baseline audit below predates this.
+
 ## Baseline audit (2026-12-21)
 
 This branch is based on Step 6 head `bffb62928d7cfe423c957fe8b8a8eff832cbe55d`.

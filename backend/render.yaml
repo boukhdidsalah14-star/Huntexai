@@ -15,3 +15,9 @@ services:
         sync: false
       - key: HUNTX_OWNER_USER_IDS
         sync: false
+      - key: ZEROX_API_KEY
+        sync: false
+      - key: ETHEREUM_RPC_URL
+        sync: false
+      - key: BSC_RPC_URL
+        sync: false

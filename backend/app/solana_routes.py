@@ -450,7 +450,8 @@ def reconcile_submitted(user_id, limit=3):
     """Record trades whose app session ended before finality. Best effort."""
     with Session(m.engine) as db:
         rows = [(i.request_id, i.execution_signature) for i in
-                db.query(m.TradeIntent).filter_by(user_id=user_id, status="SUBMITTED").limit(limit).all()]
+                db.query(m.TradeIntent).join(SolanaOrderPlan, SolanaOrderPlan.request_id == m.TradeIntent.request_id)
+                .filter(m.TradeIntent.user_id == user_id, m.TradeIntent.status == "SUBMITTED").limit(limit).all()]
     query = {"encoding": "jsonParsed", "commitment": "finalized", "maxSupportedTransactionVersion": 0}
     for request_id, signature in rows:
         try:
