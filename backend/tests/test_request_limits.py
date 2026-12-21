@@ -83,6 +83,17 @@ class RateLimitPolicyTests(unittest.TestCase):
         self.assertNotIn(token, key)
         self.assertEqual(len(key), 66)
 
+    def test_key_capacity_does_not_clear_active_rate_limits(self):
+        from unittest import mock
+        limiter = RateLimiter()
+        with mock.patch("app.ratelimit._MAX_KEYS", 1):
+            self.assertTrue(limiter.allow("active-user", 1, now=10))
+            self.assertFalse(limiter.allow("new-user", 1, now=11))
+            # Existing active bucket is retained rather than cleared on key pressure.
+            self.assertFalse(limiter.allow("active-user", 1, now=12))
+            # Expired buckets are reclaimed and new identities can proceed.
+            self.assertTrue(limiter.allow("new-user", 1, now=71))
+
 
 if __name__ == "__main__":
     unittest.main()
