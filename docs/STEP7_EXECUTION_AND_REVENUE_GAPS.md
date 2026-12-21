@@ -70,3 +70,37 @@ No secret, private key, seed phrase, signed transaction, real-money activation, 
 - Backend API CI passed on 2026-12-21: **152 tests passed** (including fee accrual on successful BUY/SELL, duplicate confirmation protection, failed-trade no-fee behavior, subscription payment validation, and fail-closed auto-trading checks).
 - Android APK and iOS simulator workflows were still running/queued at the last status check; neither is marked passed in this document until GitHub reports a successful result.
 - This CI result does not replace real Phantom device tests, live subscription settlement checks, or on-chain fee-transfer verification.
+
+## Multi-chain product target — Solana, Ethereum and BNB Smart Chain
+
+The product target is **three-chain trading**, not Solana-only. The current Step 7 implementation is Solana-focused and must not be represented as Ethereum/BSC-ready.
+
+### Required architecture
+- Keep one chain-neutral trade domain model, risk policy, subscription/entitlement system, 1.00% fee policy, and unified activity/fee ledger.
+- Add isolated chain adapters for Solana, Ethereum (EVM) and BNB Smart Chain (EVM). Each adapter must own chain IDs/genesis identity, RPC clients, quote/router integration, transaction building, wallet signing handoff, receipt/finality checks, token decimal handling and chain-specific failure/reorg handling.
+- Use chain-qualified identifiers everywhere: `chain_id + tx_hash/signature + log/inner-instruction index`. Never assume a transaction hash is globally unique across chains.
+- Ethereum and BSC may share EVM-compatible code, but must use distinct chain IDs, RPC configuration, router allowlists, token allowlists and confirmation/finality policies. Never treat an Ethereum transaction as a BSC transaction.
+- Keep wallet custody non-custodial: the user signs from a supported wallet. Do not collect or store seed phrases/private keys. Any unattended trading requires a separately reviewed delegated/session-key provider and chain-specific limits/revocation.
+
+### 1.00% fee policy across all three chains
+- Apply exactly 100 basis points to the verified successful trade notional for each BUY and each SELL, once per confirmed execution. Failed/reverted/rejected/unconfirmed transactions incur no HUNTX execution fee.
+- Calculate in fixed-point units from verified executed amounts and a trusted price source; handle partial fills, token decimals, transfer-tax/fee tokens, refunds and reorgs without overcharging.
+- Maintain one shared ledger schema with chain, chain ID, transaction signature/hash, execution/log index, side, input/output assets, verified notional, fee rate, fee amount, fee asset, recipient, collection transaction and explicit accrued/collected/failed/reversed states.
+- Configure fee recipients per network: one Solana address, one Ethereum address and one BSC address. An EVM address may be reused on Ethereum and BSC only after the owner explicitly confirms control and the network setup is validated. Never reuse a Solana address as an EVM address.
+- Make fee denomination configurable per chain (for example, a specifically verified USDC token contract/mint on that chain, or an explicitly selected native asset). Do not assume token symbols identify the same asset across networks; pin exact mint/contract addresses and decimals.
+- Fee collection must be visible and separately itemised from gas, priority fees and router costs. A ledger accrual is not a collected fee. Only mark collected after the fee-transfer transaction reaches the configured confirmation/finality threshold.
+
+### Multi-chain rollout gates
+1. Complete and audit the Solana manual trade path and fee collection first, because that is the current implemented adapter.
+2. Add Ethereum manual wallet-approved trading with testnet coverage, then mainnet readiness review.
+3. Add BSC manual wallet-approved trading with testnet coverage, then mainnet readiness review.
+4. Run shared cross-chain tests for wrong-chain signatures, chain-ID mismatch, replay, duplicate event delivery, reorgs, partial fills, token decimal differences, fee rounding and fee-transfer failure/retry.
+5. Only after all three adapters pass, present all three chains as enabled. Until then, label unsupported chains as unavailable rather than showing fake/demo trades.
+6. Treat automated trading as a separate later security gate on each chain; passing manual trading tests does not authorize unattended execution.
+
+### Owner configuration required before live fee collection
+- Solana fee recipient (Solana address).
+- Ethereum fee recipient (EVM address).
+- BSC fee recipient (EVM address; may be the same EVM address as Ethereum only if explicitly confirmed).
+- Fee asset choice for each chain, with exact token mint/contract addresses validated against the selected network. Never request private keys or seed phrases.
+- Explicit approval for any live fee-collection test and production activation.
