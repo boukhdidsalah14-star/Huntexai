@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, mapped_column
 
 from app import payments
 from app.launch.scoring import evaluate
+from app.intelligence import risk_summary, configured_smart_wallet_labels, match_smart_wallets
 from app.main import Base, User, current_user, require_standard_access, engine, entitlement, _audit, _solana_rpc
 from app.market import providers as mp
 
@@ -146,6 +147,66 @@ def launch_evaluate(mint: str, mode: str = Query("CONFIRMED_OPPORTUNITY"), ident
     pair = result.data[0]
     report = evaluate(_facts_for(mint, pair), mode)
     return {"token": pair, "data_state": result.state, "data_source": result.source, "fetched_at": result.fetched_at, "report": report}
+
+
+# ---------- token danger scanner + smart-wallet evidence ----------
+def _holder_intelligence(mint):
+    """Resolve the largest token accounts to their owning public wallets when RPC supports it."""
+    largest = _solana_rpc("getTokenLargestAccounts", [mint, {"commitment": "confirmed"}])
+    accounts = (largest or {}).get("value") or []
+    addresses = [str(row.get("address") or "") for row in accounts[:20] if row.get("address")]
+    if not addresses:
+        return {"holders": [], "state": "UNAVAILABLE", "notice": "Largest-holder data was not returned by the Solana RPC."}
+    details = _solana_rpc("getMultipleAccounts", [addresses, {"encoding": "jsonParsed", "commitment": "confirmed"}])
+    values = (details or {}).get("value") or []
+    supply_result = _solana_rpc("getTokenSupply", [mint, {"commitment": "confirmed"}])
+    supply_amount = float((((supply_result or {}).get("value") or {}).get("amount")) or 0)
+    holders = []
+    for index, row in enumerate(accounts[:len(values)]):
+        account = values[index] or {}
+        parsed = (((account.get("data") or {}).get("parsed") or {}).get("info") or {})
+        wallet = parsed.get("owner")
+        raw_amount = float(((parsed.get("tokenAmount") or {}).get("amount")) or row.get("amount") or 0)
+        percent = round(raw_amount / supply_amount * 100, 4) if supply_amount > 0 else None
+        holders.append({"token_account": addresses[index], "wallet_address": wallet, "supply_percent": percent})
+    labels = configured_smart_wallet_labels()
+    matches = match_smart_wallets(holders, labels)
+    return {
+        "holders": holders,
+        "smart_wallet_matches": matches,
+        "smart_wallet_labels_configured": bool(labels),
+        "state": "LIVE" if holders else "UNAVAILABLE",
+        "notice": "Top token accounts are not necessarily distinct beneficial owners. Smart-wallet matches appear only when an operator-maintained public-address label map is configured; no unlabelled wallet is called smart money.",
+    }
+
+
+@router.get("/intelligence/token/{mint}", tags=["intelligence"])
+def token_intelligence(mint: str, mode: str = Query("CONFIRMED_OPPORTUNITY"), identity: dict = Depends(current_user)):
+    _require_standard(identity["id"])
+    if not ADDR.fullmatch(mint):
+        raise HTTPException(400, "Enter a valid Solana token mint.")
+    if mode not in ("EARLY_LAUNCH", "CONFIRMED_OPPORTUNITY"):
+        raise HTTPException(400, "Mode must be EARLY_LAUNCH or CONFIRMED_OPPORTUNITY.")
+    result = mp.resolve(_cache, "pair:" + mint, [("dexscreener", lambda: [r for r in _dex.search(mint) if r["tokenAddress"] == mint][:1])])
+    if not result.data:
+        raise HTTPException(404, "No market data available for this token from any provider.")
+    pair = result.data[0]
+    facts = _facts_for(mint, pair)
+    report = evaluate(facts, mode)
+    try:
+        holders = _holder_intelligence(mint)
+    except Exception as exc:
+        holders = {"holders": [], "smart_wallet_matches": [], "smart_wallet_labels_configured": bool(configured_smart_wallet_labels()),
+                   "state": "UNAVAILABLE", "notice": "Holder-owner details could not be verified: " + str(exc)[:120]}
+    return {
+        "token": pair,
+        "data_state": result.state,
+        "data_source": result.source,
+        "fetched_at": result.fetched_at,
+        "danger": risk_summary(report),
+        "report": report,
+        "holder_intelligence": holders,
+    }
 
 
 # ---------- payments ----------
