@@ -57,9 +57,9 @@ def safety_gate(t):
     if top10 is None or not 0 <= top10 <= 100:
         unverified.append("Holder concentration")
     elif top10 >= 80:
-        critical.append(f"Top 10 holders control {top10:.0f}% of supply.")
+        critical.append(f"Top 10 largest token accounts represent {top10:.0f}% of supply.")
     elif top10 >= 50:
-        warnings.append(f"Top 10 holders control {top10:.0f}% of supply.")
+        warnings.append(f"Top 10 largest token accounts represent {top10:.0f}% of supply.")
 
     deployer = _number(t.get("deployer_percent"))
     if deployer is not None and 0 <= deployer <= 100 and deployer >= 20:
@@ -105,7 +105,7 @@ def _components(t):
     top10 = _number(t.get("top10_holder_percent"))
     valid_top10 = top10 is not None and 0 <= top10 <= 100
     c["holder_distribution"] = _clamp((80 - top10) / 60) if valid_top10 else 0
-    why["holder_distribution"] = "Holder data not verified" if not valid_top10 else f"Top 10 hold {top10:.0f}%"
+    why["holder_distribution"] = "Holder data not verified" if not valid_top10 else f"Top 10 largest token accounts represent {top10:.0f}%"
 
     flags = [t.get("mint_authority_active"), t.get("freeze_authority_active"), t.get("sellable")]
     c["contract_safety"] = sum(flag is False for flag in flags) / 3
