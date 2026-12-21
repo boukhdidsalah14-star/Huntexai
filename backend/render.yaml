@@ -9,3 +9,9 @@ services:
     envVars:
       - key: DATABASE_URL
         sync: false
+      - key: SOLANA_RPC_URL
+        sync: false
+      - key: JUPITER_API_KEY
+        sync: false
+      - key: HUNTX_OWNER_USER_IDS
+        sync: false

@@ -26,7 +26,7 @@ CURRENT_CHAIN_CONFIG = {
     "solana": {
         "network": "mainnet-beta",
         "fee_recipient": SOLANA_FEE_RECIPIENT,
-        "trading_status": "solana_adapter_only_fee_collection_disabled",
+        "trading_status": "manual_trading_with_atomic_fee_needs_live_test",
     },
     "ethereum": {
         "chain_id": 1,

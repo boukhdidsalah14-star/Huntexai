@@ -1,8 +1,7 @@
 """Deterministic HUNTX execution-fee calculation.
 
-This module calculates the contractual 1% fee. It does not transfer funds.
-A fee is only eligible for accrual after the caller has verified a successful
-on-chain trade. Collection remains a separate, explicitly configured flow.
+This module only does arithmetic. Collection happens inside the user-signed swap
+transaction and is recorded only after on-chain finality.
 """
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
@@ -25,3 +24,12 @@ def calculate_execution_fee(notional_usd):
     if fee <= 0:
         raise ValueError("Trade notional is too small to calculate a positive fee.")
     return base.quantize(USD_QUANTUM, rounding=ROUND_HALF_UP), fee
+
+
+def native_fee_atomic(notional_atomic):
+    """1% of a native-asset amount in its smallest unit (lamports or wei), rounded down."""
+    base = int(notional_atomic)
+    fee = base * FEE_RATE_BPS // 10000
+    if fee <= 0:
+        raise ValueError("Trade is too small to carry the 1% fee.")
+    return fee

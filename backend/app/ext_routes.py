@@ -259,9 +259,10 @@ def billing_verify(payload: dict = Body(...), identity: dict = Depends(current_u
             if ok:
                 user = db.get(User, identity["id"])
                 now = datetime.now(timezone.utc)
-                base = user.paid_until if user.paid_until and user.paid_until > now else now
-                if base.tzinfo is None:
-                    base = base.replace(tzinfo=timezone.utc)
+                paid_until = user.paid_until
+                if paid_until and paid_until.tzinfo is None:
+                    paid_until = paid_until.replace(tzinfo=timezone.utc)
+                base = paid_until if paid_until and paid_until > now else now
                 user.paid_until = base + timedelta(days=inv.days)
                 inv.status, inv.tx_signature, inv.paid_at = "PAID", s["signature"], now
                 db.commit()

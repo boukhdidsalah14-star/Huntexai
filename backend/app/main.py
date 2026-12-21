@@ -4,7 +4,7 @@ from fastapi import FastAPI, HTTPException, Header, Depends, Body, Query
 from fastapi.middleware.cors import CORSMiddleware
 from app.crawler import router as crawler_router
 from app.wallet import router as wallet_router
-from sqlalchemy import create_engine, String, DateTime, Boolean, Integer, Float, Numeric, UniqueConstraint
+from sqlalchemy import create_engine, String, DateTime, Boolean, Integer, Float, Numeric, UniqueConstraint, and_, or_
 from sqlalchemy.exc import IntegrityError
 from app.fee_ledger import calculate_execution_fee
 from sqlalchemy.orm import DeclarativeBase, mapped_column, Session
@@ -129,6 +129,13 @@ class TradeFeeLedger(Base):
     fee_base_usd=mapped_column(Numeric(20,8),nullable=False)
     fee_amount_usd=mapped_column(Numeric(20,8),nullable=False)
     status=mapped_column(String,nullable=False,default="ACCRUED_NOT_COLLECTED")
+    native_asset=mapped_column(String,nullable=True)
+    fee_amount_atomic=mapped_column(String,nullable=True)
+    fee_basis_atomic=mapped_column(String,nullable=True)
+    network_fee_atomic=mapped_column(String,nullable=True)
+    fee_recipient=mapped_column(String,nullable=True)
+    finality=mapped_column(String,nullable=True)
+    collected_at=mapped_column(DateTime(timezone=True),nullable=True)
     created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
 
 class EmergencyStop(Base):
@@ -162,6 +169,19 @@ def _audit(user_id,event,detail=None):
 def _emergency_stop_active(db,user_id):
     row=db.get(EmergencyStop,user_id)
     return bool(row and row.active)
+def _migrate_fee_ledger():
+    """Additive only: adds native-asset collection columns; existing rows are untouched."""
+    columns={"native_asset":"VARCHAR(12)","fee_amount_atomic":"VARCHAR(80)","fee_basis_atomic":"VARCHAR(80)",
+             "network_fee_atomic":"VARCHAR(80)","fee_recipient":"VARCHAR(80)","finality":"VARCHAR(20)","collected_at":"TIMESTAMP"}
+    with engine.begin() as conn:
+        if engine.dialect.name=="postgresql":
+            columns["collected_at"]="TIMESTAMPTZ"
+            for name,kind in columns.items():
+                conn.exec_driver_sql("ALTER TABLE trade_fee_ledger ADD COLUMN IF NOT EXISTS "+name+" "+kind)
+        elif engine.dialect.name=="sqlite":
+            existing={row[1] for row in conn.exec_driver_sql("PRAGMA table_info(trade_fee_ledger)").fetchall()}
+            for name,kind in columns.items():
+                if name not in existing: conn.exec_driver_sql("ALTER TABLE trade_fee_ledger ADD COLUMN "+name+" "+kind)
 def _migrate_signal_history_outcomes():
     columns={"current_price":"FLOAT","return_percent":"FLOAT","outcome_status":"VARCHAR(40)"}
     with engine.begin() as conn:
@@ -178,6 +198,7 @@ def _migrate_signal_history_outcomes():
             if "execution_signature" not in intent_columns: conn.exec_driver_sql("ALTER TABLE trade_intents ADD COLUMN execution_signature VARCHAR(100)")
             conn.exec_driver_sql("CREATE UNIQUE INDEX IF NOT EXISTS uq_trade_intents_execution_signature ON trade_intents (execution_signature) WHERE execution_signature IS NOT NULL")
 _migrate_signal_history_outcomes()
+_migrate_fee_ledger()
 NEON_AUTH_BASE_URL=os.getenv("NEON_AUTH_BASE_URL","").rstrip("/")
 NEON_AUTH_JWKS_URL=os.getenv("NEON_AUTH_JWKS_URL","")
 _jwks=PyJWKClient(NEON_AUTH_JWKS_URL,cache_keys=True) if NEON_AUTH_JWKS_URL else None
@@ -445,7 +466,8 @@ def _risk_guard(db,user_id,amount_usd,exclude_request_id=None):
     policy=_get_or_create_risk(db,user_id)
     now=datetime.now(timezone.utc)
     open_count=db.query(TradeRecord).filter(TradeRecord.user_id==user_id,TradeRecord.status=="OPEN").count()
-    pending_query=db.query(TradeIntent).filter(TradeIntent.user_id==user_id,TradeIntent.side=="BUY",TradeIntent.status=="ORDERED",TradeIntent.expires_at>now)
+    pending_query=db.query(TradeIntent).filter(TradeIntent.user_id==user_id,TradeIntent.side=="BUY",
+        or_(TradeIntent.status=="SUBMITTED",and_(TradeIntent.status=="ORDERED",TradeIntent.expires_at>now)))
     if exclude_request_id:
         pending_query=pending_query.filter(TradeIntent.request_id!=exclude_request_id)
     pending=pending_query.count()
@@ -497,335 +519,6 @@ def my_audit_log(limit:int=Query(50,ge=1,le=200),identity:dict=Depends(current_u
         rows=db.query(AuditLog).filter_by(user_id=identity["id"]).order_by(AuditLog.id.desc()).limit(limit).all()
         return {"items":[{"id":r.id,"event":r.event,"detail":r.detail,"created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]}
 
-@app.get("/me/trading/status")
-def trading_status(identity:dict=Depends(current_user)):
-    with Session(engine) as db:
-        _premium_user(db,identity["id"])
-        return {"ok":True,"chain":"solana-mainnet","router":"Jupiter Swap API v2","wallet_signing":"USER_APPROVAL_REQUIRED",
-            "automatic_background_execution":False,"execution_ready":True,
-            "notice":"HUNTX never stores wallet recovery phrases or private keys. Each swap must be approved and signed by the user's wallet. Unattended background trading is not enabled."}
-
-@app.post("/me/trading/order")
-def create_trading_order(payload:dict=Body(...),identity:dict=Depends(current_user)):
-    wallet=str(payload.get("wallet_address") or "")
-    mint=str(payload.get("token_mint") or "")
-    side=str(payload.get("side") or "BUY").upper()
-    if not re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{32,44}",wallet) or not re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{32,44}",mint):
-        raise HTTPException(400,"Enter a valid Solana wallet address and token mint.")
-    if mint==SOL_MINT: raise HTTPException(400,"Choose a token mint other than wrapped SOL.")
-    if side not in ("BUY","SELL"): raise HTTPException(400,"Side must be BUY or SELL.")
-    try:
-        supply=_solana_rpc("getTokenSupply",[mint,{"commitment":"confirmed"}])
-        decimals=int(supply["value"]["decimals"])
-        if decimals<0 or decimals>18: raise ValueError("unsupported decimals")
-        sol_price=_sol_usd_price()
-    except Exception as exc:
-        raise HTTPException(502,"Could not verify current SOL/USD market data: "+str(exc)[:160])
-    try:
-        pair=_dex_pair(mint)
-    except Exception:
-        pair=None
-    symbol=((pair or {}).get("baseToken") or {}).get("symbol") or "TOKEN"
-    name=((pair or {}).get("baseToken") or {}).get("name") or symbol
-    logo=((pair or {}).get("info") or {}).get("imageUrl")
-    pool=(pair or {}).get("pairAddress")
-    if side=="BUY":
-        try: amount=Decimal(str(payload.get("amount_usd")))
-        except (InvalidOperation,TypeError): raise HTTPException(400,"Enter a valid USD buy amount.")
-        if not amount.is_finite() or amount<=0: raise HTTPException(400,"Buy amount must be positive.")
-        with Session(engine) as db:
-            _premium_user(db,identity["id"])
-            _,guard=_risk_guard(db,identity["id"],float(amount))
-            if not guard["allowed"]: raise HTTPException(409,{"message":"Trade blocked by your risk settings.","risk":guard})
-        lamports=int((amount/Decimal(str(sol_price))*Decimal(1000000000)).to_integral_value(rounding=ROUND_DOWN))
-        if lamports<10000: raise HTTPException(400,"Buy amount is below the minimum transaction size.")
-        input_mint,output_mint,atomic=SOL_MINT,mint,str(lamports)
-        amount_usd=float(amount)
-    else:
-        try: token_amount=Decimal(str(payload.get("token_amount")))
-        except (InvalidOperation,TypeError): raise HTTPException(400,"Enter a valid token amount to sell.")
-        if not token_amount.is_finite() or token_amount<=0: raise HTTPException(400,"Token amount must be positive.")
-        atomic=str(int((token_amount*(Decimal(10)**decimals)).to_integral_value(rounding=ROUND_DOWN)))
-        if int(atomic)<=0: raise HTTPException(400,"Sell amount is below token precision.")
-        try:
-            accounts=_solana_rpc("getTokenAccountsByOwner",[wallet,{"mint":mint},{"encoding":"jsonParsed","commitment":"confirmed"}])
-            owned=sum(Decimal(str(x["account"]["data"]["parsed"]["info"]["tokenAmount"].get("amount") or "0")) for x in accounts.get("value",[]))
-        except Exception as exc:
-            raise HTTPException(502,"Could not verify wallet token balance: "+str(exc)[:120])
-        if Decimal(atomic)>owned: raise HTTPException(400,"The connected wallet does not hold enough of this token.")
-        input_mint,output_mint=mint,SOL_MINT
-        amount_usd=0.0
-    params={"inputMint":input_mint,"outputMint":output_mint,"amount":atomic,"taker":wallet}
-    headers={}
-    if os.getenv("JUPITER_API_KEY"): headers["x-api-key"]=os.getenv("JUPITER_API_KEY")
-    try:
-        order=_json_request(JUPITER_SWAP_V2+"/order?"+urlencode(params),headers=headers,timeout=25)
-    except Exception as exc:
-        raise HTTPException(502,"Jupiter could not prepare this swap: "+str(exc)[:180])
-    if not order.get("transaction") or not order.get("requestId"):
-        raise HTTPException(409,"No executable Jupiter route is available for this token right now. This can happen with tokens still on an unsupported launch curve.")
-    if side=="SELL":
-        try:
-            quoted_sol=Decimal(str(order.get("outAmount")))/Decimal(1000000000)
-            amount_usd=float(quoted_sol*Decimal(str(sol_price)))
-        except (InvalidOperation,TypeError,ValueError):
-            raise HTTPException(409,"Jupiter returned an invalid SOL output quote.")
-        if not math.isfinite(amount_usd) or amount_usd<=0:
-            raise HTTPException(409,"Jupiter returned no valid USD sell estimate.")
-    try:
-        _, estimated_huntx_fee=calculate_execution_fee(amount_usd)
-    except ValueError:
-        raise HTTPException(409,"The quoted trade value is too small to calculate the HUNTX fee.")
-    expires=datetime.now(timezone.utc)+timedelta(minutes=3)
-    with Session(engine) as db:
-        _premium_user(db,identity["id"])
-        if side=="BUY":
-            _,guard=_risk_guard(db,identity["id"],amount_usd)
-            if not guard["allowed"]: raise HTTPException(409,{"message":"Trade blocked by your risk settings.","risk":guard})
-        intent=TradeIntent(user_id=identity["id"],request_id=str(order["requestId"]),wallet_address=wallet,token_mint=mint,side=side,
-            amount_usd=amount_usd,amount_atomic=atomic,token_decimals=decimals,sol_price_usd=sol_price,symbol=symbol,name=name,logo=logo,pool_address=pool,
-            status="ORDERED",expires_at=expires)
-        db.add(intent)
-        try: db.commit()
-        except Exception:
-            db.rollback()
-            raise HTTPException(409,"This Jupiter order has already been used. Request a fresh order.")
-    _audit(identity["id"],"ORDER_PREPARED",{"request_id":str(order["requestId"]),"side":side,"token_mint":mint,"amount_usd":amount_usd,"mode":"MANUAL_APPROVAL"})
-    return {"ok":True,"request_id":order["requestId"],"transaction":order["transaction"],"router":order.get("router"),
-        "input_mint":input_mint,"output_mint":output_mint,"input_amount":order.get("inAmount"),"output_amount":order.get("outAmount"),
-        "fee_bps":order.get("feeBps"),"token_symbol":symbol,"token_name":name,"token_logo":logo,"token_mint":mint,
-        "side":side,"estimated_trade_value_usd":round(amount_usd,8),"huntx_fee_rate_percent":1.0,
-        "estimated_huntx_fee_usd":str(estimated_huntx_fee),"huntx_fee_status":"ESTIMATE_ONLY_NOT_COLLECTED",
-        "expires_at":expires.isoformat(),"signing":"Review the estimated 1% HUNTX fee and third-party/network costs before signing. The fee is not currently transferred or collected. Sign this transaction in your own wallet; HUNTX never receives your private key."}
-
-
-
-@app.post("/me/trading/cancel")
-def cancel_trading_order(payload:dict=Body(...),identity:dict=Depends(current_user)):
-    request_id=str(payload.get("request_id") or "")
-    if not request_id: raise HTTPException(400,"Order ID is required.")
-    with Session(engine) as db:
-        _premium_user(db,identity["id"])
-        intent=db.query(TradeIntent).filter_by(user_id=identity["id"],request_id=request_id).with_for_update().first()
-        if not intent: raise HTTPException(404,"Trading order not found.")
-        if intent.status=="ORDERED":
-            intent.status="CANCELLED"
-            db.commit()
-        return {"ok":True,"status":intent.status}
-
-@app.post("/me/trading/execute")
-def execute_trading_order(payload:dict=Body(...),identity:dict=Depends(current_user)):
-    request_id=str(payload.get("request_id") or "")
-    signed_transaction=str(payload.get("signed_transaction") or "")
-    if not request_id or len(signed_transaction)<80 or len(signed_transaction)>20000:
-        raise HTTPException(400,"A valid order ID and signed transaction are required.")
-    with Session(engine) as db:
-        _premium_user(db,identity["id"])
-        intent=db.query(TradeIntent).filter_by(user_id=identity["id"],request_id=request_id).first()
-        if not intent: raise HTTPException(404,"Trading order not found for this account.")
-        if intent.status!="ORDERED" or not intent.expires_at or (intent.expires_at.replace(tzinfo=timezone.utc) if intent.expires_at.tzinfo is None else intent.expires_at.astimezone(timezone.utc))<datetime.now(timezone.utc):
-            raise HTTPException(410,"This order has expired or was already processed.")
-        if intent.side=="BUY":
-            _,guard=_risk_guard(db,identity["id"],float(intent.amount_usd),exclude_request_id=request_id)
-            if not guard["allowed"]:
-                raise HTTPException(409,{"message":"Trade blocked by your current risk settings. No order was submitted.","risk":guard})
-    headers={}
-    if os.getenv("JUPITER_API_KEY"): headers["x-api-key"]=os.getenv("JUPITER_API_KEY")
-    try:
-        result=_json_request(JUPITER_SWAP_V2+"/execute","POST",{"signedTransaction":signed_transaction,"requestId":request_id},headers=headers,timeout=35)
-    except Exception as exc:
-        raise HTTPException(502,"Jupiter execution service could not be reached: "+str(exc)[:160])
-    if str(result.get("status") or "").lower()!="success" or not result.get("signature"):
-        with Session(engine) as db:
-            intent=db.query(TradeIntent).filter_by(user_id=identity["id"],request_id=request_id).first()
-            if intent and intent.status=="ORDERED": intent.status="FAILED";db.commit()
-        _audit(identity["id"],"EXECUTION_FAILED",{"request_id":request_id,"jupiter_status":str(result.get("status"))})
-        raise HTTPException(409,{"message":"Jupiter did not confirm a successful swap. No trade was recorded.","execution":result})
-    with Session(engine) as db:
-        intent=db.query(TradeIntent).filter_by(user_id=identity["id"],request_id=request_id).with_for_update().first()
-        if not intent or intent.status!="ORDERED":
-            raise HTTPException(409,"Order state changed before execution could be recorded.")
-        intent.execution_signature=str(result["signature"])
-        try: db.commit()
-        except IntegrityError:
-            db.rollback()
-            raise HTTPException(409,"This execution signature is already bound to another order.")
-    _audit(identity["id"],"EXECUTION_SUBMITTED",{"request_id":request_id,"signature":result.get("signature")})
-    recorded=confirm_trading_order({"request_id":request_id,"signature":result["signature"]},identity)
-    return {"ok":True,"execution":result,"record":recorded}
-
-@app.post("/me/trading/confirm")
-def confirm_trading_order(payload:dict=Body(...),identity:dict=Depends(current_user)):
-    request_id=str(payload.get("request_id") or "")
-    signature=str(payload.get("signature") or "")
-    if not request_id or not re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{64,90}",signature):
-        raise HTTPException(400,"A valid Jupiter request ID and Solana transaction signature are required.")
-    with Session(engine) as db:
-        _premium_user(db,identity["id"])
-        intent=db.query(TradeIntent).filter_by(user_id=identity["id"],request_id=request_id).first()
-        if not intent: raise HTTPException(404,"Trading order not found for this account.")
-        existing=db.query(TradeRecord).filter_by(external_id=request_id).first()
-        if existing: return {"ok":True,"already_recorded":True,"trade_id":existing.id,"status":existing.status}
-        if intent.status!="ORDERED" or not intent.expires_at or (intent.expires_at.replace(tzinfo=timezone.utc) if intent.expires_at.tzinfo is None else intent.expires_at.astimezone(timezone.utc))<datetime.now(timezone.utc):
-            raise HTTPException(410,"This order has expired or was already processed.")
-        wallet=intent.wallet_address
-        mint=intent.token_mint
-        side=intent.side
-        expected_signature=intent.execution_signature
-        if not expected_signature or signature!=expected_signature:
-            raise HTTPException(403,"This signature was not returned by the execution flow for this exact order.")
-    tx=None
-    last_rpc_error=None
-    for attempt in range(6):
-        try:
-            tx=_solana_rpc("getTransaction",[signature,{"encoding":"jsonParsed","commitment":"confirmed","maxSupportedTransactionVersion":0}])
-            if tx: break
-        except Exception as exc:
-            last_rpc_error=exc
-        if attempt<5: time.sleep(1)
-    if not tx:
-        if last_rpc_error: raise HTTPException(502,"Could not verify the on-chain transaction: "+str(last_rpc_error)[:140])
-        raise HTTPException(409,"Jupiter completed the swap, but the Solana RPC has not indexed it yet. Retry verification shortly.")
-    meta=tx.get("meta") or {}
-    if meta.get("err") is not None:
-        raise HTTPException(409,"The Solana transaction failed on-chain; no trade was recorded.")
-    transaction=tx.get("transaction") or {}
-    if signature not in (transaction.get("signatures") or []):
-        raise HTTPException(400,"The supplied signature does not match the fetched transaction.")
-    message=transaction.get("message") or {}
-    keys=message.get("accountKeys") or []
-    key_strings=[k.get("pubkey") if isinstance(k,dict) else str(k) for k in keys]
-    if wallet not in key_strings: raise HTTPException(403,"The confirmed transaction does not involve the wallet used for this order.")
-    wallet_index=key_strings.index(wallet)
-    # jsonParsed account keys must explicitly identify the connected wallet as
-    # a signer. Missing signer metadata is not proof of wallet authorization.
-    if not isinstance(keys[wallet_index],dict) or keys[wallet_index].get("signer") is not True:
-        raise HTTPException(403,"The connected wallet is not verified as a signer of this transaction.")
-    pre=meta.get("preBalances") or []
-    post=meta.get("postBalances") or []
-    if wallet_index>=len(pre) or wallet_index>=len(post): raise HTTPException(409,"Transaction balance data is incomplete.")
-    sol_delta=int(post[wallet_index])-int(pre[wallet_index])
-    def token_balance(rows):
-        total=Decimal(0)
-        for row in rows or []:
-            if row.get("mint")==mint and row.get("owner")==wallet:
-                amount=(row.get("uiTokenAmount") or {}).get("amount")
-                if amount is not None: total+=Decimal(str(amount))
-        return total
-    token_delta=token_balance(meta.get("postTokenBalances"))-token_balance(meta.get("preTokenBalances"))
-    # Reject transactions whose verified wallet-side input exceeds the amount
-    # committed to this order. A router quote/request ID alone is not sufficient
-    # evidence that the signed transaction respected the user's order limits.
-    try:
-        requested_atomic=Decimal(str(intent.amount_atomic))
-        network_fee_lamports=Decimal(str(meta.get("fee") or 0))
-    except (InvalidOperation, TypeError, ValueError):
-        raise HTTPException(409,"The confirmed transaction amount or network fee is invalid.")
-    if not requested_atomic.is_finite() or requested_atomic<=0 or not network_fee_lamports.is_finite() or network_fee_lamports<0:
-        raise HTTPException(409,"The confirmed transaction amount or network fee is invalid.")
-    if side=="BUY":
-        wallet_paid_fee=wallet_index==0
-        actual_sol_input=Decimal(max(0,-sol_delta))-(network_fee_lamports if wallet_paid_fee else Decimal(0))
-        if actual_sol_input<=0 or actual_sol_input>requested_atomic:
-            raise HTTPException(409,"The confirmed SOL input exceeds or does not match the authorized order amount.")
-        if token_delta<=0:
-            raise HTTPException(409,"The confirmed transaction does not match the expected token purchase.")
-    elif side=="SELL":
-        if token_delta>=0 or Decimal(abs(token_delta))>requested_atomic:
-            raise HTTPException(409,"The confirmed token input exceeds or does not match the authorized sell amount.")
-        if sol_delta<=0:
-            raise HTTPException(409,"The confirmed transaction does not match the expected token sale.")
-    with Session(engine) as db:
-        intent=db.query(TradeIntent).filter_by(user_id=identity["id"],request_id=request_id).with_for_update().first()
-        if not intent: raise HTTPException(404,"Trading order not found.")
-        existing=db.query(TradeRecord).filter_by(external_id=request_id).first()
-        if existing: return {"ok":True,"already_recorded":True,"trade_id":existing.id,"status":existing.status}
-        if intent.status!="ORDERED": raise HTTPException(409,"Order intent was already processed.")
-        qty=float(abs(token_delta)/(Decimal(10)**int(intent.token_decimals)))
-        if not math.isfinite(qty) or qty<=0: raise HTTPException(409,"Could not verify the executed token quantity.")
-        try:
-            fee=int(meta.get("fee") or 0)
-        except (TypeError,ValueError):
-            raise HTTPException(409,"On-chain network fee data is invalid.")
-        if fee<0:
-            raise HTTPException(409,"On-chain network fee data is invalid.")
-        # Only adjust for the network fee when this wallet is the transaction
-        # fee payer (the first account key). Another payer's fee is not part of
-        # this wallet's SOL delta and must not distort the trade notional.
-        wallet_network_fee=fee if wallet_index==0 else 0
-        if side=="BUY":
-            sol_amount=max(0.0,(abs(sol_delta)-wallet_network_fee)/1_000_000_000)
-        else:
-            sol_amount=max(0.0,(sol_delta+wallet_network_fee)/1_000_000_000)
-        usd_value=sol_amount*float(intent.sol_price_usd)
-        if usd_value<=0: raise HTTPException(409,"Could not verify the executed SOL value.")
-        price=usd_value/qty
-        now=datetime.now(timezone.utc)
-        if side=="BUY":
-            record=TradeRecord(user_id=identity["id"],external_id=request_id,symbol=intent.symbol or "TOKEN",name=intent.name,logo=intent.logo,
-                chain_id="solana",token_address=mint,pool_address=intent.pool_address,side="BUY",status="OPEN",entry_price=price,
-                quantity=qty,pnl_usd=None,tx_signature=signature,opened_at=now)
-        else:
-            buys=db.query(TradeRecord).filter(TradeRecord.user_id==identity["id"],TradeRecord.token_address==mint,
-                TradeRecord.side=="BUY",TradeRecord.status=="OPEN",TradeRecord.quantity>0).order_by(TradeRecord.opened_at.asc()).with_for_update().all()
-            remaining=qty
-            cost=0.0
-            matched=0.0
-            for buy in buys:
-                available=float(buy.quantity or 0)
-                take=min(remaining,available)
-                if take<=0: continue
-                cost+=take*float(buy.entry_price or 0)
-                matched+=take
-                remaining-=take
-                buy.quantity=max(0.0,available-take)
-                if buy.quantity<=1e-12:
-                    buy.quantity=0.0
-                    buy.status="CLOSED"
-                    buy.closed_at=now
-                if remaining<=1e-12: break
-            pnl=(usd_value-cost*(qty/matched)) if matched>0 and remaining<=1e-12 else None
-            record=TradeRecord(user_id=identity["id"],external_id=request_id,symbol=intent.symbol or "TOKEN",name=intent.name,logo=intent.logo,
-                chain_id="solana",token_address=mint,pool_address=intent.pool_address,side="SELL",status="CLOSED",
-                entry_price=(cost/matched if matched>0 else None),exit_price=price,quantity=qty,pnl_usd=pnl,
-                tx_signature=signature,opened_at=now,closed_at=now)
-        fee_base, fee_amount = calculate_execution_fee(usd_value)
-        fee_row = TradeFeeLedger(
-            user_id=identity["id"], trade_external_id=request_id, tx_signature=signature,
-            chain_id="solana", side=side, fee_rate_bps=100,
-            fee_base_usd=fee_base, fee_amount_usd=fee_amount,
-            status="ACCRUED_NOT_COLLECTED",
-        )
-        db.add(record)
-        db.add(fee_row)
-        intent.status="CONFIRMED"
-        try:
-            db.commit()
-        except IntegrityError:
-            db.rollback()
-            existing=db.query(TradeRecord).filter_by(external_id=request_id).first()
-            if existing:
-                return {"ok":True,"already_recorded":True,"trade_id":existing.id,"status":existing.status}
-            raise HTTPException(409,"This transaction signature has already been recorded. No duplicate fee was created.")
-        db.refresh(record)
-        db.refresh(fee_row)
-        try:
-            from app.ext_routes import notify_user
-            notify_user(identity["id"], "trade_execution", "HUNTX trade confirmed",
-                        f"{side} {record.symbol} · confirmed on Solana",
-                        {"event": "trade_execution", "trade_id": record.id, "chain": "solana"})
-            if side == "SELL" and record.pnl_usd is not None:
-                notify_user(identity["id"], "portfolio_pnl", "HUNTX realized P/L",
-                            f"{record.symbol}: {record.pnl_usd:+.2f} USD realized",
-                            {"event": "portfolio_pnl", "trade_id": record.id, "chain": "solana"})
-        except Exception:
-            pass
-        return {"ok":True,"trade_id":record.id,"side":side,"status":record.status,"quantity":qty,
-            "entry_price":record.entry_price,"exit_price":record.exit_price,"pnl_usd":record.pnl_usd,
-            "tx_signature":signature,"explorer_url":"https://solscan.io/tx/"+signature,
-            "huntx_fee":{"rate_percent":1.0,"fee_base_usd":str(fee_base),"fee_amount_usd":str(fee_amount),
-                         "status":"ACCRUED_NOT_COLLECTED","notice":"Fee calculated and recorded; no fee transfer has been made."}}
-
 @app.get("/me/trading/fees")
 def my_trading_fees(limit:int=Query(100,ge=1,le=200),identity:dict=Depends(current_user)):
     with Session(engine) as db:
@@ -834,9 +527,12 @@ def my_trading_fees(limit:int=Query(100,ge=1,le=200),identity:dict=Depends(curre
         items=[{"id":r.id,"trade_external_id":r.trade_external_id,"tx_signature":r.tx_signature,
                 "chain_id":r.chain_id,"side":r.side,"fee_rate_percent":float(r.fee_rate_bps)/100,
                 "fee_base_usd":str(r.fee_base_usd),"fee_amount_usd":str(r.fee_amount_usd),
+                "asset":r.native_asset,"fee_amount_atomic":r.fee_amount_atomic,"recipient":r.fee_recipient,"finality":r.finality,
+                "network_fee_atomic":r.network_fee_atomic,
+                "explorer_url":("https://solscan.io/tx/"+r.tx_signature) if r.chain_id=="solana" else None,
                 "status":r.status,"created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]
         return {"ok":True,"count":len(items),"items":items,
-                "notice":"ACCRUED_NOT_COLLECTED means the fee is calculated and recorded but has not been transferred. This endpoint never initiates a payment."}
+                "notice":"COLLECTED means the native-asset transfer was verified in a finalized transaction. Older ACCRUED_NOT_COLLECTED rows were never transferred."}
 
 @app.get("/me/signals/history")
 def my_signal_history(limit:int=100, identity:dict=Depends(current_user)):
@@ -927,6 +623,7 @@ def my_trade_history(limit:int=100, identity:dict=Depends(current_user)):
     with Session(engine) as db:
         user=db.get(User,identity["id"])
         if not user or not entitlement(user)["premium_access"]: raise HTTPException(403,"Trade history requires an active premium subscription.")
+        reconcile_submitted(identity["id"])
         rows=db.query(TradeRecord).filter(TradeRecord.user_id==identity["id"]).order_by(TradeRecord.created_at.desc()).limit(limit).all()
         # Mark open positions to market using the highest-liquidity live DexScreener pair.
         # If market data is unavailable, return null values rather than inventing a price or P/L.
@@ -958,7 +655,7 @@ def my_trade_history(limit:int=100, identity:dict=Depends(current_user)):
                 "status":r.status,"entry_price":r.entry_price,"exit_price":r.exit_price,"quantity":r.quantity,
                 "pnl_usd":r.pnl_usd,"current_price":current_price,"unrealized_pnl_usd":unrealised_pnl,
                 "unrealized_pnl_percent":unrealised_pct,"market_data_status":market_status,
-                "tx_signature":r.tx_signature,"opened_at":r.opened_at.isoformat() if r.opened_at else None,
+                "tx_signature":r.tx_signature,"explorer_url":("https://solscan.io/tx/"+r.tx_signature) if r.tx_signature and r.chain_id=="solana" else None,"opened_at":r.opened_at.isoformat() if r.opened_at else None,
                 "closed_at":r.closed_at.isoformat() if r.closed_at else None,
                 "created_at":r.created_at.isoformat() if r.created_at else None})
         return {"ok":True,"count":len(items),"items":items}
@@ -986,6 +683,8 @@ from app.ext_routes import router as ext_router
 app.include_router(ext_router)
 from app.trading_routes import router as trading_router
 app.include_router(trading_router)
+from app.solana_routes import router as solana_router, reconcile_submitted
+app.include_router(solana_router)
 from app.assistant_routes import router as assistant_router
 app.include_router(assistant_router)
 Base.metadata.create_all(engine)
