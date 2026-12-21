@@ -58,6 +58,7 @@ class StepSixScoringTests(unittest.TestCase):
         })
         self.assertIn("Liquidity", result["unverified"])
         self.assertIn("Holder concentration", result["unverified"])
+        self.assertIn("Liquidity history", result["unverified"])
         self.assertNotEqual(result["verdict"], "CANDIDATE")
         self.assertTrue(0 <= result["score"] <= 100)
 
