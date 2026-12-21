@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.crawler import router as crawler_router
 from app.wallet import router as wallet_router
 from sqlalchemy import create_engine, String, DateTime, Boolean, Integer, Float, Numeric, UniqueConstraint
+from sqlalchemy.exc import IntegrityError
 from app.fee_ledger import calculate_execution_fee
 from sqlalchemy.orm import DeclarativeBase, mapped_column, Session
 import os
@@ -690,9 +691,18 @@ def confirm_trading_order(payload:dict=Body(...),identity:dict=Depends(current_u
         if intent.status!="ORDERED": raise HTTPException(409,"Order intent was already processed.")
         qty=float(abs(token_delta)/(Decimal(10)**int(intent.token_decimals)))
         if not math.isfinite(qty) or qty<=0: raise HTTPException(409,"Could not verify the executed token quantity.")
-        fee=int(meta.get("fee") or 0)
-        sol_amount=abs(sol_delta)/1_000_000_000
-        if side=="SELL": sol_amount=max(0.0,(sol_delta+fee)/1_000_000_000)
+        try:
+            fee=int(meta.get("fee") or 0)
+        except (TypeError,ValueError):
+            raise HTTPException(409,"On-chain network fee data is invalid.")
+        if fee<0:
+            raise HTTPException(409,"On-chain network fee data is invalid.")
+        # Wallet SOL delta includes the network fee. Exclude it from trade
+        # notional so the 1% HUNTX fee is not calculated on network costs.
+        if side=="BUY":
+            sol_amount=max(0.0,(abs(sol_delta)-fee)/1_000_000_000)
+        else:
+            sol_amount=max(0.0,(sol_delta+fee)/1_000_000_000)
         usd_value=sol_amount*float(intent.sol_price_usd)
         if usd_value<=0: raise HTTPException(409,"Could not verify the executed SOL value.")
         price=usd_value/qty
@@ -735,7 +745,14 @@ def confirm_trading_order(payload:dict=Body(...),identity:dict=Depends(current_u
         db.add(record)
         db.add(fee_row)
         intent.status="CONFIRMED"
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            existing=db.query(TradeRecord).filter_by(external_id=request_id).first()
+            if existing:
+                return {"ok":True,"already_recorded":True,"trade_id":existing.id,"status":existing.status}
+            raise HTTPException(409,"This transaction signature has already been recorded. No duplicate fee was created.")
         db.refresh(record)
         db.refresh(fee_row)
         try:
