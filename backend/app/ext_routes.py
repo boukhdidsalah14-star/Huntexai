@@ -154,7 +154,8 @@ def _holder_intelligence(mint):
     """Resolve the largest token accounts to their owning public wallets when RPC supports it."""
     largest = _solana_rpc("getTokenLargestAccounts", [mint, {"commitment": "confirmed"}])
     accounts = (largest or {}).get("value") or []
-    addresses = [str(row.get("address") or "") for row in accounts[:20] if row.get("address")]
+    selected = [row for row in accounts[:20] if row.get("address")]
+    addresses = [str(row["address"]) for row in selected]
     if not addresses:
         return {"holders": [], "state": "UNAVAILABLE", "notice": "Largest-holder data was not returned by the Solana RPC."}
     details = _solana_rpc("getMultipleAccounts", [addresses, {"encoding": "jsonParsed", "commitment": "confirmed"}])
@@ -162,7 +163,7 @@ def _holder_intelligence(mint):
     supply_result = _solana_rpc("getTokenSupply", [mint, {"commitment": "confirmed"}])
     supply_amount = float((((supply_result or {}).get("value") or {}).get("amount")) or 0)
     holders = []
-    for index, row in enumerate(accounts[:len(values)]):
+    for index, row in enumerate(selected[:len(values)]):
         account = values[index] or {}
         parsed = (((account.get("data") or {}).get("parsed") or {}).get("info") or {})
         wallet = parsed.get("owner")
