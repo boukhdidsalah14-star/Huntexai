@@ -36,13 +36,18 @@ def safety_gate(t):
     for field, label, message in (
         ("mint_authority_active", "Mint authority", "Mint authority is still active: new supply can be created."),
         ("freeze_authority_active", "Freeze authority", "Freeze authority is active: your tokens could be frozen."),
-        ("sellable", "Sellability", "Sell route/simulation failed: possible honeypot."),
     ):
         value = t.get(field)
         if value is True:
             critical.append(message)
         elif value is not False:
             unverified.append(label)
+
+    sellable = t.get("sellable")
+    if sellable is False:
+        critical.append("Sell route/simulation failed: possible honeypot.")
+    elif sellable is not True:
+        unverified.append("Sellability")
 
     tax = _number(t.get("tax_percent"))
     if tax is None or not 0 <= tax <= 100:
