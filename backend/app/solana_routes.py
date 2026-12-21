@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session, mapped_column
 from app import main as m
 from app import solana_tx as stx
 from app.chain_config import SOLANA_FEE_RECIPIENT
-from app.fee_ledger import FEE_RATE_BPS, calculate_execution_fee, native_fee_atomic
+from app.fee_ledger import FEE_RATE_BPS, fee_status, native_fee_atomic
 
 router = APIRouter(tags=["solana-trading"])
 ADDRESS = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
@@ -61,6 +61,11 @@ def _jupiter_build(params):
     if not key:
         raise HTTPException(503, "Trading is unavailable: the server has no JUPITER_API_KEY configured.")
     return m._json_request(m.JUPITER_SWAP_V2 + "/build?" + urlencode(params), headers={"x-api-key": key}, timeout=25)
+
+
+def fee_token_account():
+    """The fee wallet's wrapped-SOL account, where the router pays the exact 1% of a SELL."""
+    return stx.associated_token_address(SOLANA_FEE_RECIPIENT, m.SOL_MINT)
 
 
 def _simulate(tx_b64):
@@ -149,6 +154,17 @@ def create_trading_order(payload: dict = Body(...), identity: dict = Depends(m.c
 
     params = {"inputMint": input_mint, "outputMint": output_mint, "amount": atomic, "taker": wallet,
               "slippageBps": 100, "maxAccounts": 56}
+    fee_account = SOLANA_FEE_RECIPIENT
+    if side == "SELL":
+        fee_account = fee_token_account()
+        try:
+            info = m._solana_rpc("getAccountInfo", [fee_account, {"encoding": "base64", "commitment": "confirmed"}])
+        except Exception as exc:
+            raise HTTPException(502, "Could not verify the fee account: " + str(exc)[:120])
+        if not (info or {}).get("value"):
+            raise HTTPException(503, "Selling through HUNTX is not available yet: the fee wallet's wrapped-SOL "
+                                     "account has not been created. You can still sell from your wallet.")
+        params.update({"platformFeeBps": FEE_RATE_BPS, "feeAccount": fee_account})
     try:
         build = _jupiter_build(params)
     except HTTPException:
@@ -160,18 +176,24 @@ def create_trading_order(payload: dict = Body(...), identity: dict = Depends(m.c
                 or str(build["inAmount"]) != atomic or str(build.get("swapMode") or "ExactIn") != "ExactIn"):
             raise HTTPException(409, "Jupiter's route does not match the requested order.")
         out_amount, min_out = int(build["outAmount"]), int(build["otherAmountThreshold"])
-        # BUY: the SOL spent is exact. SELL: the output varies, so the fee is fixed on the
-        # guaranteed minimum output and can never exceed 1% of what is actually received.
-        basis = int(atomic) if side == "BUY" else min_out
-        fee_lamports = native_fee_atomic(basis)
-        first, tables = stx.compose(build, wallet, SOLANA_FEE_RECIPIENT, fee_lamports)
+        # BUY: the SOL spent is exact, so a plain transfer is exact. SELL: the output is only
+        # known on-chain, so the swap program takes 1% of it (outAmount is net of that fee).
+        if side == "BUY":
+            basis = int(atomic)
+            fee_lamports = native_fee_atomic(basis)
+            transfer_lamports = fee_lamports
+        else:
+            basis = out_amount * 10000 // (10000 - FEE_RATE_BPS)
+            fee_lamports = native_fee_atomic(basis)
+            transfer_lamports = None
+        first, tables = stx.compose(build, wallet, fee_account, transfer_lamports)
         sim = _simulate(stx.unsigned_transaction(first))
         if sim.get("err") is not None:
             raise HTTPException(409, "This swap plus the 1% SOL fee would fail on-chain (check your SOL balance for the "
                                      "trade, fee, network cost and token account rent): " + json.dumps(sim.get("err"))[:120])
         units = int(sim.get("unitsConsumed") or 0)
         limit = min(stx.MAX_COMPUTE_UNITS, units * 6 // 5 + 5000) if units else stx.MAX_COMPUTE_UNITS
-        message, tables = stx.compose(build, wallet, SOLANA_FEE_RECIPIENT, fee_lamports, limit)
+        message, tables = stx.compose(build, wallet, fee_account, transfer_lamports, limit)
         transaction = stx.unsigned_transaction(message)
         last_valid = int(build["blockhashWithMetadata"]["lastValidBlockHeight"])
     except HTTPException:
@@ -198,7 +220,7 @@ def create_trading_order(payload: dict = Body(...), identity: dict = Depends(m.c
                              symbol=symbol, name=name, logo=logo, pool_address=pool, status="ORDERED", expires_at=expires))
         db.add(SolanaOrderPlan(request_id=request_id, message_b64=stx.message_b64(message), lookup_tables_json=json.dumps(tables),
                                fee_lamports=str(fee_lamports), fee_basis_lamports=str(basis),
-                               fee_recipient=SOLANA_FEE_RECIPIENT, last_valid_block_height=str(last_valid)))
+                               fee_recipient=fee_account, last_valid_block_height=str(last_valid)))
         db.commit()
     m._audit(identity["id"], "ORDER_PREPARED", {"request_id": request_id, "side": side, "token_mint": mint,
                                                 "amount_usd": amount_usd, "fee_lamports": fee_lamports, "mode": "MANUAL_APPROVAL"})
@@ -208,11 +230,12 @@ def create_trading_order(payload: dict = Body(...), identity: dict = Depends(m.c
             "minimum_output_amount": str(min_out), "token_symbol": symbol, "token_name": name, "token_logo": logo,
             "token_mint": mint, "side": side, "wallet_address": wallet, "network": "solana-mainnet",
             "estimated_trade_value_usd": round(amount_usd, 8), "huntx_fee_rate_percent": 1.0,
-            "huntx_fee_lamports": str(fee_lamports), "huntx_fee_sol": fee_sol, "huntx_fee_recipient": SOLANA_FEE_RECIPIENT,
+            "huntx_fee_lamports": str(fee_lamports), "huntx_fee_sol": fee_sol, "huntx_fee_recipient": fee_account,
             "estimated_huntx_fee_usd": str(fee_usd), "huntx_fee_status": "INCLUDED_IN_TRANSACTION",
-            "fee_basis": "SOL_SPENT" if side == "BUY" else "GUARANTEED_MINIMUM_SOL_OUTPUT",
+            "fee_basis": "SOL_SPENT" if side == "BUY" else "ACTUAL_SOL_OUTPUT", "fee_is_estimate": side == "SELL",
+            "fee_asset": "SOL" if side == "BUY" else "WSOL",
             "expires_at": expires.isoformat(),
-            "signing": f"This one transaction swaps and pays the {fee_sol} SOL HUNTX fee. Network fees are separate."}
+            "signing": f"This one transaction swaps and pays the 1% HUNTX fee ({fee_sol} SOL). Network fees are separate."}
 
 
 @router.post("/me/trading/cancel")
@@ -340,38 +363,48 @@ def _record(user_id, request_id, signature, tx):
         if intent.status != "SUBMITTED":
             raise HTTPException(409, "Order was already processed.")
         wallet, mint, side, recipient = intent.wallet_address, intent.token_mint, intent.side, plan.fee_recipient
-        fee_lamports, basis = int(plan.fee_lamports), int(plan.fee_basis_lamports)
-        if wallet not in names or recipient not in names:
-            raise HTTPException(409, "The transaction is missing your wallet or the fee recipient.")
-        w, r = names.index(wallet), names.index(recipient)
+        if wallet not in names:
+            raise HTTPException(409, "The transaction does not involve your wallet.")
+        w = names.index(wallet)
         if not isinstance(keys[w], dict) or keys[w].get("signer") is not True:
             raise HTTPException(403, "The connected wallet is not a signer of this transaction.")
         pre = [int(x) for x in meta.get("preBalances") or []]
         post = [int(x) for x in meta.get("postBalances") or []]
         if len(pre) != len(names) or len(post) != len(names):
             raise HTTPException(409, "Transaction balance data is incomplete.")
-        if post[r] - pre[r] < fee_lamports:
-            raise HTTPException(409, "The HUNTX fee transfer is not present on-chain; nothing was recorded.")
+        r = names.index(recipient) if recipient in names else None
         network_fee = int(meta.get("fee") or 0) if w == 0 else 0
         others = [i for i in range(len(names)) if i not in (w, r)]
         rent_paid = sum(post[i] for i in others if pre[i] == 0 and post[i] > 0 and _owned(meta, i, wallet))
         rent_back = sum(pre[i] for i in others if pre[i] > 0 and post[i] == 0 and _owned(meta, i, wallet))
 
-        def balance(rows):
+        def balance(rows, token=mint, owner=wallet, index=None):
             return sum((Decimal(str((x.get("uiTokenAmount") or {}).get("amount") or 0)) for x in rows or []
-                        if x.get("mint") == mint and x.get("owner") == wallet), Decimal(0))
+                        if x.get("mint") == token and x.get("owner") == owner
+                        and (index is None or x.get("accountIndex") == index)), Decimal(0))
         token_delta = balance(meta.get("postTokenBalances")) - balance(meta.get("preTokenBalances"))
         requested = Decimal(intent.amount_atomic)
         sol_delta = post[w] - pre[w]
+        # What actually arrived for HUNTX, read from the finalized balances (never from the quote).
+        if r is None:
+            collected = 0
+        elif side == "BUY":
+            collected = post[r] - pre[r]
+        else:
+            collected = int(balance(meta.get("postTokenBalances"), m.SOL_MINT, SOLANA_FEE_RECIPIENT, r)
+                            - balance(meta.get("preTokenBalances"), m.SOL_MINT, SOLANA_FEE_RECIPIENT, r))
         if side == "BUY":
-            spent = -sol_delta - network_fee - fee_lamports - rent_paid
+            spent = -sol_delta - network_fee - max(collected, 0) - rent_paid
             if token_delta <= 0 or spent <= 0 or spent > requested:
                 raise HTTPException(409, "The finalized transaction does not match the authorized purchase.")
             notional = int(requested)
         else:
-            notional = sol_delta + network_fee + fee_lamports + rent_paid - rent_back
-            if token_delta >= 0 or -token_delta > requested or notional < basis:
+            notional = sol_delta + network_fee + rent_paid - rent_back + max(collected, 0)
+            if token_delta >= 0 or -token_delta > requested or notional <= 0:
                 raise HTTPException(409, "The finalized transaction does not match the authorized sale.")
+        status = fee_status(collected, notional)
+        collected = max(collected, 0)
+        asset = "SOL" if side == "BUY" else "WSOL"
         qty = float(abs(token_delta) / (Decimal(10) ** int(intent.token_decimals)))
         sol_price = Decimal(str(intent.sol_price_usd))
         usd_value = float(Decimal(notional) / LAMPORTS * sol_price)
@@ -405,12 +438,12 @@ def _record(user_id, request_id, signature, tx):
             record = m.TradeRecord(**common, side="SELL", status="CLOSED", entry_price=(cost / matched if matched > 0 else None),
                                    exit_price=price, pnl_usd=pnl, closed_at=now)
         fee_base = Decimal(str(usd_value)).quantize(Decimal("0.00000001"))
-        fee_usd = (Decimal(fee_lamports) / LAMPORTS * sol_price).quantize(Decimal("0.00000001"))
+        fee_usd = (Decimal(collected) / LAMPORTS * sol_price).quantize(Decimal("0.00000001"))
         row = m.TradeFeeLedger(user_id=user_id, trade_external_id=request_id, tx_signature=signature, chain_id="solana",
                                side=side, fee_rate_bps=FEE_RATE_BPS, fee_base_usd=fee_base, fee_amount_usd=fee_usd,
-                               status="COLLECTED", native_asset="SOL", fee_amount_atomic=str(fee_lamports),
-                               fee_basis_atomic=str(basis), network_fee_atomic=str(network_fee), fee_recipient=recipient,
-                               finality="finalized", collected_at=now)
+                               status=status, native_asset=asset, fee_amount_atomic=str(collected),
+                               fee_basis_atomic=str(notional), network_fee_atomic=str(network_fee), fee_recipient=recipient,
+                               finality="finalized", collected_at=now if collected else None)
         db.add(record)
         db.add(row)
         intent.status = "CONFIRMED"
@@ -425,9 +458,9 @@ def _record(user_id, request_id, signature, tx):
                "entry_price": record.entry_price, "exit_price": record.exit_price, "pnl_usd": record.pnl_usd,
                "tx_signature": signature, "explorer_url": "https://solscan.io/tx/" + signature,
                "network_fee_sol": str(Decimal(network_fee) / LAMPORTS),
-               "huntx_fee": {"rate_percent": 1.0, "asset": "SOL", "fee_amount_native": str(Decimal(fee_lamports) / LAMPORTS),
+               "huntx_fee": {"rate_percent": 1.0, "asset": asset, "fee_amount_native": str(Decimal(collected) / LAMPORTS),
                              "fee_base_usd": str(fee_base), "fee_amount_usd": str(fee_usd), "recipient": recipient,
-                             "status": "COLLECTED", "finality": "finalized"}}
+                             "status": status, "finality": "finalized"}}
     try:
         from app.ext_routes import notify_user
         notify_user(user_id, "trade_execution", "HUNTX trade confirmed", f"{side} {symbol} · finalized on Solana",

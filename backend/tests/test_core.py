@@ -107,7 +107,7 @@ class ApiSmokeTests(unittest.TestCase):
         test_engine = create_engine("sqlite://")
         Base.metadata.create_all(test_engine)
         with Session(test_engine) as db:
-            db.add(RiskPolicy(
+            db.add(RiskPolicy(user_configured=True,
                 user_id="risk-test",
                 max_trade_usd=2.0,
                 max_open_positions=1,
@@ -144,7 +144,7 @@ class ApiSmokeTests(unittest.TestCase):
         test_engine = create_engine("sqlite://")
         Base.metadata.create_all(test_engine)
         with Session(test_engine) as db:
-            db.add(RiskPolicy(
+            db.add(RiskPolicy(user_configured=True,
                 user_id="custom-limit",
                 max_trade_usd=75.0,
                 max_open_positions=4,
@@ -165,7 +165,7 @@ class ApiSmokeTests(unittest.TestCase):
         Base.metadata.create_all(test_engine)
         today = datetime.now(timezone.utc)
         with Session(test_engine) as db:
-            db.add(RiskPolicy(
+            db.add(RiskPolicy(user_configured=True,
                 user_id="daily-stops",
                 max_trade_usd=100.0,
                 max_open_positions=5,
@@ -190,7 +190,7 @@ class ApiSmokeTests(unittest.TestCase):
         test_engine = create_engine("sqlite://")
         Base.metadata.create_all(test_engine)
         with Session(test_engine) as db:
-            db.add(RiskPolicy(
+            db.add(RiskPolicy(user_configured=True,
                 user_id="daily-target",
                 max_trade_usd=100.0,
                 max_open_positions=5,

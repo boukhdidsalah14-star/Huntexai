@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session, mapped_column
 
 from app import main as m
 from app.chain_config import BSC_FEE_RECIPIENT, ETHEREUM_FEE_RECIPIENT
-from app.fee_ledger import FEE_RATE_BPS, native_fee_atomic
+from app.fee_ledger import FEE_RATE_BPS, fee_status, native_fee_atomic
 
 router = APIRouter(tags=["evm-trading"])
 ADDRESS = re.compile(r"0x[0-9a-fA-F]{40}")
@@ -276,8 +276,6 @@ def confirm_evm(user_id, request_id):
         return pending
     recipient, wallet = cfg["fee_recipient"].lower(), expected["from"]
     fee_wei = _traced_value(trace, recipient=recipient)
-    if fee_wei < int(plan.fee_floor_wei):
-        raise HTTPException(409, "The fee transfer could not be verified; nothing was recorded.")
     token = intent.token_mint
     topic = "0x" + wallet[2:].rjust(64, "0")
     position = 2 if intent.side == "BUY" else 1
@@ -321,13 +319,14 @@ def confirm_evm(user_id, request_id):
             pnl = usd - cost * (qty / matched) if matched and remaining <= 1e-12 else None
             record = m.TradeRecord(**common, side="SELL", status="CLOSED", entry_price=cost / matched if matched else None,
                                    exit_price=usd / qty, pnl_usd=pnl, closed_at=now)
+        status = fee_status(fee_wei, notional)
         fee_usd = (Decimal(fee_wei) / WEI * price).quantize(Decimal("0.00000001"))
         db.add(record)
         db.add(m.TradeFeeLedger(user_id=user_id, trade_external_id=request_id, tx_signature=tx_hash, chain_id=chain,
                                 side=intent.side, fee_rate_bps=FEE_RATE_BPS, fee_base_usd=Decimal(str(usd)).quantize(Decimal("0.00000001")),
-                                fee_amount_usd=fee_usd, status="COLLECTED", native_asset=cfg["asset"], fee_amount_atomic=str(fee_wei),
+                                fee_amount_usd=fee_usd, status=status, native_asset=cfg["asset"], fee_amount_atomic=str(fee_wei),
                                 fee_basis_atomic=str(notional), network_fee_atomic=str(gas), fee_recipient=recipient,
-                                finality="finalized", collected_at=now))
+                                finality="finalized", collected_at=now if fee_wei else None))
         intent.status = "CONFIRMED"
         try:
             db.commit()
@@ -337,7 +336,7 @@ def confirm_evm(user_id, request_id):
         db.refresh(record)
         return {"ok": True, "trade_id": record.id, "side": record.side, "status": record.status, "tx_signature": tx_hash,
                 "explorer_url": cfg["explorer"] + tx_hash, "pnl_usd": record.pnl_usd,
-                "huntx_fee": {"status": "COLLECTED", "asset": cfg["asset"], "fee_amount_wei": str(fee_wei), "recipient": recipient}}
+                "huntx_fee": {"status": status, "asset": cfg["asset"], "fee_amount_wei": str(fee_wei), "recipient": recipient}}
 
 
 def reconcile_evm(user_id, limit=3):

@@ -153,8 +153,8 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  const [portfolioAmount,setPortfolioAmount]=useState("");
  const [portfolioStatus,setPortfolioStatus]=useState("");
  const [portfolioBusy,setPortfolioBusy]=useState(false);
- const [maxTradeUsd,setMaxTradeUsd]=useState(2),[maxOpenPositions,setMaxOpenPositions]=useState(3),[dailyLossLimitUsd,setDailyLossLimitUsd]=useState(10),[dailyProfitTargetUsd,setDailyProfitTargetUsd]=useState(20);
- const [riskDraft,setRiskDraft]=useState({maxTradeUsd:"2",maxOpenPositions:"3",dailyLossLimitUsd:"10",dailyProfitTargetUsd:"20"});
+ const [maxTradeUsd,setMaxTradeUsd]=useState(null),[maxOpenPositions,setMaxOpenPositions]=useState(null),[dailyLossLimitUsd,setDailyLossLimitUsd]=useState(null),[dailyProfitTargetUsd,setDailyProfitTargetUsd]=useState(null);
+ const [riskDraft,setRiskDraft]=useState({maxTradeUsd:"",maxOpenPositions:"",dailyLossLimitUsd:"",dailyProfitTargetUsd:""});
  const [riskSettingsSaved,setRiskSettingsSaved]=useState(false),[riskSettingsScope,setRiskSettingsScope]=useState("DEVICE ONLY");
  const [paid,setPaid]=useState(false),[trial,setTrial]=useState(false),[daysLeft,setDaysLeft]=useState(0);
  const [notificationsEnabled,setNotificationsEnabled]=useState(false),[notificationStatus,setNotificationStatus]=useState("NOTIFICATIONS OFF");
@@ -284,8 +284,8 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
    }catch(error){if(alive){await SecureStore.deleteItemAsync("huntx_auth_token");setAuthToken("");setAuthUser(null);setPaid(false);setTrial(false);setDaysLeft(0);setAuthStatus("Your session expired. Sign in again.");}}
  })();return()=>{alive=false}},[]);
  useEffect(()=>{AsyncStorage.getItem("huntx_portfolio_v1").then(raw=>{if(raw){const parsed=JSON.parse(raw);if(Array.isArray(parsed))setPortfolio(parsed)}}).catch(()=>{});},[]);
- useEffect(()=>{AsyncStorage.getItem("huntx_risk_settings_v1").then(raw=>{if(!raw)return;const v=JSON.parse(raw);if(Number.isFinite(v.maxTradeUsd)&&v.maxTradeUsd>0)setMaxTradeUsd(v.maxTradeUsd);if(Number.isInteger(v.maxOpenPositions)&&v.maxOpenPositions>=1)setMaxOpenPositions(v.maxOpenPositions);if(Number.isFinite(v.dailyLossLimitUsd)&&v.dailyLossLimitUsd>0)setDailyLossLimitUsd(v.dailyLossLimitUsd);if(Number.isFinite(v.dailyProfitTargetUsd)&&v.dailyProfitTargetUsd>0)setDailyProfitTargetUsd(v.dailyProfitTargetUsd);}).catch(()=>{});},[]);
- useEffect(()=>{setRiskDraft({maxTradeUsd:String(maxTradeUsd),maxOpenPositions:String(maxOpenPositions),dailyLossLimitUsd:String(dailyLossLimitUsd),dailyProfitTargetUsd:String(dailyProfitTargetUsd)});},[maxTradeUsd,maxOpenPositions,dailyLossLimitUsd,dailyProfitTargetUsd]);
+ useEffect(()=>{AsyncStorage.getItem("huntx_risk_settings_v2").then(raw=>{if(!raw)return;const v=JSON.parse(raw);if(Number.isFinite(v.maxTradeUsd)&&v.maxTradeUsd>0)setMaxTradeUsd(v.maxTradeUsd);if(Number.isInteger(v.maxOpenPositions)&&v.maxOpenPositions>=1)setMaxOpenPositions(v.maxOpenPositions);if(Number.isFinite(v.dailyLossLimitUsd)&&v.dailyLossLimitUsd>0)setDailyLossLimitUsd(v.dailyLossLimitUsd);if(Number.isFinite(v.dailyProfitTargetUsd)&&v.dailyProfitTargetUsd>0)setDailyProfitTargetUsd(v.dailyProfitTargetUsd);}).catch(()=>{});},[]);
+ useEffect(()=>{setRiskDraft({maxTradeUsd:String(maxTradeUsd??""),maxOpenPositions:String(maxOpenPositions??""),dailyLossLimitUsd:String(dailyLossLimitUsd??""),dailyProfitTargetUsd:String(dailyProfitTargetUsd??"")});},[maxTradeUsd,maxOpenPositions,dailyLossLimitUsd,dailyProfitTargetUsd]);
  async function saveRiskDraft(){
   const next={maxTradeUsd:Number(riskDraft.maxTradeUsd),maxOpenPositions:Number(riskDraft.maxOpenPositions),dailyLossLimitUsd:Number(riskDraft.dailyLossLimitUsd),dailyProfitTargetUsd:Number(riskDraft.dailyProfitTargetUsd)};
   if(!Number.isFinite(next.maxTradeUsd)||next.maxTradeUsd<=0||!Number.isSafeInteger(next.maxOpenPositions)||next.maxOpenPositions<1||!Number.isFinite(next.dailyLossLimitUsd)||next.dailyLossLimitUsd<=0||!Number.isFinite(next.dailyProfitTargetUsd)||next.dailyProfitTargetUsd<=0){setRiskSettingsSaved(false);setRiskSettingsScope("ENTER A POSITIVE MAXIMUM PER TRADE, DAILY LIMITS, AND A WHOLE NUMBER OF OPEN POSITIONS");return;}
@@ -295,7 +295,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  async function saveRiskSettings(next){
    if(!Number.isFinite(Number(next.maxTradeUsd))||Number(next.maxTradeUsd)<=0){setRiskSettingsSaved(false);setRiskSettingsScope("ENTER A POSITIVE MAXIMUM PER TRADE");return;}
    try{
-     await AsyncStorage.setItem("huntx_risk_settings_v1",JSON.stringify(next));
+     await AsyncStorage.setItem("huntx_risk_settings_v2",JSON.stringify(next));
      if(authToken&&paid){
        const response=await fetch("https://huntx-ai-api.onrender.com/me/risk-settings",{method:"PUT",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({max_trade_usd:next.maxTradeUsd,max_open_positions:next.maxOpenPositions,daily_loss_limit_usd:next.dailyLossLimitUsd,daily_profit_target_usd:next.dailyProfitTargetUsd})});
        const data=await response.json();if(!response.ok)throw new Error(data.detail||"Could not sync risk settings");
@@ -310,12 +310,13 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
      const data=await response.json();if(!response.ok)throw new Error(data.detail||"Risk settings are not synced");
      let v=data.settings;
      if(!data.configured){
-       const raw=await AsyncStorage.getItem("huntx_risk_settings_v1");
-       if(raw){const local=JSON.parse(raw);v={max_trade_usd:Number(local.maxTradeUsd),max_open_positions:Number(local.maxOpenPositions),daily_loss_limit_usd:Number(local.dailyLossLimitUsd),daily_profit_target_usd:Number(local.dailyProfitTargetUsd)};}
-       const save=await fetch("https://huntx-ai-api.onrender.com/me/risk-settings",{method:"PUT",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify(v)});
+       const raw=await AsyncStorage.getItem("huntx_risk_settings_v2");
+       if(!raw){setRiskSettingsSaved(false);setRiskSettingsScope("NOT SET · ENTER YOUR OWN LIMITS BEFORE BUYING");return;}
+       const local=JSON.parse(raw);
+       const save=await fetch("https://huntx-ai-api.onrender.com/me/risk-settings",{method:"PUT",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({max_trade_usd:Number(local.maxTradeUsd),max_open_positions:Number(local.maxOpenPositions),daily_loss_limit_usd:Number(local.dailyLossLimitUsd),daily_profit_target_usd:Number(local.dailyProfitTargetUsd)})});
        const saved=await save.json();if(!save.ok)throw new Error(saved.detail||"Could not migrate risk settings to your account");v=saved.settings;
      }
-     if(v){setMaxTradeUsd(Number(v.max_trade_usd));setMaxOpenPositions(Number(v.max_open_positions));setDailyLossLimitUsd(Number(v.daily_loss_limit_usd));setDailyProfitTargetUsd(Number(v.daily_profit_target_usd));await AsyncStorage.setItem("huntx_risk_settings_v1",JSON.stringify({maxTradeUsd:Number(v.max_trade_usd),maxOpenPositions:Number(v.max_open_positions),dailyLossLimitUsd:Number(v.daily_loss_limit_usd),dailyProfitTargetUsd:Number(v.daily_profit_target_usd)}));setRiskSettingsSaved(true);setRiskSettingsScope("ACCOUNT SYNC");}
+     if(v){setMaxTradeUsd(Number(v.max_trade_usd));setMaxOpenPositions(Number(v.max_open_positions));setDailyLossLimitUsd(Number(v.daily_loss_limit_usd));setDailyProfitTargetUsd(Number(v.daily_profit_target_usd));await AsyncStorage.setItem("huntx_risk_settings_v2",JSON.stringify({maxTradeUsd:Number(v.max_trade_usd),maxOpenPositions:Number(v.max_open_positions),dailyLossLimitUsd:Number(v.daily_loss_limit_usd),dailyProfitTargetUsd:Number(v.daily_profit_target_usd)}));setRiskSettingsSaved(true);setRiskSettingsScope("ACCOUNT SYNC");}
    }catch(e){setRiskSettingsScope(String(e.message||"ACCOUNT RISK SETTINGS NOT SYNCED"));}
  }
  async function savePortfolio(next){
@@ -550,6 +551,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
    if(!walletAddress){setTradeOrderStatus("No Solana account was returned by Phantom.");return}
    if(!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(tradeTokenMint.trim())){setTradeOrderStatus("Enter a valid Solana token mint address.");return}
    if(side==="BUY"&&(!(Number(tradeAmountUsd)>0)||!Number.isFinite(Number(tradeAmountUsd)))){setTradeOrderStatus("Enter a positive USD buy amount.");return}
+    if(side==="BUY"&&maxTradeUsd==null){setTradeOrderStatus("BUY BLOCKED · Set your own risk limits first (Auto Trader → Your risk settings).");return}
     if(side==="BUY"&&Number(tradeAmountUsd)>maxTradeUsd){setTradeOrderStatus("BUY BLOCKED · Your amount exceeds your saved per-trade maximum of $"+maxTradeUsd.toFixed(2)+". Update your risk settings or lower the order amount.");return}
    if(side==="SELL"&&(!(Number(tradeTokenAmount)>0)||!Number.isFinite(Number(tradeTokenAmount)))){setTradeOrderStatus("Enter a positive token amount to sell.");return}
    setTradeOrderBusy(true);setTradeOrderStatus("Checking account entitlement, wallet balance and server risk limits…");
@@ -852,23 +854,23 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
   <Text style={s.mutedSmall}>Each swap requires your wallet's approval. HUNTX never asks for or stores a recovery phrase. These wallet-approved trades work while the app is active; unattended background trading is not enabled.</Text>
   <Text style={s.section}>YOUR RISK SETTINGS</Text>
   <View style={{padding:13,backgroundColor:"#100d24",borderWidth:1,borderColor:"#1c435a",borderRadius:13,marginBottom:12}}>
-   <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center"}}><Text style={s.feature}>MAXIMUM PER TRADE</Text><Text style={{color:"#b8d8ff",fontSize:18,fontWeight:"900"}}>{"$"+maxTradeUsd.toFixed(2)}</Text></View>
+   <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center"}}><Text style={s.feature}>MAXIMUM PER TRADE</Text><Text style={{color:"#b8d8ff",fontSize:18,fontWeight:"900"}}>{maxTradeUsd==null?"NOT SET":"$"+maxTradeUsd.toFixed(2)}</Text></View>
    <Text style={s.mutedSmall}>Choose your own maximum USD amount for each trade. HUNTX enforces the limit you set.</Text>
    <TextInput value={riskDraft.maxTradeUsd} onChangeText={v=>{setRiskDraft(d=>({...d,maxTradeUsd:v}));setRiskSettingsSaved(false);}} keyboardType="decimal-pad" placeholder="Enter your maximum in USD" placeholderTextColor="#68839a" style={[s.input,{marginTop:10,marginBottom:0}]}/>
    <Text style={s.mutedSmall}>Enter the positive USD amount you want as your maximum per trade. Your available wallet balance and other risk checks still apply.</Text>
   </View>
   <View style={{padding:13,backgroundColor:"#100d24",borderWidth:1,borderColor:"#1c435a",borderRadius:13,marginBottom:12}}>
-   <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center"}}><Text style={s.feature}>MAXIMUM OPEN POSITIONS</Text><Text style={{color:"#b8d8ff",fontSize:18,fontWeight:"900"}}>{maxOpenPositions}</Text></View>
+   <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center"}}><Text style={s.feature}>MAXIMUM OPEN POSITIONS</Text><Text style={{color:"#b8d8ff",fontSize:18,fontWeight:"900"}}>{maxOpenPositions??"NOT SET"}</Text></View>
    <Text style={s.mutedSmall}>Choose the number of simultaneous positions. No preset maximum is imposed by this setting.</Text>
    <TextInput value={riskDraft.maxOpenPositions} onChangeText={v=>{setRiskDraft(d=>({...d,maxOpenPositions:v}));setRiskSettingsSaved(false);}} keyboardType="number-pad" placeholder="Maximum open positions" placeholderTextColor="#68839a" style={[s.input,{marginTop:10,marginBottom:0}]}/>
   </View>
   <View style={{padding:13,backgroundColor:"#100d24",borderWidth:1,borderColor:"#1c435a",borderRadius:13,marginBottom:12}}>
-   <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center"}}><Text style={s.feature}>DAILY LOSS LIMIT</Text><Text style={{color:"#ff9aab",fontSize:18,fontWeight:"900"}}>{"$"+dailyLossLimitUsd}</Text></View>
+   <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center"}}><Text style={s.feature}>DAILY LOSS LIMIT</Text><Text style={{color:"#ff9aab",fontSize:18,fontWeight:"900"}}>{dailyLossLimitUsd==null?"NOT SET":"$"+dailyLossLimitUsd}</Text></View>
    <Text style={s.mutedSmall}>Choose the daily realised-loss amount at which HUNTX should stop opening trades. No preset dollar ceiling is imposed by this setting.</Text>
    <TextInput value={riskDraft.dailyLossLimitUsd} onChangeText={v=>{setRiskDraft(d=>({...d,dailyLossLimitUsd:v}));setRiskSettingsSaved(false);}} keyboardType="decimal-pad" placeholder="Daily loss limit in USD" placeholderTextColor="#68839a" style={[s.input,{marginTop:10,marginBottom:0}]}/>
   </View>
   <View style={{padding:13,backgroundColor:"#100d24",borderWidth:1,borderColor:"#1c435a",borderRadius:13,marginBottom:12}}>
-   <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center"}}><Text style={s.feature}>DAILY PROFIT TARGET</Text><Text style={{color:"#65efb1",fontSize:18,fontWeight:"900"}}>{"$"+dailyProfitTargetUsd}</Text></View>
+   <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center"}}><Text style={s.feature}>DAILY PROFIT TARGET</Text><Text style={{color:"#65efb1",fontSize:18,fontWeight:"900"}}>{dailyProfitTargetUsd==null?"NOT SET":"$"+dailyProfitTargetUsd}</Text></View>
    <Text style={s.mutedSmall}>Choose your own daily realised-profit target. When reached, HUNTX should stop opening new trades for the day.</Text>
    <TextInput value={riskDraft.dailyProfitTargetUsd} onChangeText={v=>{setRiskDraft(d=>({...d,dailyProfitTargetUsd:v}));setRiskSettingsSaved(false);}} keyboardType="decimal-pad" placeholder="Daily profit target in USD" placeholderTextColor="#68839a" style={[s.input,{marginTop:10,marginBottom:0}]}/>
   </View>

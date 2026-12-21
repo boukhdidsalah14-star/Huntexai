@@ -19,7 +19,7 @@ class EmergencyStopTests(unittest.TestCase):
 
     def test_emergency_stop_blocks_buys_even_within_user_limits(self):
         with Session(self.engine) as db:
-            db.add(m.RiskPolicy(user_id="u1", max_trade_usd=50, max_open_positions=5, daily_loss_limit_usd=100, daily_profit_target_usd=500))
+            db.add(m.RiskPolicy(user_configured=True, user_id="u1", max_trade_usd=50, max_open_positions=5, daily_loss_limit_usd=100, daily_profit_target_usd=500))
             db.commit()
             _, ok = m._risk_guard(db, "u1", 10)
             self.assertTrue(ok["allowed"])

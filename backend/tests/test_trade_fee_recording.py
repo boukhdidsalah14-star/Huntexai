@@ -25,7 +25,6 @@ from app.chain_config import SOLANA_FEE_RECIPIENT as FEE_WALLET
 
 MINT = str(Keypair().pubkey())
 ROUTER = str(Keypair().pubkey())
-BLOCKHASH = list(bytes([7]) * 32)
 ME = {"id": "fee-user"}
 
 
@@ -40,6 +39,7 @@ class FlowCase(unittest.TestCase):
         self.height = 100
         self.send_error = None
         self.sim_error = None
+        self.fee_account_exists = True
         self.patches = [mock.patch.object(m, "engine", self.engine), mock.patch.object(ext, "engine", self.engine),
                         mock.patch.object(m, "_solana_rpc", self.rpc), mock.patch.object(m, "_sol_usd_price", lambda: 100.0),
                         mock.patch.object(m, "_dex_pair", lambda mint: None), mock.patch.object(m, "_json_request", self.jupiter),
@@ -49,7 +49,7 @@ class FlowCase(unittest.TestCase):
             p.start()
         with Session(self.engine) as db:
             db.add(m.User(id="fee-user", email="f@example.test", paid_until=datetime.now(timezone.utc) + timedelta(days=5)))
-            db.add(m.RiskPolicy(user_id="fee-user", max_trade_usd=500.0))
+            db.add(m.RiskPolicy(user_id="fee-user", max_trade_usd=500.0, max_open_positions=3, daily_loss_limit_usd=50.0, daily_profit_target_usd=500.0, user_configured=True))
             db.commit()
 
     def tearDown(self):
@@ -58,6 +58,8 @@ class FlowCase(unittest.TestCase):
         self.engine.dispose()
 
     def rpc(self, method, params):
+        if method == "getAccountInfo":
+            return {"value": {"data": ["", "base64"]} if self.fee_account_exists else None}
         if method == "getTokenSupply":
             return {"value": {"decimals": 6}}
         if method == "getTokenAccountsByOwner":
@@ -78,13 +80,18 @@ class FlowCase(unittest.TestCase):
     def jupiter(self, url, *args, **kwargs):
         query = dict(x.split("=") for x in url.split("?")[1].split("&"))
         buying = query["inputMint"] == m.SOL_MINT
+        fee_account = [{"pubkey": query["feeAccount"], "isSigner": False, "isWritable": True}] if "feeAccount" in query else []
         return {"inputMint": query["inputMint"], "outputMint": query["outputMint"], "inAmount": query["amount"],
                 "outAmount": "2000000" if buying else "1000000000", "otherAmountThreshold": "1980000" if buying else "990000000",
                 "swapMode": "ExactIn", "computeBudgetInstructions": [], "setupInstructions": [], "cleanupInstruction": None,
                 "otherInstructions": [], "addressesByLookupTableAddress": {},
                 "swapInstruction": {"programId": ROUTER, "data": base64.b64encode(b"swap").decode(),
-                                    "accounts": [{"pubkey": query["taker"], "isSigner": True, "isWritable": True}]},
-                "blockhashWithMetadata": {"blockhash": BLOCKHASH, "lastValidBlockHeight": 200}}
+                                    "accounts": [{"pubkey": query["taker"], "isSigner": True, "isWritable": True}] + fee_account},
+                "blockhashWithMetadata": {"blockhash": self.next_blockhash(), "lastValidBlockHeight": 200}}
+
+    def next_blockhash(self):
+        self.built = getattr(self, "built", 0) + 1
+        return [self.built % 256] * 32
 
     def order(self, side="BUY"):
         body = {"wallet_address": self.address, "token_mint": MINT, "side": side}
@@ -109,23 +116,32 @@ class FlowCase(unittest.TestCase):
 
     def chain_tx(self, signed, side="BUY", failed=False, fee_paid=None, extra_spend=0):
         signature = str(VersionedTransaction.from_bytes(base64.b64decode(signed)).signatures[0])
-        fee = fee_paid if fee_paid is not None else (10_000_000 if side == "BUY" else 9_900_000)
+        fee = fee_paid if fee_paid is not None else (10_000_000 if side == "BUY" else 10_100_000)
         rent = 2_000_000
+        account = str(Keypair().pubkey())
         if side == "BUY":
+            recipient, fee_lamports_in = FEE_WALLET, fee
             wallet_post = 5_000_000_000 - 1_000_000_000 - fee - 5000 - rent - extra_spend
             ata_pre, ata_post = 0, rent
             tokens_pre, tokens_post = "0", "2000000"
         else:
-            wallet_post = 5_000_000_000 + 1_000_000_000 - fee - 5000
+            # gross output 1.01 SOL: the swap program keeps 1% as wSOL, the wallet gets the rest.
+            recipient, fee_lamports_in = sol.fee_token_account(), 0
+            wallet_post = 5_000_000_000 + 1_010_000_000 - fee - 5000
             ata_pre, ata_post = rent, rent
             tokens_pre, tokens_post = "5000000", "4000000"
-        row = lambda amount: [{"accountIndex": 2, "owner": self.address, "mint": MINT, "uiTokenAmount": {"amount": amount}}]
+        row = lambda amount: {"accountIndex": 2, "owner": self.address, "mint": MINT, "uiTokenAmount": {"amount": amount}}
+        wsol = lambda amount: {"accountIndex": 1, "owner": FEE_WALLET, "mint": m.SOL_MINT, "uiTokenAmount": {"amount": str(amount)}}
+        pre_tokens, post_tokens = [row(tokens_pre)], [row(tokens_post)]
+        if side == "SELL":
+            pre_tokens.append(wsol(7))
+            post_tokens.append(wsol(7 + fee))
         return {"meta": {"err": {"InstructionError": [0, "Custom"]} if failed else None, "fee": 5000,
-                         "preBalances": [5_000_000_000, 1_000_000, ata_pre], "postBalances": [wallet_post, 1_000_000 + fee, ata_post],
-                         "preTokenBalances": row(tokens_pre), "postTokenBalances": row(tokens_post)},
+                         "preBalances": [5_000_000_000, 1_000_000, ata_pre], "postBalances": [wallet_post, 1_000_000 + fee_lamports_in, ata_post],
+                         "preTokenBalances": pre_tokens, "postTokenBalances": post_tokens},
                 "transaction": {"signatures": [signature], "message": {"accountKeys": [
-                    {"pubkey": self.address, "signer": True}, {"pubkey": FEE_WALLET, "signer": False},
-                    {"pubkey": str(Keypair().pubkey()), "signer": False}]}}}
+                    {"pubkey": self.address, "signer": True}, {"pubkey": recipient, "signer": False},
+                    {"pubkey": account, "signer": False}]}}}
 
     def counts(self):
         with Session(self.engine) as db:
@@ -148,8 +164,37 @@ class ComposeTests(FlowCase):
         self.assertEqual(keys[last.accounts[1]], FEE_WALLET)
         self.assertEqual(bytes(last.data), (2).to_bytes(4, "little") + (10_000_000).to_bytes(8, "little"))
 
-    def test_sell_fee_uses_guaranteed_minimum_output(self):
-        self.assertEqual(self.order("SELL")["huntx_fee_lamports"], "9900000")
+    def test_sell_fee_is_taken_by_the_swap_from_actual_output(self):
+        order = self.order("SELL")
+        self.assertEqual(order["fee_basis"], "ACTUAL_SOL_OUTPUT")
+        self.assertEqual(order["huntx_fee_recipient"], sol.fee_token_account())
+        message = VersionedTransaction.from_bytes(base64.b64decode(order["transaction"])).message
+        self.assertIn(sol.fee_token_account(), [str(k) for k in message.account_keys])
+        self.assertNotIn(FEE_WALLET, [str(k) for k in message.account_keys])
+
+    def test_sell_is_refused_until_fee_account_exists(self):
+        self.fee_account_exists = False
+        with self.assertRaises(HTTPException) as ctx:
+            self.order("SELL")
+        self.assertEqual(ctx.exception.status_code, 503)
+
+    def test_buy_without_configured_limits_is_refused(self):
+        with Session(self.engine) as db:
+            db.query(m.RiskPolicy).update({"user_configured": None})  # legacy auto-created row
+            db.commit()
+        with self.assertRaises(HTTPException) as ctx:
+            self.order("BUY")
+        self.assertIn("RISK_LIMITS_NOT_CONFIGURED", ctx.exception.detail["risk"]["reasons"])
+        self.assertEqual(m.get_my_risk_settings(ME), {"ok": True, "configured": False, "settings": None})
+
+    def test_user_limits_are_validated_and_enforced(self):
+        good = {"max_trade_usd": 50, "max_open_positions": 2, "daily_loss_limit_usd": 5, "daily_profit_target_usd": 9}
+        for bad in ({"max_trade_usd": 0}, {"max_trade_usd": float("inf")}, {"max_open_positions": 1001}, {"daily_loss_limit_usd": -1}):
+            with self.assertRaises(HTTPException):
+                m.update_my_risk_settings({**good, **bad}, ME)
+        m.update_my_risk_settings(good, ME)
+        with self.assertRaises(HTTPException):
+            self.order("BUY")  # 100 USD exceeds the saved 50
 
     def test_failing_simulation_creates_no_order(self):
         self.sim_error = "InsufficientFundsForRent"
@@ -250,13 +295,20 @@ class FinalizedRecordTests(FlowCase):
         self.assertEqual(report["trading_fees"][0]["amount_atomic"], "10000000")
         self.assertEqual(report["subscriptions"], [])
 
-    def test_sell_is_collected(self):
+    def test_sell_collects_one_percent_of_actual_output(self):
         _, _, result = self.run_trade("SELL")
-        self.assertEqual(result["record"]["huntx_fee"]["status"], "COLLECTED")
+        fee = result["record"]["huntx_fee"]
+        self.assertEqual((fee["status"], fee["asset"], fee["fee_amount_native"]), ("COLLECTED", "WSOL", "0.0101"))
         self.assertEqual(result["record"]["side"], "SELL")
 
-    def test_failed_missing_fee_and_overspend_record_nothing(self):
-        for bad in ({"failed": True}, {"fee_paid": 1}, {"extra_spend": 1_000_000}):
+    def test_wrong_or_missing_fee_is_never_reported_as_collected(self):
+        for paid, expected in ((1, "COLLECTED_RATE_MISMATCH"), (0, "NOT_COLLECTED"), (9_000_000, "COLLECTED_RATE_MISMATCH")):
+            with self.subTest(paid=paid):
+                _, _, result = self.run_trade("SELL", fee_paid=paid)
+                self.assertEqual(result["record"]["huntx_fee"]["status"], expected)
+
+    def test_failed_and_overspend_record_nothing(self):
+        for bad in ({"failed": True}, {"extra_spend": 1_000_000}):
             with self.subTest(bad=bad):
                 with self.assertRaises(HTTPException):
                     self.run_trade("BUY", **bad)

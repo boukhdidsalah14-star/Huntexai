@@ -33,3 +33,13 @@ def native_fee_atomic(notional_atomic):
     if fee <= 0:
         raise ValueError("Trade is too small to carry the 1% fee.")
     return fee
+
+
+def fee_status(fee_atomic, notional_atomic):
+    """COLLECTED only when the on-chain fee is 1% of the executed notional (within 0.1% of the fee)."""
+    fee, notional = int(fee_atomic), int(notional_atomic)
+    if fee <= 0:
+        return "NOT_COLLECTED"
+    if abs(fee * 100 - notional) <= max(200, notional // 1000):
+        return "COLLECTED"
+    return "COLLECTED_RATE_MISMATCH"

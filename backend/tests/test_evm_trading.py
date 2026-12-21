@@ -33,7 +33,7 @@ class EvmFlow(unittest.TestCase):
             p.start()
         with Session(self.engine) as db:
             db.add(m.User(id="u", email="u@x.test", paid_until=datetime.now(timezone.utc) + timedelta(days=3)))
-            db.add(m.RiskPolicy(user_id="u", max_trade_usd=1000.0))
+            db.add(m.RiskPolicy(user_id="u", max_trade_usd=1000.0, max_open_positions=3, daily_loss_limit_usd=50.0, daily_profit_target_usd=500.0, user_configured=True))
             db.commit()
 
     def tearDown(self):
@@ -108,8 +108,13 @@ class EvmFlow(unittest.TestCase):
         self.assertTrue(self.send(self.order())["pending"])
         self.assertEqual(self.rows(), [])
 
-    def test_revert_wrong_data_and_missing_fee_record_nothing(self):
-        for name, value in (("status", 0), ("data", "0xdead"), ("fee", 1)):
+    def test_missing_fee_is_recorded_but_not_collected(self):
+        order = self.order()
+        self.fee = 0
+        self.assertEqual(self.send(order)["huntx_fee"]["status"], "NOT_COLLECTED")
+
+    def test_revert_and_wrong_data_record_nothing(self):
+        for name, value in (("status", 0), ("data", "0xdead")):
             with self.subTest(name=name):
                 original = getattr(self, name)
                 order = self.order()

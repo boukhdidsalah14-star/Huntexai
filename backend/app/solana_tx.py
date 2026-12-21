@@ -24,6 +24,16 @@ class CompositionError(ValueError):
     """The router response or the signed transaction cannot be trusted."""
 
 
+TOKEN_PROGRAM = Pubkey.from_string("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")
+ASSOCIATED_TOKEN_PROGRAM = Pubkey.from_string("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL")
+
+
+def associated_token_address(owner, mint):
+    return str(Pubkey.find_program_address(
+        [bytes(Pubkey.from_string(owner)), bytes(TOKEN_PROGRAM), bytes(Pubkey.from_string(mint))],
+        ASSOCIATED_TOKEN_PROGRAM)[0])
+
+
 def _instruction(raw, payer):
     accounts = []
     for a in raw["accounts"]:
@@ -35,7 +45,11 @@ def _instruction(raw, payer):
 
 
 def compose(build, wallet, fee_recipient, fee_lamports, unit_limit=MAX_COMPUTE_UNITS):
-    """Return (MessageV0, lookup_tables). The fee transfer is atomic with the swap."""
+    """Return (MessageV0, lookup_tables). The fee is atomic with the swap.
+
+    With ``fee_lamports`` a System transfer is appended (BUY). With ``fee_lamports=None`` the
+    swap instruction itself must pay ``fee_recipient`` (Jupiter platform fee, SELL).
+    """
     try:
         payer = Pubkey.from_string(wallet)
         tables = {k: list(v) for k, v in (build.get("addressesByLookupTableAddress") or {}).items()}
@@ -52,8 +66,12 @@ def compose(build, wallet, fee_recipient, fee_lamports, unit_limit=MAX_COMPUTE_U
             route.append(build["cleanupInstruction"])
         route += list(build.get("otherInstructions") or [])
         instructions += [_instruction(raw, payer) for raw in route]
-        instructions.append(transfer(TransferParams(
-            from_pubkey=payer, to_pubkey=Pubkey.from_string(fee_recipient), lamports=int(fee_lamports))))
+        if fee_lamports is None:
+            if fee_recipient not in [a["pubkey"] for a in build["swapInstruction"]["accounts"]]:
+                raise CompositionError("The router did not include the HUNTX fee account in the swap.")
+        else:
+            instructions.append(transfer(TransferParams(
+                from_pubkey=payer, to_pubkey=Pubkey.from_string(fee_recipient), lamports=int(fee_lamports))))
         blockhash = Hash.from_bytes(bytes(build["blockhashWithMetadata"]["blockhash"]))
         message = MessageV0.try_compile(payer, instructions, alts, blockhash)
     except CompositionError:

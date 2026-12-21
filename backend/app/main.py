@@ -31,10 +31,12 @@ class User(Base):
 class RiskPolicy(Base):
     __tablename__="risk_policies"
     user_id=mapped_column(String,primary_key=True)
-    max_trade_usd=mapped_column(Float,nullable=False,default=2.0)
-    max_open_positions=mapped_column(Integer,nullable=False,default=3)
-    daily_loss_limit_usd=mapped_column(Float,nullable=False,default=10.0)
-    daily_profit_target_usd=mapped_column(Float,nullable=False,default=20.0)
+    max_trade_usd=mapped_column(Float,nullable=False)
+    max_open_positions=mapped_column(Integer,nullable=False)
+    daily_loss_limit_usd=mapped_column(Float,nullable=False)
+    daily_profit_target_usd=mapped_column(Float,nullable=False)
+    # True only once the user saved these values; older auto-created default rows are ignored.
+    user_configured=mapped_column(Boolean,nullable=True,default=False)
     updated_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),onupdate=lambda:datetime.now(timezone.utc))
 class TradeIntent(Base):
     __tablename__="trade_intents"
@@ -182,6 +184,13 @@ def _migrate_fee_ledger():
             existing={row[1] for row in conn.exec_driver_sql("PRAGMA table_info(trade_fee_ledger)").fetchall()}
             for name,kind in columns.items():
                 if name not in existing: conn.exec_driver_sql("ALTER TABLE trade_fee_ledger ADD COLUMN "+name+" "+kind)
+def _migrate_risk_policy():
+    with engine.begin() as conn:
+        if engine.dialect.name=="postgresql":
+            conn.exec_driver_sql("ALTER TABLE risk_policies ADD COLUMN IF NOT EXISTS user_configured BOOLEAN")
+        elif engine.dialect.name=="sqlite":
+            existing={row[1] for row in conn.exec_driver_sql("PRAGMA table_info(risk_policies)").fetchall()}
+            if "user_configured" not in existing: conn.exec_driver_sql("ALTER TABLE risk_policies ADD COLUMN user_configured BOOLEAN")
 def _migrate_signal_history_outcomes():
     columns={"current_price":"FLOAT","return_percent":"FLOAT","outcome_status":"VARCHAR(40)"}
     with engine.begin() as conn:
@@ -199,6 +208,7 @@ def _migrate_signal_history_outcomes():
             conn.exec_driver_sql("CREATE UNIQUE INDEX IF NOT EXISTS uq_trade_intents_execution_signature ON trade_intents (execution_signature) WHERE execution_signature IS NOT NULL")
 _migrate_signal_history_outcomes()
 _migrate_fee_ledger()
+_migrate_risk_policy()
 NEON_AUTH_BASE_URL=os.getenv("NEON_AUTH_BASE_URL","").rstrip("/")
 NEON_AUTH_JWKS_URL=os.getenv("NEON_AUTH_JWKS_URL","")
 _jwks=PyJWKClient(NEON_AUTH_JWKS_URL,cache_keys=True) if NEON_AUTH_JWKS_URL else None
@@ -365,22 +375,23 @@ def _premium_user(db, user_id):
         raise HTTPException(403,"An active premium subscription is required for trading controls.")
     return user
 
-def _get_or_create_risk(db,user_id):
-    policy=db.query(RiskPolicy).filter_by(user_id=user_id).with_for_update().first()
-    if not policy:
-        policy=RiskPolicy(user_id=user_id)
-        db.add(policy)
-        db.commit()
-        db.refresh(policy)
-    return policy
+# Sanity bounds that reject typos and overflow; they are not product trade caps.
+MAX_RISK_USD=1_000_000_000_000
+MAX_OPEN_POSITIONS_LIMIT=1000
+
+def _configured_risk(db,user_id,lock=False):
+    query=db.query(RiskPolicy).filter_by(user_id=user_id)
+    if lock: query=query.with_for_update()
+    policy=query.first()
+    return policy if policy and policy.user_configured else None
 
 @app.get("/me/risk-settings")
 def get_my_risk_settings(identity:dict=Depends(current_user)):
     with Session(engine) as db:
         _premium_user(db,identity["id"])
-        policy=db.get(RiskPolicy,identity["id"])
+        policy=_configured_risk(db,identity["id"])
         if not policy:
-            return {"ok":True,"configured":False,"settings":{"max_trade_usd":2.0,"max_open_positions":3,"daily_loss_limit_usd":10.0,"daily_profit_target_usd":20.0}}
+            return {"ok":True,"configured":False,"settings":None}
         return {"ok":True,"configured":True,"settings":_risk_payload(policy)}
 
 @app.put("/me/risk-settings")
@@ -392,11 +403,15 @@ def update_my_risk_settings(payload:dict=Body(...),identity:dict=Depends(current
         profit_target=float(payload.get("daily_profit_target_usd"))
     except (TypeError,ValueError,OverflowError):
         raise HTTPException(400,"All four risk settings must be valid positive numbers.")
-    if not all(math.isfinite(x) and x>0 for x in (max_trade,loss_limit,profit_target)) or max_positions<1 or str(payload.get("max_open_positions")) not in (str(max_positions),str(max_positions)+".0"):
+    if not all(math.isfinite(x) and 0<x<=MAX_RISK_USD for x in (max_trade,loss_limit,profit_target)) or not 1<=max_positions<=MAX_OPEN_POSITIONS_LIMIT or str(payload.get("max_open_positions")) not in (str(max_positions),str(max_positions)+".0"):
         raise HTTPException(400,"Risk settings must be finite positive values and open positions must be a positive integer.")
     with Session(engine) as db:
         _premium_user(db,identity["id"])
-        policy=_get_or_create_risk(db,identity["id"])
+        policy=db.query(RiskPolicy).filter_by(user_id=identity["id"]).with_for_update().first()
+        if not policy:
+            policy=RiskPolicy(user_id=identity["id"])
+            db.add(policy)
+        policy.user_configured=True
         policy.max_trade_usd=max_trade
         policy.max_open_positions=max_positions
         policy.daily_loss_limit_usd=loss_limit
@@ -412,7 +427,9 @@ def check_trade_risk(amount_usd:float=0,identity:dict=Depends(current_user)):
         raise HTTPException(400,"Trade amount must be a positive finite USD value.")
     with Session(engine) as db:
         _premium_user(db,identity["id"])
-        policy=_get_or_create_risk(db,identity["id"])
+        policy=_configured_risk(db,identity["id"])
+        if not policy:
+            return {"ok":True,"allowed":False,"reasons":["RISK_LIMITS_NOT_CONFIGURED"],"amount_usd":amount_usd}
         open_count=db.query(TradeRecord).filter(TradeRecord.user_id==identity["id"],TradeRecord.status=="OPEN").count()
         today=datetime.now(timezone.utc).date()
         closed=db.query(TradeRecord).filter(TradeRecord.user_id==identity["id"],TradeRecord.status!="OPEN",TradeRecord.closed_at.is_not(None)).all()
@@ -463,7 +480,10 @@ def _sol_usd_price():
     return price
 
 def _risk_guard(db,user_id,amount_usd,exclude_request_id=None):
-    policy=_get_or_create_risk(db,user_id)
+    policy=_configured_risk(db,user_id,lock=True)
+    if not policy:
+        reasons=["RISK_LIMITS_NOT_CONFIGURED"]+(["EMERGENCY_STOP_ACTIVE"] if _emergency_stop_active(db,user_id) else [])
+        return None,{"allowed":False,"reasons":reasons}
     now=datetime.now(timezone.utc)
     open_count=db.query(TradeRecord).filter(TradeRecord.user_id==user_id,TradeRecord.status=="OPEN").count()
     pending_query=db.query(TradeIntent).filter(TradeIntent.user_id==user_id,TradeIntent.side=="BUY",
