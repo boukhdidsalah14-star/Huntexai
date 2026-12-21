@@ -27,9 +27,18 @@ class RateLimiter:
 
     def allow(self, key: str, limit: int, now: float | None = None) -> bool:
         now = time.monotonic() if now is None else now
-        if len(self._hits) > _MAX_KEYS:
-            self._hits.clear()
-        q = self._hits[key]
+        q = self._hits.get(key)
+        if q is None:
+            if len(self._hits) >= _MAX_KEYS:
+                expired = [
+                    existing for existing, hits in self._hits.items()
+                    if not hits or now - hits[-1] > WINDOW_SECONDS
+                ]
+                for existing in expired:
+                    self._hits.pop(existing, None)
+            if len(self._hits) >= _MAX_KEYS:
+                return False
+            q = self._hits[key]
         while q and now - q[0] > WINDOW_SECONDS:
             q.popleft()
         if len(q) >= limit:
@@ -113,12 +122,21 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if request.url.path == "/health" or request.method == "OPTIONS":
             return await call_next(request)
         bucket, limit = _limit_for(request.url.path)
-        auth = request.headers.get("authorization", "")
-        ident = "t:" + hashlib.sha256(auth.encode("utf-8")).hexdigest() if auth else "ip:" + (request.client.host if request.client else "unknown")
-        if not limiter.allow(f"{bucket}:{ident}", limit):
+        client_ip = request.client.host if request.client else "unknown"
+        # Always enforce an IP bucket so rotating Authorization headers cannot bypass it.
+        if not limiter.allow(f"{bucket}:ip:{client_ip}", limit):
             return JSONResponse(
                 {"detail": "Too many requests. Slow down and try again shortly."},
                 status_code=429,
                 headers={"Retry-After": "30"},
             )
+        auth = request.headers.get("authorization", "")
+        if request.url.path.startswith("/me/") and auth:
+            token_key = hashlib.sha256(auth.encode("utf-8")).hexdigest()
+            if not limiter.allow(f"{bucket}:token:{token_key}", limit):
+                return JSONResponse(
+                    {"detail": "Too many requests. Slow down and try again shortly."},
+                    status_code=429,
+                    headers={"Retry-After": "30"},
+                )
         return await call_next(request)
