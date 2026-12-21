@@ -29,7 +29,8 @@ class ConfirmedTradeFeeLedgerTests(unittest.TestCase):
                 user_id="fee-user", request_id="fee-request", wallet_address=self.WALLET,
                 token_mint=self.MINT, side="BUY", amount_usd=150.0, amount_atomic="1000000000",
                 token_decimals=6, sol_price_usd=150.0, symbol="TEST", name="Test Token",
-                status="ORDERED", expires_at=datetime.now(timezone.utc) + timedelta(minutes=2),
+                status="ORDERED", execution_signature=self.SIGNATURE,
+                expires_at=datetime.now(timezone.utc) + timedelta(minutes=2),
             ))
             db.commit()
 
