@@ -64,3 +64,9 @@ The baseline does not establish that a production real-money trading product is 
 
 ## Release boundary
 No secret, private key, seed phrase, signed transaction, real-money activation, production deployment or merge belongs in this branch by default. Step 7 is complete only after automated tests, provider integration checks, wallet-device verification, fee-ledger verification and payment/entitlement tests all pass.
+
+## Latest automated verification
+
+- Backend API CI passed on 2026-12-21: **152 tests passed** (including fee accrual on successful BUY/SELL, duplicate confirmation protection, failed-trade no-fee behavior, subscription payment validation, and fail-closed auto-trading checks).
+- Android APK and iOS simulator workflows were still running/queued at the last status check; neither is marked passed in this document until GitHub reports a successful result.
+- This CI result does not replace real Phantom device tests, live subscription settlement checks, or on-chain fee-transfer verification.
