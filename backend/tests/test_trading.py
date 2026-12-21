@@ -194,26 +194,17 @@ class AuthorizationTests(DbCase):
                 tr.auto_activate({"session_wallet": self.WALLET, "acknowledge_risk": True}, self.uid)
         self.assertEqual(ctx.exception.status_code, 403)
 
-    def test_lifecycle_with_flag_on(self):
+    def test_environment_flag_cannot_enable_unattended_execution(self):
         self.make_premium()
-        env = {"AUTO_TRADING_ENABLED": "true"}
-        with mock.patch.dict(os.environ, env):
-            with self.assertRaises(HTTPException):  # limits not set
+        tr.auto_config(CFG, self.uid)
+        with mock.patch.dict(os.environ, {"AUTO_TRADING_ENABLED": "true"}, clear=False):
+            self.assertFalse(tr._auto_enabled())
+            with self.assertRaises(HTTPException) as ctx:
                 tr.auto_activate({"session_wallet": self.WALLET, "acknowledge_risk": True}, self.uid)
-            tr.auto_config(CFG, self.uid)
-            with self.assertRaises(HTTPException):  # no acknowledgement
-                tr.auto_activate({"session_wallet": self.WALLET}, self.uid)
-            with self.assertRaises(HTTPException):  # looks like a secret, not a public key
-                tr.auto_activate({"session_wallet": "not a key", "acknowledge_risk": True}, self.uid)
-            self.assertEqual(tr.auto_activate({"session_wallet": self.WALLET, "acknowledge_risk": True}, self.uid)["status"], "ACTIVE")
-            self.assertEqual(tr.auto_pause(self.uid)["status"], "PAUSED")
-            with self.assertRaises(HTTPException):
-                tr.auto_pause(self.uid)
-            self.assertEqual(tr.auto_resume(self.uid)["status"], "ACTIVE")
-            self.assertEqual(tr.auto_revoke(self.uid)["status"], "REVOKED")
+        self.assertEqual(ctx.exception.status_code, 503)
         got = tr.auto_get(self.uid)
-        self.assertEqual(got["status"], "REVOKED")
-        self.assertIsNone(got["session_wallet"])
+        self.assertNotEqual(got["status"], "ACTIVE")
+        self.assertFalse(got["engine_enabled"])
 
     def test_no_secret_columns_exist(self):
         cols = {c.name for c in tr.TradingAuthorization.__table__.columns}
