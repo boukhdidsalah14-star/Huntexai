@@ -617,7 +617,7 @@ def execute_trading_order(payload:dict=Body(...),identity:dict=Depends(current_u
         _premium_user(db,identity["id"])
         intent=db.query(TradeIntent).filter_by(user_id=identity["id"],request_id=request_id).first()
         if not intent: raise HTTPException(404,"Trading order not found for this account.")
-        if intent.status!="ORDERED" or intent.expires_at<datetime.now(timezone.utc):
+        if intent.status!="ORDERED" or not intent.expires_at or (intent.expires_at.replace(tzinfo=timezone.utc) if intent.expires_at.tzinfo is None else intent.expires_at.astimezone(timezone.utc))<datetime.now(timezone.utc):
             raise HTTPException(410,"This order has expired or was already processed.")
         if intent.side=="BUY":
             _,guard=_risk_guard(db,identity["id"],float(intent.amount_usd),exclude_request_id=request_id)
@@ -651,7 +651,7 @@ def confirm_trading_order(payload:dict=Body(...),identity:dict=Depends(current_u
         if not intent: raise HTTPException(404,"Trading order not found for this account.")
         existing=db.query(TradeRecord).filter_by(external_id=request_id).first()
         if existing: return {"ok":True,"already_recorded":True,"trade_id":existing.id,"status":existing.status}
-        if intent.status!="ORDERED" or intent.expires_at<datetime.now(timezone.utc):
+        if intent.status!="ORDERED" or not intent.expires_at or (intent.expires_at.replace(tzinfo=timezone.utc) if intent.expires_at.tzinfo is None else intent.expires_at.astimezone(timezone.utc))<datetime.now(timezone.utc):
             raise HTTPException(410,"This order has expired or was already processed.")
         wallet=intent.wallet_address
         mint=intent.token_mint
