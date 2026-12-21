@@ -75,6 +75,21 @@ class ConfirmedTradeFeeLedgerTests(unittest.TestCase):
         with Session(self.engine) as db:
             self.assertEqual(db.query(m.TradeFeeLedger).count(), 1)
 
+    def test_successful_sell_also_accrues_one_percent(self):
+        with Session(self.engine) as db:
+            intent = db.query(m.TradeIntent).filter_by(request_id="fee-request").first()
+            intent.side = "SELL"
+            intent.amount_usd = 0
+            db.commit()
+        with mock.patch.object(m, "_solana_rpc", return_value=self._tx(side="SELL")):
+            result = m.confirm_trading_order({"request_id": "fee-request", "signature": self.SIGNATURE}, {"id": "fee-user"})
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["huntx_fee"]["rate_percent"], 1.0)
+        self.assertEqual(result["huntx_fee"]["fee_amount_usd"], "1.50000750")
+        with Session(self.engine) as db:
+            self.assertEqual(db.query(m.TradeFeeLedger).count(), 1)
+            self.assertEqual(db.query(m.TradeFeeLedger).first().side, "SELL")
+
     def test_failed_on_chain_trade_never_accrues_fee(self):
         with mock.patch.object(m, "_solana_rpc", return_value=self._tx(failed=True)):
             with self.assertRaises(Exception):
