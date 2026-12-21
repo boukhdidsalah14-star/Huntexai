@@ -712,7 +712,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
     const positive=hasChange&&Number(t.change24h)>=0;
     const changeColor=!hasChange?"#7894aa":positive?"#00e6a0":"#ff6680";
     const tone=marketMode==="loss"?"#ff5575":marketMode==="new"?"#55dfff":"#00e6a0";
-    return <Pressable key={String(t.chainId)+":"+String(t.tokenAddress||i)} onPress={()=>{setSelectedToken(t);setTokenOnchainInfo(null);setTokenOnchainStatus("");setSelectedTimeframe("1h")}} style={{width:68,height:68,borderRadius:34,borderWidth:selected?2.5:1.5,borderColor:selected?"#ffffff":tone,backgroundColor:"#07101f",alignItems:"center",justifyContent:"center",padding:4,shadowColor:tone,shadowOpacity:.72,shadowRadius:11,elevation:5}}>
+    return <Pressable key={String(t.chainId)+":"+String(t.tokenAddress||i)} onPress={()=>{setSelectedToken(t);setTokenOnchainInfo(null);setTokenOnchainStatus("");setDangerScan(null);setDangerScanStatus("DANGER SCAN NOT RUN");setSelectedTimeframe("1h")}} style={{width:68,height:68,borderRadius:34,borderWidth:selected?2.5:1.5,borderColor:selected?"#ffffff":tone,backgroundColor:"#07101f",alignItems:"center",justifyContent:"center",padding:4,shadowColor:tone,shadowOpacity:.72,shadowRadius:11,elevation:5}}>
      {t.logo?<Image source={{uri:t.logo}} style={{width:25,height:25,borderRadius:13,marginBottom:2}}/>:<Text style={{color:"#b8d8ff",fontSize:18}}>✦</Text>}
      <Text numberOfLines={1} style={{color:"#e9faff",fontSize:10,fontWeight:"900",maxWidth:60}}>{t.symbol||t.name||"TOKEN"}</Text>
      <Text style={{color:t.isNew&&marketMode==="new"?"#55dfff":changeColor,fontSize:9,fontWeight:"900"}}>{marketMode==="new"&&t.isNew?"NEW":hasChange?(positive?"+":"")+Number(t.change24h).toFixed(1)+"%":"—"}</Text>
