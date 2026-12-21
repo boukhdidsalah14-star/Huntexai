@@ -33,8 +33,8 @@ class StepSixScoringTests(unittest.TestCase):
             "mint_authority_active": False, "freeze_authority_active": False, "sellable": True,
             "liquidity_usd": 100000, "volume_24h": 300000, "change_1h": 10,
             "buys": 40, "sells": 20, "unique_buyers": 50,
-            "top10_holder_percent": 20, "liquidity_drop_percent_1h": 5,
-            "smart_wallet_buyers": 3, "social_mentions": 20,
+            "top10_holder_percent": 20, "liquidity_drop_percent_1h": 5, "tax_percent": 0,
+            "known_malicious_association": False, "smart_wallet_buyers": 3, "social_mentions": 20,
         }
         result = evaluate(facts, "CONFIRMED_OPPORTUNITY")
         self.assertEqual(result["verdict"], "CANDIDATE")
