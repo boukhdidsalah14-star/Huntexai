@@ -58,5 +58,44 @@ class PaymentConfigurationTests(unittest.TestCase):
         self.assertFalse(ok)
 
 
+    def test_payment_rejects_failed_transaction(self):
+        tx = {
+            "meta": {"err": {"InstructionError": [0, "Custom"]},
+                     "preTokenBalances": [],
+                     "postTokenBalances": [{"owner": "merchant", "mint": "mint",
+                                            "uiTokenAmount": {"uiAmountString": "20"}}]},
+            "transaction": {"message": {"accountKeys": ["reference", "merchant"]}},
+        }
+        ok, reason, received = payments.verify_payment(tx, "merchant", "mint", "10", "reference")
+        self.assertFalse(ok)
+        self.assertIn("failed", reason.lower())
+        self.assertEqual(received, Decimal("0"))
+
+    def test_payment_rejects_wrong_merchant_or_mint(self):
+        tx = {
+            "meta": {"err": None,
+                     "preTokenBalances": [],
+                     "postTokenBalances": [{"owner": "other-wallet", "mint": "other-mint",
+                                            "uiTokenAmount": {"uiAmountString": "20"}}]},
+            "transaction": {"message": {"accountKeys": ["reference", "other-wallet"]}},
+        }
+        ok, _, received = payments.verify_payment(tx, "merchant", "mint", "10", "reference")
+        self.assertFalse(ok)
+        self.assertEqual(received, Decimal("0"))
+
+    def test_payment_rejects_insufficient_credit(self):
+        tx = {
+            "meta": {"err": None,
+                     "preTokenBalances": [],
+                     "postTokenBalances": [{"owner": "merchant", "mint": "mint",
+                                            "uiTokenAmount": {"uiAmountString": "9.99"}}]},
+            "transaction": {"message": {"accountKeys": ["reference", "merchant"]}},
+        }
+        ok, reason, received = payments.verify_payment(tx, "merchant", "mint", "10", "reference")
+        self.assertFalse(ok)
+        self.assertIn("requires", reason)
+        self.assertEqual(received, Decimal("9.99"))
+
+
 if __name__ == "__main__":
     unittest.main()
