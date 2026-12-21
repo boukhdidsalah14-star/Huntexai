@@ -71,7 +71,7 @@ class ProviderTests(unittest.TestCase):
 
 
 GOOD = {"mint_authority_active": False, "freeze_authority_active": False, "sellable": True, "tax_percent": 0, "top10_holder_percent": 25,
-        "deployer_percent": 3, "liquidity_usd": 120000, "liquidity_drop_percent_1h": 0, "buys": 400, "sells": 150, "unique_buyers": 90,
+        "deployer_percent": 3, "known_malicious_association": False, "liquidity_usd": 120000, "liquidity_drop_percent_1h": 0, "buys": 400, "sells": 150, "unique_buyers": 90,
         "volume_24h": 250000, "change_1h": 6, "smart_wallet_buyers": 2, "social_mentions": 10}
 
 
