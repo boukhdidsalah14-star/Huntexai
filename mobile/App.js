@@ -561,7 +561,9 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
      if(!orderResponse.ok)throw new Error(typeof order.detail==="string"?order.detail:(order.detail?.message||"Jupiter could not prepare this order."));
      if(!order.transaction||!order.request_id)throw new Error("Jupiter did not return a signable transaction.");
      pendingRequestId=order.request_id;
-     setTradeOrderStatus("Review the transaction in Phantom. Nothing is sent until you approve it.");
+     const feeEstimate=Number(order.estimated_huntx_fee_usd||0);
+     const tradeEstimate=Number(order.estimated_trade_value_usd||0);
+     setTradeOrderStatus("QUOTE · "+String(order.side||side)+" "+String(order.token_symbol||"TOKEN")+" · estimated value $"+tradeEstimate.toFixed(4)+" · HUNTX fee 1% ≈ $"+feeEstimate.toFixed(4)+" (NOT COLLECTED YET). Network and router costs are separate. Review and approve in Phantom; nothing is sent until you sign.");
      const unsigned=VersionedTransaction.deserialize(Buffer.from(order.transaction,"base64"));
      const signed=await phantom.providers.solana.signTransaction(unsigned);
      const signedTransaction=Buffer.from(signed.serialize()).toString("base64");
@@ -571,7 +573,8 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
      const execution=await executeResponse.json();
      if(!executeResponse.ok)throw new Error(typeof execution.detail==="string"?execution.detail:(execution.detail?.message||"Jupiter could not confirm this trade."));
      const rec=execution.record||{};
-     setTradeOrderStatus("CONFIRMED ON-CHAIN · "+String(rec.side||side)+" "+String(rec.quantity||"")+" "+String(order.token_symbol||"TOKEN")+" · "+String(rec.tx_signature||"").slice(0,12)+"…");
+     const feeRecord=rec.huntx_fee||{};
+     setTradeOrderStatus("CONFIRMED ON-CHAIN · "+String(rec.side||side)+" "+String(rec.quantity||"")+" "+String(order.token_symbol||"TOKEN")+" · HUNTX 1% fee $"+String(feeRecord.fee_amount_usd||order.estimated_huntx_fee_usd||"pending")+" ("+String(feeRecord.status||"fee status unavailable")+") · "+String(rec.tx_signature||"").slice(0,12)+"…");
      setTradeTokenAmount("");
      await sendLocalAlert("HUNTX trade confirmed",String(rec.side||side)+" "+String(order.token_symbol||"TOKEN")+" was confirmed on Solana.");
      await loadTradeHistory(authToken);
