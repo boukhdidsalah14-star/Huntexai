@@ -15,7 +15,7 @@ This branch is based on Step 6 head `bffb62928d7cfe423c957fe8b8a8eff832cbe55d`.
 
 ### Step 7 is NOT complete
 The baseline does not establish that a production real-money trading product is ready. In particular:
-- There is no verified 1.00% HUNTX execution-fee collection and idempotent fee ledger.
+- A deterministic 1.00% fee calculator and idempotent fee-accrual ledger are now implemented for verified successful BUY and SELL trades. The fee is displayed as an estimate before Phantom approval and recorded as `ACCRUED_NOT_COLLECTED` after on-chain confirmation. **Actual on-chain collection is not implemented.**
 - The current auto-trading UI explicitly says unattended background execution is disabled. The backend authorisation record does not implement a secure delegated signer, worker, or monitored execution loop.
 - The trade-confirmation path must be audited for transaction amount, fee attribution, token-2022 transfer-fee behaviour, partial fills, retries and duplicate/race handling before it can be trusted with real funds.
 - Subscription payments, webhook/chain confirmation, entitlement expiry and refunds need end-to-end production tests.
@@ -31,12 +31,13 @@ The baseline does not establish that a production real-money trading product is 
    - Keep SELL available as a risk-reduction action even when BUY is blocked.
 
 2. **1.00% HUNTX execution fee**
-   - Charge 1.00% separately on every successfully executed BUY and every successfully executed SELL.
-   - Do not charge failed, reverted, rejected, expired or unconfirmed transactions.
-   - Itemise network gas, priority fees and third-party router costs separately.
-   - Use fixed-point/decimal arithmetic and a unique fee record keyed by verified chain transaction signature.
-   - Define a transparent fee recipient and exact fee base before enabling collection.
-   - Never claim a fee was collected unless the fee transfer is confirmed on-chain and the ledger entry is committed.
+   - [Implemented] Deterministic fixed-point calculation and one idempotent accrual per verified successful BUY and SELL.
+   - [Implemented] No fee accrual for failed, reverted, rejected, expired or unconfirmed transactions.
+   - [Implemented] Exclude the network fee from the trade notional when the user's wallet is the fee payer.
+   - [Implemented] Show the estimated 1% fee before Phantom approval and expose the fee ledger through the premium fee-history endpoint.
+   - [Not implemented] Actual on-chain fee transfer, fee-recipient wallet configuration and post-transfer confirmation.
+   - Itemise third-party router costs and any separate priority-fee components before enabling collection.
+   - Never claim a fee was collected unless the fee transfer is confirmed on-chain and the ledger is updated to a collected state.
 
 3. **Subscriptions and entitlements**
    - Verify configured merchant address, supported payment mint, exact invoice amount, reference, finalized transaction and duplicate payment handling.
