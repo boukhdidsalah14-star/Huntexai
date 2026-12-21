@@ -143,6 +143,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  const [signalTimeframe,setSignalTimeframe]=useState("1h");
  const [backtestBusy,setBacktestBusy]=useState({});
  const [tokenOnchainInfo,setTokenOnchainInfo]=useState(null),[tokenOnchainStatus,setTokenOnchainStatus]=useState("");
+ const [dangerScan,setDangerScan]=useState(null),[dangerScanStatus,setDangerScanStatus]=useState("DANGER SCAN NOT RUN"),[dangerScanBusy,setDangerScanBusy]=useState(false);
  const [walletAddress,setWalletAddress]=useState('');
  const [walletData,setWalletData]=useState(null);
  const [walletStatus,setWalletStatus]=useState('');
@@ -504,6 +505,19 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
    }catch(error){setTokenOnchainStatus(String(error.message||"Token details unavailable"));}
  }
  
+ async function runTokenDangerScan(token=selectedToken){
+   if(!token||String(token.chainId).toLowerCase()!=="solana"){setDangerScanStatus("Token danger scanner currently supports Solana mints only.");return;}
+   const mint=String(token.tokenAddress||"");
+   if(!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)){setDangerScanStatus("A valid Solana mint address is not available.");return;}
+   setDangerScan(null);setDangerScanBusy(true);setDangerScanStatus("VERIFYING TOKEN AUTHORITIES, MARKET FACTS AND HOLDER OWNERS…");
+   try{
+     const response=await apiFetch("https://huntx-ai-api.onrender.com/intelligence/token/"+encodeURIComponent(mint));
+     const data=await response.json();if(!response.ok)throw new Error(data.detail||"Token danger scan unavailable");
+     setDangerScan(data);setDangerScanStatus("SCAN COMPLETE · "+String(data.data_state||"UNKNOWN")+" MARKET DATA");
+   }catch(error){setDangerScanStatus(String(error.message||"Token danger scan unavailable"));}
+   finally{setDangerScanBusy(false);}
+ }
+
  async function runTokenBacktest(token){
    if(!allowed){setBacktestResults(old=>({...old,[String(token.chainId)+":"+String(token.pairAddress||"")]:"Your 10-day trial has ended. Subscribe to restore research tools."}));return}
    const key=String(token.chainId)+":"+String(token.pairAddress||"");
@@ -698,7 +712,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
     const positive=hasChange&&Number(t.change24h)>=0;
     const changeColor=!hasChange?"#7894aa":positive?"#00e6a0":"#ff6680";
     const tone=marketMode==="loss"?"#ff5575":marketMode==="new"?"#55dfff":"#00e6a0";
-    return <Pressable key={String(t.chainId)+":"+String(t.tokenAddress||i)} onPress={()=>{setSelectedToken(t);setTokenOnchainInfo(null);setTokenOnchainStatus("");setSelectedTimeframe("1h")}} style={{width:68,height:68,borderRadius:34,borderWidth:selected?2.5:1.5,borderColor:selected?"#ffffff":tone,backgroundColor:"#07101f",alignItems:"center",justifyContent:"center",padding:4,shadowColor:tone,shadowOpacity:.72,shadowRadius:11,elevation:5}}>
+    return <Pressable key={String(t.chainId)+":"+String(t.tokenAddress||i)} onPress={()=>{setSelectedToken(t);setTokenOnchainInfo(null);setTokenOnchainStatus("");setDangerScan(null);setDangerScanStatus("DANGER SCAN NOT RUN");setSelectedTimeframe("1h")}} style={{width:68,height:68,borderRadius:34,borderWidth:selected?2.5:1.5,borderColor:selected?"#ffffff":tone,backgroundColor:"#07101f",alignItems:"center",justifyContent:"center",padding:4,shadowColor:tone,shadowOpacity:.72,shadowRadius:11,elevation:5}}>
      {t.logo?<Image source={{uri:t.logo}} style={{width:25,height:25,borderRadius:13,marginBottom:2}}/>:<Text style={{color:"#b8d8ff",fontSize:18}}>✦</Text>}
      <Text numberOfLines={1} style={{color:"#e9faff",fontSize:10,fontWeight:"900",maxWidth:60}}>{t.symbol||t.name||"TOKEN"}</Text>
      <Text style={{color:t.isNew&&marketMode==="new"?"#55dfff":changeColor,fontSize:9,fontWeight:"900"}}>{marketMode==="new"&&t.isNew?"NEW":hasChange?(positive?"+":"")+Number(t.change24h).toFixed(1)+"%":"—"}</Text>
@@ -726,6 +740,22 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
    <Text style={s.mutedSmall}>Pool: {String(selectedToken.pool||selectedToken.pairAddress||"Not supplied")}</Text>
    {String(selectedToken.chainId).toLowerCase()==="solana"&&<Pressable onPress={()=>loadSolanaTokenDetails(selectedToken)} style={{marginTop:10,padding:11,borderRadius:9,backgroundColor:"#10263c",borderWidth:1,borderColor:"#22d3ee"}}><Text style={{color:"#b8eaff",fontSize:10,fontWeight:"900",textAlign:"center"}}>LOAD LIVE SOLANA TOKEN DETAILS</Text></Pressable>}
    {!!tokenOnchainStatus&&<Text style={s.scanStatus}>{tokenOnchainStatus}</Text>}
+   <Pressable disabled={dangerScanBusy||String(selectedToken.chainId).toLowerCase()!=="solana"} onPress={()=>runTokenDangerScan(selectedToken)} style={{marginTop:9,padding:11,borderRadius:9,backgroundColor:"#20152c",borderWidth:1,borderColor:"#a855f7",opacity:dangerScanBusy?0.6:1}}><Text style={{color:"#e9d5ff",fontSize:10,fontWeight:"900",textAlign:"center"}}>{dangerScanBusy?"SCANNING…":"RUN TOKEN DANGER + SMART-WALLET SCAN"}</Text></Pressable>
+   <Text style={s.scanStatus}>{dangerScanStatus}</Text>
+   {dangerScan&&dangerScan.token?.tokenAddress===selectedToken.tokenAddress&&<View style={{marginTop:9,padding:10,borderRadius:9,backgroundColor:"#101021",borderWidth:1,borderColor:"#6b4b8c"}}>
+    <Text style={s.section}>TOKEN DANGER REPORT · {dangerScan.danger?.level||"UNKNOWN"}</Text>
+    <Text style={s.mutedSmall}>Evidence coverage {dangerScan.danger?.verified_checks??0}/{dangerScan.danger?.total_checks??8} checks ({dangerScan.danger?.coverage_percent??0}%) · Score {dangerScan.danger?.score??"—"}/100</Text>
+    <Text style={s.mutedSmall}>Critical {dangerScan.danger?.critical_count??0} · Warnings {dangerScan.danger?.warning_count??0} · Unverified {dangerScan.danger?.unverified_count??0}</Text>
+    {(dangerScan.danger?.critical||[]).map((item,i)=><Text key={"crit"+i} style={{color:"#ff7b91",fontSize:10,marginTop:4}}>⚠ {item}</Text>)}
+    {(dangerScan.danger?.warnings||[]).map((item,i)=><Text key={"warn"+i} style={{color:"#ffd18a",fontSize:10,marginTop:4}}>• {item}</Text>)}
+    {(dangerScan.danger?.unverified||[]).map((item,i)=><Text key={"unv"+i} style={{color:"#9bb5c8",fontSize:10,marginTop:4}}>? {item} · UNVERIFIED</Text>)}
+    <Text style={[s.section,{marginTop:10}]}>SMART-WALLET EVIDENCE</Text>
+    <Text style={s.mutedSmall}>{dangerScan.holder_intelligence?.smart_wallet_labels_configured?"Configured tracked-wallet label source":"No verified smart-wallet label source configured"}</Text>
+    {(dangerScan.holder_intelligence?.smart_wallet_matches||[]).map((item,i)=><Text key={"smart"+i} style={{color:"#9ee9ff",fontSize:10,marginTop:4}}>{item.label} · {item.wallet_address} · {item.token_percent==null?"share unavailable":Number(item.token_percent).toFixed(2)+"% of supply"}</Text>)}
+    <Text style={s.mutedSmall}>Top token accounts observed: {dangerScan.holder_intelligence?.holders?.length||0}. Large holders are not automatically labelled smart money.</Text>
+    <Text style={[s.mutedSmall,{marginTop:7}]}>{dangerScan.danger?.notice}</Text>
+    <Text style={s.mutedSmall}>{dangerScan.holder_intelligence?.notice}</Text>
+   </View>}
    {tokenOnchainInfo&&tokenOnchainInfo.mint===selectedToken.tokenAddress&&<View style={{marginTop:9,padding:10,borderRadius:9,backgroundColor:"#071523",borderWidth:1,borderColor:"#29415a"}}>
     <Text style={s.section}>ON-CHAIN MINT INSPECTION</Text>
     <Text style={s.mutedSmall}>Supply {tokenOnchainInfo.supply==null?"Unavailable":Number(tokenOnchainInfo.supply).toLocaleString()} · Decimals {tokenOnchainInfo.decimals}</Text>
