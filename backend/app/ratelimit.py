@@ -1,9 +1,11 @@
-"""Small in-process sliding-window rate limiter.
+"""Small in-process sliding-window rate limiter and bounded request-body middleware.
 
-Limits are per client IP (or per bearer token for /me routes). State is per
-process: on a multi-instance deployment put a shared limiter (e.g. Redis or the
-platform edge) in front as well. Limits are configurable with env vars.
+Limits are per client IP (or a hash of the bearer token for /me routes).
+State is per process: multi-instance deployments need a shared edge/Redis
+limiter as well. Limits are configurable with environment variables.
 """
+import hashlib
+import json
 import os
 import time
 from collections import defaultdict, deque
@@ -13,6 +15,8 @@ from starlette.responses import JSONResponse
 
 DEFAULT_LIMIT = int(os.getenv("RATE_LIMIT_PER_MIN", "120"))
 TRADING_LIMIT = int(os.getenv("RATE_LIMIT_TRADING_PER_MIN", "20"))
+MAX_REQUEST_BODY_BYTES = int(os.getenv("MAX_REQUEST_BODY_BYTES", str(1024 * 1024)))
+MAX_TRADING_BODY_BYTES = int(os.getenv("MAX_TRADING_BODY_BYTES", str(64 * 1024)))
 WINDOW_SECONDS = 60
 _MAX_KEYS = 20000
 
@@ -43,13 +47,78 @@ def _limit_for(path: str) -> tuple[str, int]:
     return "default", DEFAULT_LIMIT
 
 
+class RequestSizeLimitMiddleware:
+    """Bound request bodies before FastAPI/JSON parsing, including chunked bodies."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope.get("method") in {"GET", "HEAD", "OPTIONS"}:
+            return await self.app(scope, receive, send)
+        path = scope.get("path", "")
+        limit = MAX_TRADING_BODY_BYTES if path.startswith("/me/trading") else MAX_REQUEST_BODY_BYTES
+        headers = {key.lower(): value for key, value in scope.get("headers", [])}
+        raw_length = headers.get(b"content-length")
+        if raw_length:
+            try:
+                if int(raw_length) > limit:
+                    await self._reject(send)
+                    return
+            except ValueError:
+                await self._reject(send)
+                return
+
+        chunks = []
+        total = 0
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            if message["type"] != "http.request":
+                continue
+            chunk = message.get("body", b"")
+            total += len(chunk)
+            if total > limit:
+                await self._reject(send)
+                return
+            chunks.append(chunk)
+            if not message.get("more_body", False):
+                break
+
+        index = 0
+
+        async def replay_receive():
+            nonlocal index
+            if index < len(chunks):
+                chunk = chunks[index]
+                index += 1
+                return {"type": "http.request", "body": chunk, "more_body": index < len(chunks)}
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        await self.app(scope, replay_receive, send)
+
+    async def _reject(self, send):
+        body = json.dumps({"detail": "Request body is too large."}).encode()
+        await send({
+            "type": "http.response.start",
+            "status": 413,
+            "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())],
+        })
+        await send({"type": "http.response.body", "body": body})
+
+
 class RateLimitMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
         if request.url.path == "/health" or request.method == "OPTIONS":
             return await call_next(request)
         bucket, limit = _limit_for(request.url.path)
         auth = request.headers.get("authorization", "")
-        ident = "t:" + auth[-24:] if auth else "ip:" + (request.client.host if request.client else "unknown")
+        ident = "t:" + hashlib.sha256(auth.encode("utf-8")).hexdigest() if auth else "ip:" + (request.client.host if request.client else "unknown")
         if not limiter.allow(f"{bucket}:{ident}", limit):
-            return JSONResponse({"detail": "Too many requests. Slow down and try again shortly."}, status_code=429, headers={"Retry-After": "30"})
+            return JSONResponse(
+                {"detail": "Too many requests. Slow down and try again shortly."},
+                status_code=429,
+                headers={"Retry-After": "30"},
+            )
         return await call_next(request)
