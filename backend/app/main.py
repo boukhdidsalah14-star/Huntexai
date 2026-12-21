@@ -4,7 +4,8 @@ from fastapi import FastAPI, HTTPException, Header, Depends, Body, Query
 from fastapi.middleware.cors import CORSMiddleware
 from app.crawler import router as crawler_router
 from app.wallet import router as wallet_router
-from sqlalchemy import create_engine, String, DateTime, Boolean, Integer, Float, UniqueConstraint
+from sqlalchemy import create_engine, String, DateTime, Boolean, Integer, Float, Numeric, UniqueConstraint
+from app.fee_ledger import calculate_execution_fee
 from sqlalchemy.orm import DeclarativeBase, mapped_column, Session
 import os
 import jwt
@@ -106,6 +107,28 @@ class TradeRecord(Base):
     opened_at=mapped_column(DateTime(timezone=True),nullable=True)
     closed_at=mapped_column(DateTime(timezone=True),nullable=True)
     created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class TradeFeeLedger(Base):
+    """One idempotent 1% fee accrual per verified successful trade.
+
+    ACCRUED_NOT_COLLECTED is intentionally explicit: this ledger is not proof
+    that a fee transfer occurred. Collection requires a separately verified,
+    user-visible on-chain fee-transfer flow.
+    """
+    __tablename__="trade_fee_ledger"
+    __table_args__=(UniqueConstraint("trade_external_id",name="uq_trade_fee_external_id"),
+                    UniqueConstraint("tx_signature",name="uq_trade_fee_tx_signature"))
+    id=mapped_column(Integer,primary_key=True,autoincrement=True)
+    user_id=mapped_column(String,index=True,nullable=False)
+    trade_external_id=mapped_column(String,nullable=False)
+    tx_signature=mapped_column(String,nullable=False)
+    chain_id=mapped_column(String,nullable=False,default="solana")
+    side=mapped_column(String,nullable=False)
+    fee_rate_bps=mapped_column(Integer,nullable=False,default=100)
+    fee_base_usd=mapped_column(Numeric(20,8),nullable=False)
+    fee_amount_usd=mapped_column(Numeric(20,8),nullable=False)
+    status=mapped_column(String,nullable=False,default="ACCRUED_NOT_COLLECTED")
+    created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+
 class EmergencyStop(Base):
     __tablename__="emergency_stops"
     user_id=mapped_column(String,primary_key=True)
@@ -702,10 +725,19 @@ def confirm_trading_order(payload:dict=Body(...),identity:dict=Depends(current_u
                 chain_id="solana",token_address=mint,pool_address=intent.pool_address,side="SELL",status="CLOSED",
                 entry_price=(cost/matched if matched>0 else None),exit_price=price,quantity=qty,pnl_usd=pnl,
                 tx_signature=signature,opened_at=now,closed_at=now)
+        fee_base, fee_amount = calculate_execution_fee(usd_value)
+        fee_row = TradeFeeLedger(
+            user_id=identity["id"], trade_external_id=request_id, tx_signature=signature,
+            chain_id="solana", side=side, fee_rate_bps=100,
+            fee_base_usd=fee_base, fee_amount_usd=fee_amount,
+            status="ACCRUED_NOT_COLLECTED",
+        )
         db.add(record)
+        db.add(fee_row)
         intent.status="CONFIRMED"
         db.commit()
         db.refresh(record)
+        db.refresh(fee_row)
         try:
             from app.ext_routes import notify_user
             notify_user(identity["id"], "trade_execution", "HUNTX trade confirmed",
@@ -719,7 +751,21 @@ def confirm_trading_order(payload:dict=Body(...),identity:dict=Depends(current_u
             pass
         return {"ok":True,"trade_id":record.id,"side":side,"status":record.status,"quantity":qty,
             "entry_price":record.entry_price,"exit_price":record.exit_price,"pnl_usd":record.pnl_usd,
-            "tx_signature":signature,"explorer_url":"https://solscan.io/tx/"+signature}
+            "tx_signature":signature,"explorer_url":"https://solscan.io/tx/"+signature,
+            "huntx_fee":{"rate_percent":1.0,"fee_base_usd":str(fee_base),"fee_amount_usd":str(fee_amount),
+                         "status":"ACCRUED_NOT_COLLECTED","notice":"Fee calculated and recorded; no fee transfer has been made."}}
+
+@app.get("/me/trading/fees")
+def my_trading_fees(limit:int=Query(100,ge=1,le=200),identity:dict=Depends(current_user)):
+    with Session(engine) as db:
+        _premium_user(db,identity["id"])
+        rows=db.query(TradeFeeLedger).filter_by(user_id=identity["id"]).order_by(TradeFeeLedger.created_at.desc()).limit(limit).all()
+        items=[{"id":r.id,"trade_external_id":r.trade_external_id,"tx_signature":r.tx_signature,
+                "chain_id":r.chain_id,"side":r.side,"fee_rate_percent":float(r.fee_rate_bps)/100,
+                "fee_base_usd":str(r.fee_base_usd),"fee_amount_usd":str(r.fee_amount_usd),
+                "status":r.status,"created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]
+        return {"ok":True,"count":len(items),"items":items,
+                "notice":"ACCRUED_NOT_COLLECTED means the fee is calculated and recorded but has not been transferred. This endpoint never initiates a payment."}
 
 @app.get("/me/signals/history")
 def my_signal_history(limit:int=100, identity:dict=Depends(current_user)):
