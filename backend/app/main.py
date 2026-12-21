@@ -558,6 +558,18 @@ def create_trading_order(payload:dict=Body(...),identity:dict=Depends(current_us
         raise HTTPException(502,"Jupiter could not prepare this swap: "+str(exc)[:180])
     if not order.get("transaction") or not order.get("requestId"):
         raise HTTPException(409,"No executable Jupiter route is available for this token right now. This can happen with tokens still on an unsupported launch curve.")
+    if side=="SELL":
+        try:
+            quoted_sol=Decimal(str(order.get("outAmount")))/Decimal(1000000000)
+            amount_usd=float(quoted_sol*Decimal(str(sol_price)))
+        except (InvalidOperation,TypeError,ValueError):
+            raise HTTPException(409,"Jupiter returned an invalid SOL output quote.")
+        if not math.isfinite(amount_usd) or amount_usd<=0:
+            raise HTTPException(409,"Jupiter returned no valid USD sell estimate.")
+    try:
+        _, estimated_huntx_fee=calculate_execution_fee(amount_usd)
+    except ValueError:
+        raise HTTPException(409,"The quoted trade value is too small to calculate the HUNTX fee.")
     expires=datetime.now(timezone.utc)+timedelta(minutes=3)
     with Session(engine) as db:
         _premium_user(db,identity["id"])
@@ -576,7 +588,9 @@ def create_trading_order(payload:dict=Body(...),identity:dict=Depends(current_us
     return {"ok":True,"request_id":order["requestId"],"transaction":order["transaction"],"router":order.get("router"),
         "input_mint":input_mint,"output_mint":output_mint,"input_amount":order.get("inAmount"),"output_amount":order.get("outAmount"),
         "fee_bps":order.get("feeBps"),"token_symbol":symbol,"token_name":name,"token_logo":logo,"token_mint":mint,
-        "side":side,"expires_at":expires.isoformat(),"signing":"Sign this transaction in your own wallet. HUNTX never receives your private key."}
+        "side":side,"estimated_trade_value_usd":round(amount_usd,8),"huntx_fee_rate_percent":1.0,
+        "estimated_huntx_fee_usd":str(estimated_huntx_fee),"huntx_fee_status":"ESTIMATE_ONLY_NOT_COLLECTED",
+        "expires_at":expires.isoformat(),"signing":"Review the estimated 1% HUNTX fee and third-party/network costs before signing. The fee is not currently transferred or collected. Sign this transaction in your own wallet; HUNTX never receives your private key."}
 
 
 
