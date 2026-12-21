@@ -19,7 +19,7 @@ class TokenDangerSummaryTests(unittest.TestCase):
         self.assertEqual(result["critical_count"], 1)
 
     def test_missing_evidence_is_not_reported_as_safe(self):
-        result = risk_summary({"score": 0, "critical": [], "warnings": [], "unverified": ["Mint", "Freeze", "Sellability", "Liquidity"]})
+        result = risk_summary({"score": 0, "critical": [], "warnings": [], "unverified": ["Mint authority", "Freeze authority", "Sellability", "Liquidity"]})
         self.assertEqual(result["level"], "UNKNOWN")
         self.assertEqual(result["coverage_percent"], 20)
 
