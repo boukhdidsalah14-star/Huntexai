@@ -9,6 +9,7 @@ Never commit values. Set them in the Render dashboard.
 | `SOLANA_RPC_URL` | recommended | Paid RPC (Helius/QuickNode). Public RPC is rate limited and is used for payment verification and token authority checks. |
 | `JUPITER_API_KEY` | recommended | Jupiter swap API rate limits. |
 | `BIRDEYE_API_KEY` | optional | Enables Birdeye as a trending provider. Without it Birdeye reports itself unavailable. |
+| `HUNTX_SMART_WALLET_LABELS_JSON` | optional | JSON object mapping public Solana wallet addresses to source-backed labels for the Step 6 scanner. Leave unset until the label source and maintenance process are verified. |
 | `X_BEARER_TOKEN` | optional | Official X API search. |
 | `PAYMENT_WALLET_ADDRESS` | for billing | Merchant Solana wallet that receives payments. Billing returns 503 until set. |
 | `PLAN_PRICE_USDC` | for billing | Price per period, e.g. `30`. No default is assumed. |
