@@ -12,8 +12,9 @@ from app import crawler as crawlermod
 from app import ext_routes as ext
 from app import push as pushmod
 from app import trading_routes as tr
+from app import web_search
 from app.main import AuditLog, EmergencyStop, User, _audit, current_user, engine, entitlement, my_trade_history
-from app.wallet import solana_wallet
+from app.wallet import evm_wallet, solana_wallet
 
 router = APIRouter(tags=["assistant"])
 
@@ -111,6 +112,19 @@ def command(payload: dict = Body(...), identity: dict = Depends(current_user)):
             data = solana_wallet(parsed["address"])
             out["findings"] = data
             out.update(ai.brief_wallet(data))
+        elif intent == "web_search":
+            data = web_search.web_search(parsed["query"], 8)
+            out["findings"] = data
+            titles = "; ".join(r["title"] for r in data["results"][:3])
+            out["speech"] = (f"Top web results: {titles}. " if titles else "No web results were returned. ") + data["notice"]
+            out["sources"] = [{"category": "web", "state": "LIVE" if data["results"] else "UNAVAILABLE",
+                               "source": ", ".join(sorted({r["source"] for r in data["results"]})) or "web search", "fetched_at": None}]
+        elif intent == "evm_wallet":
+            data = evm_wallet(parsed["chain"], parsed["address"])
+            out["findings"] = data
+            out["speech"] = (f"Public on-chain data: this address holds {float(data['nativeBalance']):.4f} {data['asset']} "
+                             f"and has sent {data['sentTransactionCount']} transactions. {data['notice']}")
+            out["sources"] = [{"category": "wallet", "state": "LIVE", "source": data["chain"] + " RPC", "fetched_at": data["scannedAt"]}]
         elif intent == "positions":
             paper = tr.paper_positions(identity)
             trades = my_trade_history(100, identity)["items"] if ent["premium_access"] else None

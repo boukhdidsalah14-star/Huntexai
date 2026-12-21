@@ -68,6 +68,28 @@ def fee_token_account():
     return stx.associated_token_address(SOLANA_FEE_RECIPIENT, m.SOL_MINT)
 
 
+def _token_amount(account):
+    """Raw amount of an SPL token account returned with base64 encoding."""
+    data = base64.b64decode(account["data"][0])
+    if len(data) < 72:
+        raise ValueError("fee account data unavailable")
+    return int.from_bytes(data[64:72], "little")
+
+
+def _check_simulated_fee(tx_b64, fee_account, expected):
+    """Before the user signs, confirm the router's swap really pays about 1% to the fee account."""
+    before = _token_amount(m._solana_rpc("getAccountInfo", [fee_account, {"encoding": "base64", "commitment": "confirmed"}])["value"])
+    result = m._solana_rpc("simulateTransaction", [tx_b64, {"encoding": "base64", "sigVerify": False, "replaceRecentBlockhash": True,
+                           "commitment": "confirmed", "accounts": {"encoding": "base64", "addresses": [fee_account]}}])
+    value = (result or {}).get("value") or {}
+    if value.get("err") is not None or not value.get("accounts"):
+        raise HTTPException(409, "Could not simulate the 1% fee for this swap. Nothing to sign.")
+    paid = _token_amount(value["accounts"][0]) - before
+    # Price can move by the 1% slippage allowance between quote and simulation.
+    if not expected * 98 // 100 <= paid <= expected * 102 // 100:
+        raise HTTPException(409, "The simulated fee does not match 1% of this sale, so HUNTX will not ask you to sign. Try again.")
+
+
 def _simulate(tx_b64):
     result = m._solana_rpc("simulateTransaction", [tx_b64, {"encoding": "base64", "sigVerify": False,
                                                           "replaceRecentBlockhash": True, "commitment": "confirmed"}])
@@ -99,8 +121,11 @@ def create_trading_order(payload: dict = Body(...), identity: dict = Depends(m.c
         raise HTTPException(400, "Side must be BUY or SELL.")
     if wallet == SOLANA_FEE_RECIPIENT:
         raise HTTPException(400, "The HUNTX fee wallet cannot be used as a trading wallet.")
+    signal_id = str(payload.get("signal_id") or "") or None
     with Session(m.engine) as db:
         m._premium_user(db, identity["id"])
+        if signal_id:
+            m._verify_signal(db, identity["id"], signal_id, "solana", mint)
     try:
         supply = m._solana_rpc("getTokenSupply", [mint, {"commitment": "confirmed"}])
         decimals = int(supply["value"]["decimals"])
@@ -195,6 +220,8 @@ def create_trading_order(payload: dict = Body(...), identity: dict = Depends(m.c
         limit = min(stx.MAX_COMPUTE_UNITS, units * 6 // 5 + 5000) if units else stx.MAX_COMPUTE_UNITS
         message, tables = stx.compose(build, wallet, fee_account, transfer_lamports, limit)
         transaction = stx.unsigned_transaction(message)
+        if side == "SELL":
+            _check_simulated_fee(transaction, fee_account, fee_lamports)
         last_valid = int(build["blockhashWithMetadata"]["lastValidBlockHeight"])
     except HTTPException:
         raise
@@ -221,6 +248,8 @@ def create_trading_order(payload: dict = Body(...), identity: dict = Depends(m.c
         db.add(SolanaOrderPlan(request_id=request_id, message_b64=stx.message_b64(message), lookup_tables_json=json.dumps(tables),
                                fee_lamports=str(fee_lamports), fee_basis_lamports=str(basis),
                                fee_recipient=fee_account, last_valid_block_height=str(last_valid)))
+        if signal_id:
+            db.add(m.TradeSignalLink(request_id=request_id, user_id=identity["id"], signal_id=signal_id))
         db.commit()
     m._audit(identity["id"], "ORDER_PREPARED", {"request_id": request_id, "side": side, "token_mint": mint,
                                                 "amount_usd": amount_usd, "fee_lamports": fee_lamports, "mode": "MANUAL_APPROVAL"})
@@ -292,6 +321,7 @@ def execute_trading_order(payload: dict = Body(...), identity: dict = Depends(m.
         # The RPC answered with a rejection: nothing was broadcast.
         _set_status(identity["id"], request_id, "SUBMITTED", "FAILED")
         m._audit(identity["id"], "EXECUTION_FAILED", {"request_id": request_id, "rpc_error": str(exc)[:200]})
+        m._notify_failure(identity["id"], "Solana rejected the transaction. No trade and no HUNTX fee.")
         raise HTTPException(409, "Solana rejected the transaction. No trade was recorded and no fee was charged.")
     except Exception:
         pass  # Timeout: it may have been broadcast. Confirmation decides.
@@ -347,7 +377,8 @@ def confirm_trading_order(payload: dict = Body(...), identity: dict = Depends(m.
 def _record(user_id, request_id, signature, tx):
     meta = tx.get("meta") or {}
     if meta.get("err") is not None:
-        _set_status(user_id, request_id, "SUBMITTED", "FAILED")
+        if _set_status(user_id, request_id, "SUBMITTED", "FAILED"):
+            m._notify_failure(user_id, "The Solana transaction failed on-chain. No trade and no HUNTX fee.")
         raise HTTPException(409, "The Solana transaction failed on-chain; no trade and no HUNTX fee.")
     transaction = tx.get("transaction") or {}
     if signature not in (transaction.get("signatures") or []):
@@ -491,6 +522,14 @@ def reconcile_submitted(user_id, limit=3):
             tx = m._solana_rpc("getTransaction", [signature, query])
             if tx:
                 _record(user_id, request_id, signature, tx)
+                continue
+            with Session(m.engine) as db:
+                plan = db.get(SolanaOrderPlan, request_id)
+                last_valid = int(plan.last_valid_block_height)
+            # Past its blockhash and still unknown: it can never land, so release the position slot.
+            if (int(m._solana_rpc("getBlockHeight", [{"commitment": "finalized"}])) > last_valid
+                    and not m._solana_rpc("getTransaction", [signature, query])):
+                _set_status(user_id, request_id, "SUBMITTED", "EXPIRED")
         except Exception:
             continue
 

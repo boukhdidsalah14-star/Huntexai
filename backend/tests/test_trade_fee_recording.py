@@ -40,6 +40,7 @@ class FlowCase(unittest.TestCase):
         self.send_error = None
         self.sim_error = None
         self.fee_account_exists = True
+        self.simulated_fee = 10_101_010
         self.patches = [mock.patch.object(m, "engine", self.engine), mock.patch.object(ext, "engine", self.engine),
                         mock.patch.object(m, "_solana_rpc", self.rpc), mock.patch.object(m, "_sol_usd_price", lambda: 100.0),
                         mock.patch.object(m, "_dex_pair", lambda mint: None), mock.patch.object(m, "_json_request", self.jupiter),
@@ -59,13 +60,16 @@ class FlowCase(unittest.TestCase):
 
     def rpc(self, method, params):
         if method == "getAccountInfo":
-            return {"value": {"data": ["", "base64"]} if self.fee_account_exists else None}
+            return {"value": self.token_account(7) if self.fee_account_exists else None}
         if method == "getTokenSupply":
             return {"value": {"decimals": 6}}
         if method == "getTokenAccountsByOwner":
             return {"value": [{"account": {"data": {"parsed": {"info": {"tokenAmount": {"amount": "5000000"}}}}}}]}
         if method == "simulateTransaction":
-            return {"value": {"err": self.sim_error, "unitsConsumed": 100000}}
+            value = {"err": self.sim_error, "unitsConsumed": 100000}
+            if "accounts" in params[1]:
+                value["accounts"] = [self.token_account(7 + self.simulated_fee)]
+            return {"value": value}
         if method == "sendTransaction":
             if self.send_error:
                 raise self.send_error
@@ -76,6 +80,11 @@ class FlowCase(unittest.TestCase):
         if method == "getBlockHeight":
             return self.height
         raise AssertionError(method)
+
+    @staticmethod
+    def token_account(amount):
+        data = bytes(64) + amount.to_bytes(8, "little") + bytes(93)
+        return {"data": [base64.b64encode(data).decode(), "base64"]}
 
     def jupiter(self, url, *args, **kwargs):
         query = dict(x.split("=") for x in url.split("?")[1].split("&"))
@@ -171,6 +180,40 @@ class ComposeTests(FlowCase):
         message = VersionedTransaction.from_bytes(base64.b64decode(order["transaction"])).message
         self.assertIn(sol.fee_token_account(), [str(k) for k in message.account_keys])
         self.assertNotIn(FEE_WALLET, [str(k) for k in message.account_keys])
+
+    def test_sell_is_not_offered_for_signing_if_the_simulated_fee_is_wrong(self):
+        for paid in (0, 5_000_000, 20_000_000):
+            with self.subTest(paid=paid):
+                self.simulated_fee = paid
+                with self.assertRaises(HTTPException) as ctx:
+                    self.order("SELL")
+                self.assertEqual(ctx.exception.status_code, 409)
+        with Session(self.engine) as db:
+            self.assertEqual(db.query(m.TradeIntent).count(), 0)
+
+    def test_signal_is_linked_to_the_confirmed_trade(self):
+        with Session(self.engine) as db:
+            db.add(m.SignalHistory(user_id="fee-user", signal_id="s1", symbol="T", chain_id="solana", token_address=MINT,
+                                   setup="LONG_SETUP", timeframe="1h"))
+            db.commit()
+        body = {"wallet_address": self.address, "token_mint": MINT, "side": "BUY", "amount_usd": 100}
+        with self.assertRaises(HTTPException):
+            sol.create_trading_order({**body, "signal_id": "someone-elses"}, ME)
+        order = sol.create_trading_order({**body, "signal_id": "s1"}, ME)
+        self.assertEqual(m.my_signal_history(10, ME)["items"][0]["trades"], [])  # nothing confirmed yet
+        signed = self.sign(order)
+        self.onchain = self.chain_tx(signed)
+        self.submit(order, signed)
+        self.assertEqual(m.my_signal_history(10, ME)["items"][0]["trades"][0]["side"], "BUY")
+        self.assertEqual(m.my_trade_history(10, ME)["items"][0]["signal_id"], "s1")
+
+    def test_dropped_transaction_releases_its_position_slot(self):
+        order = self.order()
+        self.submit(order)
+        self.height = 500
+        sol.reconcile_submitted("fee-user")
+        with Session(self.engine) as db:
+            self.assertEqual(db.query(m.TradeIntent).one().status, "EXPIRED")
 
     def test_sell_is_refused_until_fee_account_exists(self):
         self.fee_account_exists = False

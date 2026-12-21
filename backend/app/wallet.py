@@ -277,3 +277,41 @@ def solana_token(mint: str):
         raise
     except Exception:
         raise HTTPException(502, "Solana token data is temporarily unavailable. Retry or configure a dedicated SOLANA_RPC_URL.")
+
+
+EVM_ADDR = re.compile(r"^0x[0-9a-fA-F]{40}$")
+EVM_CHAINS = {"ethereum": ("ETH", "ETHEREUM_RPC_URL", "https://ethereum-rpc.publicnode.com"),
+              "bsc": ("BNB", "BSC_RPC_URL", "https://bsc-rpc.publicnode.com")}
+
+
+def _evm_call(chain, method, params):
+    _, env, public = EVM_CHAINS[chain]
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
+    for endpoint in dict.fromkeys(x for x in (os.getenv(env, "").strip(), public) if x):
+        try:
+            request = Request(endpoint, data=body, headers={"Content-Type": "application/json", "User-Agent": "HUNTX-AI/0.3"})
+            with urlopen(request, timeout=_RPC_TIMEOUT) as response:
+                data = json.loads(response.read().decode("utf-8"))
+            if data.get("result") is not None:
+                return data["result"]
+        except Exception:
+            continue
+    raise RuntimeError("no RPC endpoint answered")
+
+
+@router.get("/evm/{chain}/{address}")
+def evm_wallet(chain: str, address: str):
+    """Public native-coin balance and sent-transaction count. Token holdings need an indexer and are not guessed."""
+    if chain not in EVM_CHAINS:
+        raise HTTPException(400, "Chain must be ethereum or bsc.")
+    if not EVM_ADDR.fullmatch(address):
+        raise HTTPException(400, "Enter a valid public wallet address.")
+    try:
+        balance = int(_evm_call(chain, "eth_getBalance", [address, "latest"]), 16)
+        sent = int(_evm_call(chain, "eth_getTransactionCount", [address, "latest"]), 16)
+    except Exception:
+        raise HTTPException(502, "Live wallet data is unavailable right now.")
+    return {"ok": True, "chain": chain, "address": address, "asset": EVM_CHAINS[chain][0],
+            "nativeBalance": str(Decimal(balance) / Decimal(10) ** 18), "sentTransactionCount": sent,
+            "scannedAt": datetime.now(timezone.utc).isoformat(),
+            "notice": "Native balance and sent-transaction count from public RPC. Token holdings and history are not available for this chain yet."}

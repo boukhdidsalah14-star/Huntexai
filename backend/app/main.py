@@ -140,6 +140,13 @@ class TradeFeeLedger(Base):
     collected_at=mapped_column(DateTime(timezone=True),nullable=True)
     created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
 
+class TradeSignalLink(Base):
+    """Which saved signal the user acted on. A trade exists only once TradeRecord confirms it."""
+    __tablename__="trade_signal_links"
+    request_id=mapped_column(String,primary_key=True)
+    user_id=mapped_column(String,index=True,nullable=False)
+    signal_id=mapped_column(String,index=True,nullable=False)
+
 class EmergencyStop(Base):
     __tablename__="emergency_stops"
     user_id=mapped_column(String,primary_key=True)
@@ -166,6 +173,18 @@ def _audit(user_id,event,detail=None):
         with Session(engine) as db:
             db.add(AuditLog(user_id=str(user_id),event=str(event)[:80],detail=text))
             db.commit()
+    except Exception:
+        pass
+def _verify_signal(db,user_id,signal_id,chain,token):
+    """A trade may only be linked to this user's own saved signal for the same chain and token."""
+    row=db.query(SignalHistory).filter_by(user_id=user_id,signal_id=str(signal_id)).first()
+    same=lambda a,b:a==b if chain=="solana" else str(a).lower()==str(b).lower()
+    if not row or str(row.chain_id).lower()!=chain or not same(row.token_address,token):
+        raise HTTPException(400,"That signal does not match this chain and token.")
+def _notify_failure(user_id,text):
+    try:
+        from app.ext_routes import notify_user
+        notify_user(user_id,"trade_failures","HUNTX trade not completed",text,{"event":"trade_failure"})
     except Exception:
         pass
 def _emergency_stop_active(db,user_id):
@@ -565,6 +584,9 @@ def my_signal_history(limit:int=100, identity:dict=Depends(current_user)):
         user=db.get(User,identity["id"])
         if not user or not entitlement(user)["premium_access"]: raise HTTPException(403,"Signal history requires an active premium subscription.")
         rows=db.query(SignalHistory).filter(SignalHistory.user_id==identity["id"]).order_by(SignalHistory.created_at.desc()).limit(limit).all()
+        linked={}
+        for link,record in db.query(TradeSignalLink,TradeRecord).join(TradeRecord,TradeRecord.external_id==TradeSignalLink.request_id).filter(TradeSignalLink.user_id==identity["id"],TradeRecord.user_id==identity["id"]).all():
+            linked.setdefault(link.signal_id,[]).append({"trade_id":record.id,"side":record.side,"status":record.status,"pnl_usd":record.pnl_usd,"tx_signature":record.tx_signature,"explorer_url":_explorer_url(record.chain_id,record.tx_signature)})
         groups={}
         for row in rows:
             if row.token_address and row.chain_id:
@@ -601,7 +623,7 @@ def my_signal_history(limit:int=100, identity:dict=Depends(current_user)):
                 row.outcome_status="PRICE UNAVAILABLE" if not market else "TRACKING"
             changed=True
         if changed: db.commit()
-        return {"ok":True,"count":len(rows),"items":[{"id":r.id,"signal_id":r.signal_id,"symbol":r.symbol,"chain_id":r.chain_id,"token_address":r.token_address,"pool_address":r.pool_address,"setup":r.setup,"timeframe":r.timeframe,"strategy":r.strategy,"reference_price":r.reference_price,"current_price":r.current_price,"return_percent":r.return_percent,"outcome_status":r.outcome_status,"logo":r.logo,"detected_at":r.detected_at.isoformat() if r.detected_at else None,"created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]}
+        return {"ok":True,"count":len(rows),"items":[{"id":r.id,"signal_id":r.signal_id,"symbol":r.symbol,"chain_id":r.chain_id,"token_address":r.token_address,"pool_address":r.pool_address,"setup":r.setup,"timeframe":r.timeframe,"strategy":r.strategy,"reference_price":r.reference_price,"current_price":r.current_price,"return_percent":r.return_percent,"outcome_status":r.outcome_status,"logo":r.logo,"trades":linked.get(r.signal_id,[]),"detected_at":r.detected_at.isoformat() if r.detected_at else None,"created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]}
 
 @app.post("/me/signals/history")
 def save_signal_history(payload:dict=Body(...), identity:dict=Depends(current_user)):
@@ -661,6 +683,7 @@ def my_trade_history(limit:int=100, identity:dict=Depends(current_user)):
                     live_prices[mint]={"price":price,"liquidity_usd":float((pair.get("liquidity") or {}).get("usd") or 0)}
             except Exception:
                 pass
+        links={l.request_id:l.signal_id for l in db.query(TradeSignalLink).filter_by(user_id=identity["id"]).all()}
         items=[]
         for r in rows:
             current_price=None
@@ -675,7 +698,7 @@ def my_trade_history(limit:int=100, identity:dict=Depends(current_user)):
                     unrealised_pnl=(current_price-float(r.entry_price))*float(r.quantity)
                     unrealised_pct=((current_price-float(r.entry_price))/float(r.entry_price))*100
                     market_status="LIVE"
-            items.append({"id":r.id,"external_id":r.external_id,"symbol":r.symbol,"name":r.name,"logo":r.logo,
+            items.append({"id":r.id,"external_id":r.external_id,"signal_id":links.get(r.external_id),"symbol":r.symbol,"name":r.name,"logo":r.logo,
                 "chain_id":r.chain_id,"token_address":r.token_address,"pool_address":r.pool_address,"side":r.side,
                 "status":r.status,"entry_price":r.entry_price,"exit_price":r.exit_price,"quantity":r.quantity,
                 "pnl_usd":r.pnl_usd,"current_price":current_price,"unrealized_pnl_usd":unrealised_pnl,
@@ -712,6 +735,14 @@ from app.solana_routes import router as solana_router, reconcile_submitted
 app.include_router(solana_router)
 from app.evm_routes import router as evm_router, reconcile_evm
 app.include_router(evm_router)
+from app.signing_routes import router as signing_router
+app.include_router(signing_router)
+from app.billing_routes import router as billing_router
+app.include_router(billing_router)
+from app.alerts import router as alerts_router
+app.include_router(alerts_router)
+from app.web_search import router as web_search_router
+app.include_router(web_search_router, dependencies=[Depends(require_standard_access)])
 from app.assistant_routes import router as assistant_router
 app.include_router(assistant_router)
 Base.metadata.create_all(engine)

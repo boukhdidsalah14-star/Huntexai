@@ -111,6 +111,10 @@ def create_evm_order(payload: dict = Body(...), identity: dict = Depends(m.curre
         raise HTTPException(400, "Enter a valid wallet and token contract address.")
     if side not in ("BUY", "SELL"):
         raise HTTPException(400, "Side must be BUY or SELL.")
+    signal_id = str(payload.get("signal_id") or "") or None
+    if signal_id:
+        with Session(m.engine) as db:
+            m._verify_signal(db, identity["id"], signal_id, chain, token)
     recipient = cfg["fee_recipient"].lower()
     if not ADDRESS.fullmatch(recipient) or wallet == recipient:
         raise HTTPException(400, "The fee wallet cannot be used as a trading wallet.")
@@ -181,6 +185,12 @@ def create_evm_order(payload: dict = Body(...), identity: dict = Depends(m.curre
     out_native = atomic if side == "BUY" else int(quote["buyAmount"])
     amount_usd = float(Decimal(out_native) / WEI * Decimal(str(price)))
     with Session(m.engine) as db:
+        if side == "BUY":  # Re-check in the same transaction that reserves the slot.
+            _, guard = m._risk_guard(db, identity["id"], amount_usd)
+            if not guard["allowed"]:
+                raise HTTPException(409, {"message": "Trade blocked by your risk settings.", "risk": guard})
+        if signal_id:
+            db.add(m.TradeSignalLink(request_id=request_id, user_id=identity["id"], signal_id=signal_id))
         db.add(m.TradeIntent(user_id=identity["id"], request_id=request_id, wallet_address=wallet, token_mint=token, side=side,
                              amount_usd=amount_usd, amount_atomic=str(atomic), token_decimals=decimals, sol_price_usd=price,
                              symbol=str(payload.get("symbol") or "TOKEN")[:32], status="ORDERED", expires_at=expires))
@@ -205,7 +215,24 @@ def submit_evm_hash(payload: dict = Body(...), identity: dict = Depends(m.curren
         if not intent or not db.get(EvmOrderPlan, request_id):
             raise HTTPException(404, "Order not found.")
         if intent.execution_signature and intent.execution_signature != tx_hash:
-            raise HTTPException(409, "A different transaction is already attached to this order.")
+            # A wallet "speed up" replaces the hash. Accept it only while the old one is unknown to the chain;
+            # confirmation still requires the exact prepared transaction.
+            plan = db.get(EvmOrderPlan, request_id)
+            try:
+                known = _rpc(plan.chain, "eth_getTransactionByHash", [intent.execution_signature])
+            except Exception:
+                known = True
+            if known or intent.status not in ("SUBMITTED", "EXPIRED"):
+                raise HTTPException(409, "A different transaction is already attached to this order.")
+            intent.execution_signature, intent.status = tx_hash, "SUBMITTED"
+            try:
+                db.commit()
+            except IntegrityError:
+                db.rollback()
+                raise HTTPException(409, "This transaction hash is already used by another order.")
+        elif intent.status == "EXPIRED":
+            intent.status = "SUBMITTED"
+            db.commit()
         if not intent.execution_signature:
             # Accept a late hash for an expired order: the wallet may already have sent it.
             if intent.status != "ORDERED":
@@ -269,6 +296,7 @@ def confirm_evm(user_id, request_id):
         with Session(m.engine) as db:
             db.query(m.TradeIntent).filter_by(request_id=request_id).update({"status": "FAILED"}, synchronize_session=False)
             db.commit()
+        m._notify_failure(user_id, "The transaction reverted on-chain. No trade and no HUNTX fee.")
         raise HTTPException(409, "The transaction reverted: no trade and no HUNTX fee.")
     try:
         trace = _rpc(chain, "debug_traceTransaction", [tx_hash, {"tracer": "callTracer"}])
@@ -345,6 +373,21 @@ def reconcile_evm(user_id, limit=3):
                .filter(m.TradeIntent.user_id == user_id, m.TradeIntent.status == "SUBMITTED").limit(limit).all()]
     for request_id in ids:
         try:
-            confirm_evm(user_id, request_id)
+            if confirm_evm(user_id, request_id).get("pending"):
+                _expire_if_dropped(user_id, request_id)
         except Exception:
             continue
+
+
+def _expire_if_dropped(user_id, request_id):
+    """After a day with no trace on-chain, stop counting the order against open positions."""
+    with Session(m.engine) as db:
+        intent = db.query(m.TradeIntent).filter_by(user_id=user_id, request_id=request_id, status="SUBMITTED").first()
+        plan = db.get(EvmOrderPlan, request_id)
+        if not intent or not plan:
+            return
+        created = plan.created_at.replace(tzinfo=timezone.utc) if plan.created_at.tzinfo is None else plan.created_at
+        if datetime.now(timezone.utc) - created > timedelta(hours=24) and \
+                _rpc(plan.chain, "eth_getTransactionByHash", [intent.execution_signature]) is None:
+            intent.status = "EXPIRED"
+            db.commit()

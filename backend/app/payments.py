@@ -67,3 +67,26 @@ def verify_payment(tx, merchant, mint, min_amount, reference):
     if received < Decimal(str(min_amount)):
         return False, f"Received {received} but the invoice requires {min_amount}.", received
     return True, "ok", received
+
+
+def owner_delta(tx, owner, mint):
+    """Change in one wallet's holdings of a mint across a parsed transaction."""
+    meta = (tx or {}).get("meta") or {}
+
+    def total(rows):
+        return sum((_ui(b) for b in rows or [] if b.get("owner") == owner and b.get("mint") == mint), Decimal(0))
+    return total(meta.get("postTokenBalances")) - total(meta.get("preTokenBalances"))
+
+
+def paying_wallet(tx, mint):
+    """The wallet whose balance of the payment mint fell the most."""
+    meta = (tx or {}).get("meta") or {}
+    owners = {b.get("owner") for b in meta.get("preTokenBalances") or [] if b.get("mint") == mint and b.get("owner")}
+    worst = min(owners, key=lambda o: owner_delta(tx, o, mint), default=None)
+    return worst if worst and owner_delta(tx, worst, mint) < 0 else None
+
+
+def payer_of(db, reference):
+    from app.ext_routes import PaymentPayer
+    row = db.get(PaymentPayer, reference)
+    return row.wallet if row else None
