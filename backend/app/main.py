@@ -53,6 +53,7 @@ class TradeIntent(Base):
     logo=mapped_column(String,nullable=True)
     pool_address=mapped_column(String,nullable=True)
     status=mapped_column(String,nullable=False,default="ORDERED")
+    execution_signature=mapped_column(String,nullable=True,unique=True)
     expires_at=mapped_column(DateTime(timezone=True),nullable=False)
     created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
 
@@ -167,10 +168,15 @@ def _migrate_signal_history_outcomes():
         if engine.dialect.name=="postgresql":
             for name,kind in columns.items():
                 conn.exec_driver_sql("ALTER TABLE signal_history ADD COLUMN IF NOT EXISTS "+name+" "+kind)
+            conn.exec_driver_sql("ALTER TABLE trade_intents ADD COLUMN IF NOT EXISTS execution_signature VARCHAR(100)")
+            conn.exec_driver_sql("CREATE UNIQUE INDEX IF NOT EXISTS uq_trade_intents_execution_signature ON trade_intents (execution_signature) WHERE execution_signature IS NOT NULL")
         elif engine.dialect.name=="sqlite":
             existing={row[1] for row in conn.exec_driver_sql("PRAGMA table_info(signal_history)").fetchall()}
             for name,kind in columns.items():
                 if name not in existing: conn.exec_driver_sql("ALTER TABLE signal_history ADD COLUMN "+name+" "+kind)
+            intent_columns={row[1] for row in conn.exec_driver_sql("PRAGMA table_info(trade_intents)").fetchall()}
+            if "execution_signature" not in intent_columns: conn.exec_driver_sql("ALTER TABLE trade_intents ADD COLUMN execution_signature VARCHAR(100)")
+            conn.exec_driver_sql("CREATE UNIQUE INDEX IF NOT EXISTS uq_trade_intents_execution_signature ON trade_intents (execution_signature) WHERE execution_signature IS NOT NULL")
 _migrate_signal_history_outcomes()
 NEON_AUTH_BASE_URL=os.getenv("NEON_AUTH_BASE_URL","").rstrip("/")
 NEON_AUTH_JWKS_URL=os.getenv("NEON_AUTH_JWKS_URL","")
@@ -635,6 +641,15 @@ def execute_trading_order(payload:dict=Body(...),identity:dict=Depends(current_u
             if intent and intent.status=="ORDERED": intent.status="FAILED";db.commit()
         _audit(identity["id"],"EXECUTION_FAILED",{"request_id":request_id,"jupiter_status":str(result.get("status"))})
         raise HTTPException(409,{"message":"Jupiter did not confirm a successful swap. No trade was recorded.","execution":result})
+    with Session(engine) as db:
+        intent=db.query(TradeIntent).filter_by(user_id=identity["id"],request_id=request_id).with_for_update().first()
+        if not intent or intent.status!="ORDERED":
+            raise HTTPException(409,"Order state changed before execution could be recorded.")
+        intent.execution_signature=str(result["signature"])
+        try: db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409,"This execution signature is already bound to another order.")
     _audit(identity["id"],"EXECUTION_SUBMITTED",{"request_id":request_id,"signature":result.get("signature")})
     recorded=confirm_trading_order({"request_id":request_id,"signature":result["signature"]},identity)
     return {"ok":True,"execution":result,"record":recorded}
@@ -656,6 +671,9 @@ def confirm_trading_order(payload:dict=Body(...),identity:dict=Depends(current_u
         wallet=intent.wallet_address
         mint=intent.token_mint
         side=intent.side
+        expected_signature=intent.execution_signature
+        if not expected_signature or signature!=expected_signature:
+            raise HTTPException(403,"This signature was not returned by the execution flow for this exact order.")
     tx=None
     last_rpc_error=None
     for attempt in range(6):
