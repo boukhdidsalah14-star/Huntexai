@@ -88,7 +88,7 @@ The product target is **three-chain trading**, not Solana-only. The current Step
 - Calculate in fixed-point units from verified executed amounts and a trusted price source; handle partial fills, token decimals, transfer-tax/fee tokens, refunds and reorgs without overcharging.
 - Maintain one shared ledger schema with chain, chain ID, transaction signature/hash, execution/log index, side, input/output assets, verified notional, fee rate, fee amount, fee asset, recipient, collection transaction and explicit accrued/collected/failed/reversed states.
 - Configure fee recipients per network: one Solana address, one Ethereum address and one BSC address. An EVM address may be reused on Ethereum and BSC only after the owner explicitly confirms control and the network setup is validated. Never reuse a Solana address as an EVM address.
-- Make fee denomination configurable per chain (for example, a specifically verified USDC token contract/mint on that chain, or an explicitly selected native asset). Do not assume token symbols identify the same asset across networks; pin exact mint/contract addresses and decimals.
+- Fee denomination is fixed by the owner's explicit instruction: collect in the chain's native asset, not USDC/USDT and not the traded token. Solana trades pay the 1% fee in SOL to the configured Solana recipient; Ethereum trades pay in ETH to the configured Ethereum recipient; BNB Smart Chain trades pay in BNB to the configured BSC recipient. The 1% is calculated on the verified executed trade notional and deducted from the native-asset amount/proceeds within the user-approved trade flow. The exact native-asset atomic amount must be computed with chain-native decimals and verified against the signed transaction. Never silently substitute another asset.
 - Fee collection must be visible and separately itemised from gas, priority fees and router costs. A ledger accrual is not a collected fee. Only mark collected after the fee-transfer transaction reaches the configured confirmation/finality threshold.
 
 ### Multi-chain rollout gates
@@ -100,11 +100,10 @@ The product target is **three-chain trading**, not Solana-only. The current Step
 6. Treat automated trading as a separate later security gate on each chain; passing manual trading tests does not authorize unattended execution.
 
 ### Owner configuration required before live fee collection
-- Solana fee recipient (Solana address).
-- Ethereum fee recipient (EVM address).
-- BSC fee recipient (EVM address; may be the same EVM address as Ethereum only if explicitly confirmed).
-- Fee asset choice for each chain, with exact token mint/contract addresses validated against the selected network. Never request private keys or seed phrases.
-- Explicit approval for any live fee-collection test and production activation.
+- The owner has already supplied the Solana, Ethereum and BSC public receiving addresses; do not ask for them again.
+- The owner has explicitly selected native-asset collection: SOL on Solana, ETH on Ethereum and BNB on BSC. No stablecoin or traded-token denomination choice is outstanding.
+- Implement the fee as part of the user-reviewed transaction flow, with the native fee amount and recipient shown before signing; do not rely on an unrelated later transfer that can be skipped.
+- Never request private keys or seed phrases. Explicit approval is still required before a live-money fee-collection test or production activation.
 
 
 ## Owner-selected fee recipients and buyer extension scope
@@ -135,3 +134,10 @@ The canonical values and environment-variable overrides are recorded in `backend
 - The chain registry must remain extensible; adding a chain must not require rewriting the shared fee ledger, user entitlements or risk-policy domain.
 
 No live fee collection, merge, deployment or real-money trading activation is performed by this configuration change.
+
+
+## Owner clarification — native-asset fee collection (2026-12-21)
+
+The owner clarified that the configured addresses are fee recipients, not a request for an asset-selection step. The agreed commercial rule is 1.00% of each successful BUY and each successful SELL, denominated and paid in the native asset of the traded chain: SOL on Solana, ETH on Ethereum, and BNB on BNB Smart Chain. The matching chain recipient receives that native asset. For example, a 1 SOL trade has a 0.01 SOL HUNTX fee; a 1 ETH trade has a 0.01 ETH HUNTX fee; a 1 BNB trade has a 0.01 BNB HUNTX fee. The fee is calculated from verified executed notional, not guessed from a quote; failed/reverted/unconfirmed trades pay no fee. Network gas and third-party router costs remain separate and itemised. The fee must be included in the transaction the user reviews and signs, not collected by an optional follow-up transfer.
+
+This clarification resolves fee denomination. It does not mean fee transfers or Ethereum/BSC trade adapters are implemented. The current ledger records USD-equivalent accrual only and remains ACCRUED_NOT_COLLECTED; it must be extended to record native atomic fee amount, native asset, recipient, collection transaction and finality state before collection can be claimed. Solana transaction composition and verification must be updated to include and verify the native SOL fee transfer. EVM transaction construction and receipt/log verification must be implemented separately for ETH and BNB. Keep unattended trading disabled until delegated signing and worker safeguards pass their separate release gate.
