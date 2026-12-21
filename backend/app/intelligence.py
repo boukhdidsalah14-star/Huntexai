@@ -6,6 +6,7 @@ promoted to smart-money labels.
 """
 import json
 import os
+import re
 
 
 def risk_summary(report):
@@ -48,7 +49,7 @@ def risk_summary(report):
 
 def configured_smart_wallet_labels(raw=None):
     raw = os.getenv("HUNTX_SMART_WALLET_LABELS_JSON", "") if raw is None else raw
-    if not raw:
+    if not raw or len(raw) > 100000:
         return {}
     try:
         data = json.loads(raw)
@@ -58,8 +59,8 @@ def configured_smart_wallet_labels(raw=None):
         return {}
     # Only public wallet addresses and short human-readable source labels are retained.
     labels = {}
-    for address, label in data.items():
-        if isinstance(address, str) and 32 <= len(address) <= 44 and isinstance(label, str) and label.strip():
+    for address, label in list(data.items())[:5000]:
+        if isinstance(address, str) and re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{32,44}", address) and isinstance(label, str) and label.strip():
             labels[address] = label.strip()[:80]
     return labels
 
