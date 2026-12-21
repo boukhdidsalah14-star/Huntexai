@@ -81,7 +81,9 @@ def safety_gate(t):
         critical.append(f"Liquidity is only ${liquidity:,.0f}.")
 
     drop = _number(t.get("liquidity_drop_percent_1h"))
-    if drop is not None and 0 <= drop <= 100 and drop >= 40:
+    if drop is None or not 0 <= drop <= 100:
+        unverified.append("Liquidity history")
+    elif drop >= 40:
         critical.append(f"Liquidity fell {drop:.0f}% in the last hour.")
     return critical, warnings, unverified
 
