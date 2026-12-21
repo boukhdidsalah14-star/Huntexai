@@ -91,6 +91,13 @@ class ConfirmedTradeFeeLedgerTests(unittest.TestCase):
             self.assertEqual(db.query(m.TradeFeeLedger).count(), 1)
             self.assertEqual(db.query(m.TradeFeeLedger).first().side, "SELL")
 
+    def test_confirmation_rejects_signature_not_bound_to_order(self):
+        with self.assertRaises(Exception):
+            m.confirm_trading_order({"request_id": "fee-request", "signature": "6" * 64}, {"id": "fee-user"})
+        with Session(self.engine) as db:
+            self.assertEqual(db.query(m.TradeFeeLedger).count(), 0)
+            self.assertEqual(db.query(m.TradeRecord).count(), 0)
+
     def test_failed_on_chain_trade_never_accrues_fee(self):
         with mock.patch.object(m, "_solana_rpc", return_value=self._tx(failed=True)):
             with self.assertRaises(Exception):
