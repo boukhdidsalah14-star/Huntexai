@@ -152,7 +152,9 @@ NEON_AUTH_BASE_URL=os.getenv("NEON_AUTH_BASE_URL","").rstrip("/")
 NEON_AUTH_JWKS_URL=os.getenv("NEON_AUTH_JWKS_URL","")
 _jwks=PyJWKClient(NEON_AUTH_JWKS_URL,cache_keys=True) if NEON_AUTH_JWKS_URL else None
 app=FastAPI(title="HUNTX AI API",version="0.2.0")
-from app.ratelimit import RateLimitMiddleware
+from app.ratelimit import RateLimitMiddleware, RequestSizeLimitMiddleware
+# Rate limiting must run before request-body buffering to reject abusive callers early.
+app.add_middleware(RequestSizeLimitMiddleware)
 app.add_middleware(RateLimitMiddleware)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["GET","POST","PUT","PATCH","DELETE","OPTIONS"], allow_headers=["*"])
 @app.get("/")
