@@ -28,6 +28,7 @@ The baseline does not establish that a production real-money trading product is 
    - Validate order ownership, signer, input/output mints, expected side, expected amount and transaction status against the exact order.
    - Make order state transitions atomic and idempotent; handle partial/late confirmations without double records.
    - Add tests for failed, expired, replayed, mismatched-wallet, mismatched-mint, partial-fill and RPC-lag cases.
+   - [Implemented in latest hardening increment] Require explicit signer metadata for the connected wallet and reject a confirmed BUY/SELL whose verified wallet-side input exceeds the amount authorized in the order; regression tests cover missing signer approval and oversized BUY/SELL input.
    - Keep SELL available as a risk-reduction action even when BUY is blocked.
 
 2. **1.00% HUNTX execution fee**
