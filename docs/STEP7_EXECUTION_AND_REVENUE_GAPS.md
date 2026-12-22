@@ -1,5 +1,7 @@
 # Step 7 — Solana Trading & Revenue Implementation Gate
 
+> **Document status:** This file preserves the original Step 7 baseline and historical requirements. Some implementation-state statements below were superseded by later commits. For current implementation and owner blockers, use `docs/HANDOVER_2026-12-22.md`; for current fee transaction mechanics, use `docs/TRADING_AND_FEES.md`. Do not treat this historical baseline as the live status report.
+
 > **Update 2026-12-21:** native-asset fee collection is now implemented (Solana app + backend; ETH/BSC backend only), not yet run with live funds. See `TRADING_AND_FEES.md`. The baseline audit below predates this.
 
 ## Baseline audit (2026-12-21)
