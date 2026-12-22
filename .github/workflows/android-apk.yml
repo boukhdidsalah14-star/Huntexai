@@ -46,19 +46,36 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          p = Path("settings.gradle")
-          s = p.read_text()
+
+          path = Path("settings.gradle")
+          source = path.read_text()
           mirror = 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }'
-          if mirror not in s:
-              lines = s.splitlines()
-              for i, line in enumerate(lines):
-                  if line.strip() == "mavenCentral()":
-                      lines.insert(i + 1, "            " + mirror)
-                      break
-              else:
-                  raise SystemExit("Generated settings.gradle has no Maven Central repository to mirror")
-              p.write_text("\n".join(lines) + "\n")
-          print("Google-hosted Maven Central mirror configured.")
+          if mirror not in source:
+              anchor = source.find("dependencyResolutionManagement")
+              if anchor < 0:
+                  raise SystemExit("Generated settings.gradle has no dependencyResolutionManagement block")
+              repo_start = source.find("repositories", anchor)
+              if repo_start < 0:
+                  raise SystemExit("Generated settings.gradle has no dependency repositories block")
+              brace = source.find("{", repo_start)
+              if brace < 0:
+                  raise SystemExit("Could not locate dependency repositories block")
+              depth = 0
+              close = None
+              for index in range(brace, len(source)):
+                  if source[index] == "{":
+                      depth += 1
+                  elif source[index] == "}":
+                      depth -= 1
+                      if depth == 0:
+                          close = index
+                          break
+              if close is None:
+                  raise SystemExit("Unmatched dependency repositories block")
+              indent = "        "
+              source = source[:close] + indent + mirror + "\\n" + source[close:]
+              path.write_text(source)
+          print("Google-hosted Maven Central mirror configured in dependency repositories.")
           PY
       - name: Decode release keystore (only when the owner has added the signing secrets)
         env:
