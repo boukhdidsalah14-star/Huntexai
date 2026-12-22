@@ -148,6 +148,19 @@ class TradeFeeLedger(Base):
     collected_at=mapped_column(DateTime(timezone=True),nullable=True)
     created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
 
+class WatchlistItem(Base):
+    """Account-scoped persistent watchlist entries; never store private wallet material."""
+    __tablename__="watchlist_items"
+    __table_args__=(UniqueConstraint("user_id","chain_id","token_address",name="uq_watchlist_user_chain_token"),)
+    id=mapped_column(Integer,primary_key=True,autoincrement=True)
+    user_id=mapped_column(String,index=True,nullable=False)
+    chain_id=mapped_column(String,nullable=False)
+    token_address=mapped_column(String,nullable=False)
+    symbol=mapped_column(String,nullable=True)
+    name=mapped_column(String,nullable=True)
+    logo=mapped_column(String,nullable=True)
+    created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+
 class TradeSignalLink(Base):
     """Which saved signal the user acted on. A trade exists only once TradeRecord confirms it."""
     __tablename__="trade_signal_links"
@@ -777,6 +790,57 @@ def my_trade_history(limit:int=100, identity:dict=Depends(current_user)):
                 "closed_at":r.closed_at.isoformat() if r.closed_at else None,
                 "created_at":r.created_at.isoformat() if r.created_at else None})
         return {"ok":True,"count":len(items),"items":items}
+
+
+@app.get("/me/watchlist")
+def get_my_watchlist(identity:dict=Depends(require_standard_access)):
+    with Session(engine) as db:
+        rows=(db.query(WatchlistItem).filter_by(user_id=identity["id"])
+              .order_by(WatchlistItem.created_at.desc()).limit(100).all())
+        return {"ok":True,"count":len(rows),"items":[
+            {"id":r.id,"chain_id":r.chain_id,"token_address":r.token_address,
+             "symbol":r.symbol,"name":r.name,"logo":r.logo,
+             "created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]}
+
+@app.post("/me/watchlist")
+def add_my_watchlist_item(payload:dict=Body(...),identity:dict=Depends(require_standard_access)):
+    chain=str(payload.get("chain_id") or "").strip().lower()
+    token=str(payload.get("token_address") or "").strip()
+    if chain not in {"solana","ethereum","bsc"}:
+        raise HTTPException(400,"chain_id must be solana, ethereum or bsc.")
+    if chain=="solana":
+        if not re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{32,44}",token):
+            raise HTTPException(400,"Enter a valid Solana token address.")
+    elif not re.fullmatch(r"0x[a-fA-F0-9]{40}",token):
+        raise HTTPException(400,"Enter a valid EVM token address.")
+    symbol=str(payload.get("symbol") or "").strip()[:32] or None
+    name=str(payload.get("name") or "").strip()[:100] or None
+    logo=str(payload.get("logo") or "").strip()[:1000] or None
+    if logo and not logo.startswith(("https://","http://")):
+        raise HTTPException(400,"logo must be an HTTP(S) URL.")
+    with Session(engine) as db:
+        existing=db.query(WatchlistItem).filter_by(user_id=identity["id"],chain_id=chain,token_address=token).first()
+        if existing:
+            return {"ok":True,"created":False,"item":{"id":existing.id,"chain_id":existing.chain_id,"token_address":existing.token_address,"symbol":existing.symbol,"name":existing.name,"logo":existing.logo}}
+        count=db.query(WatchlistItem).filter_by(user_id=identity["id"]).count()
+        if count>=100: raise HTTPException(409,"Watchlist limit is 100 tokens.")
+        row=WatchlistItem(user_id=identity["id"],chain_id=chain,token_address=token,symbol=symbol,name=name,logo=logo)
+        db.add(row)
+        try: db.commit()
+        except IntegrityError:
+            db.rollback()
+            row=db.query(WatchlistItem).filter_by(user_id=identity["id"],chain_id=chain,token_address=token).first()
+            if not row: raise HTTPException(409,"Could not save this watchlist item.")
+        else: db.refresh(row)
+        return {"ok":True,"created":True,"item":{"id":row.id,"chain_id":row.chain_id,"token_address":row.token_address,"symbol":row.symbol,"name":row.name,"logo":row.logo}}
+
+@app.delete("/me/watchlist/{item_id}")
+def remove_my_watchlist_item(item_id:int,identity:dict=Depends(require_standard_access)):
+    with Session(engine) as db:
+        row=db.query(WatchlistItem).filter_by(id=item_id,user_id=identity["id"]).first()
+        if not row: raise HTTPException(404,"Watchlist item not found.")
+        db.delete(row); db.commit()
+    return {"ok":True,"deleted":True,"id":item_id}
 
 @app.get("/users/{user_id}/entitlements")
 def get_entitlements(user_id:str, identity: dict = Depends(current_user)):
