@@ -47,19 +47,17 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
 
-          path = Path("settings.gradle")
+          path = Path("build.gradle")
           source = path.read_text()
           mirror = 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }'
           if mirror not in source:
-              anchor = source.find("dependencyResolutionManagement")
-              if anchor < 0:
-                  raise SystemExit("Generated settings.gradle has no dependencyResolutionManagement block")
-              repo_start = source.find("repositories", anchor)
-              if repo_start < 0:
-                  raise SystemExit("Generated settings.gradle has no dependency repositories block")
+              all_projects = source.find("allprojects")
+              repo_start = source.find("repositories", all_projects)
+              if all_projects < 0 or repo_start < 0:
+                  raise SystemExit("Generated root build.gradle has no allprojects repositories block")
               brace = source.find("{", repo_start)
               if brace < 0:
-                  raise SystemExit("Could not locate dependency repositories block")
+                  raise SystemExit("Could not locate allprojects repositories block")
               depth = 0
               close = None
               for index in range(brace, len(source)):
@@ -71,11 +69,10 @@ jobs:
                           close = index
                           break
               if close is None:
-                  raise SystemExit("Unmatched dependency repositories block")
-              indent = "        "
-              source = source[:close] + indent + mirror + "\\n" + source[close:]
+                  raise SystemExit("Unmatched allprojects repositories block")
+              source = source[:close] + "            " + mirror + "\\n" + source[close:]
               path.write_text(source)
-          print("Google-hosted Maven Central mirror configured in dependency repositories.")
+          print("Google-hosted Maven Central mirror configured in root allprojects repositories.")
           PY
       - name: Decode release keystore (only when the owner has added the signing secrets)
         env:
