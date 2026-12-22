@@ -27,7 +27,7 @@ def calculate_execution_fee(notional_usd):
 
 
 def native_fee_atomic(notional_atomic):
-    """1% of a native-asset amount in its smallest unit (lamports or wei), rounded down."""
+    """1% of a native-asset amount in its smallest unit, rounded down."""
     base = int(notional_atomic)
     fee = base * FEE_RATE_BPS // 10000
     if fee <= 0:
@@ -36,10 +36,16 @@ def native_fee_atomic(notional_atomic):
 
 
 def fee_status(fee_atomic, notional_atomic):
-    """COLLECTED only when the on-chain fee is 1% of the executed notional (within 0.1% of the fee)."""
+    """Mark collected only when the verified on-chain amount equals the 1% fee.
+
+    One atomic unit is allowed solely for provider-specific integer rounding.
+    A broad percentage tolerance could label a materially under/over-collected
+    fee as collected, especially for small trades.
+    """
     fee, notional = int(fee_atomic), int(notional_atomic)
     if fee <= 0:
         return "NOT_COLLECTED"
-    if abs(fee * 100 - notional) <= max(200, notional // 1000):
+    expected = native_fee_atomic(notional)
+    if abs(fee - expected) <= 1:
         return "COLLECTED"
     return "COLLECTED_RATE_MISMATCH"
