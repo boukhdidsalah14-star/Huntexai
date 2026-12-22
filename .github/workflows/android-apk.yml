@@ -48,14 +48,17 @@ jobs:
           from pathlib import Path
           p = Path("settings.gradle")
           s = p.read_text()
-          needle = "repositories {"
-          mirror = 'repositories {\\n        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }'
-          if "maven-central.storage-download.googleapis.com" not in s:
-              if needle not in s:
-                  raise SystemExit("Generated Gradle pluginManagement repositories block not found")
-              s = s.replace(needle, mirror, 1)
-              p.write_text(s)
-          print("Google-hosted Maven Central mirror configured before standard repositories.")
+          mirror = 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }'
+          if mirror not in s:
+              lines = s.splitlines()
+              for i, line in enumerate(lines):
+                  if line.strip() == "mavenCentral()":
+                      lines.insert(i + 1, "            " + mirror)
+                      break
+              else:
+                  raise SystemExit("Generated settings.gradle has no Maven Central repository to mirror")
+              p.write_text("\\n".join(lines) + "\\n")
+          print("Google-hosted Maven Central mirror configured.")
           PY
       - name: Decode release keystore (only when the owner has added the signing secrets)
         env:
