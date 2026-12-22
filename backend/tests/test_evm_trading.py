@@ -112,6 +112,14 @@ class EvmFlow(unittest.TestCase):
         order = self.order()
         self.fee = 0
         self.assertEqual(self.send(order)["huntx_fee"]["status"], "NOT_COLLECTED")
+        self.assertIsNone(self.rows()[0].collected_at)
+
+    def test_rate_mismatch_is_never_timestamped_as_collected(self):
+        order = self.order()
+        self.fee = ETH // 100 + 10**14
+        result = self.send(order)
+        self.assertEqual(result["huntx_fee"]["status"], "COLLECTED_RATE_MISMATCH")
+        self.assertIsNone(self.rows()[0].collected_at)
 
     def test_revert_and_wrong_data_record_nothing(self):
         for name, value in (("status", 0), ("data", "0xdead")):
