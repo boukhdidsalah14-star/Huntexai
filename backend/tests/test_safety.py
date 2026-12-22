@@ -6,6 +6,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 import app.main as m
+from fastapi.routing import iter_route_contexts
 from app.ratelimit import RateLimiter
 
 
@@ -77,7 +78,7 @@ class RateLimiterTests(unittest.TestCase):
         self.assertTrue(rl.allow("b", 1, now=2.0))
 
     def test_new_routes_are_registered(self):
-        routes = {(meth, r.path) for r in m.app.routes for meth in (getattr(r, "methods", None) or set())}
+        routes = {(meth, r.path) for r in iter_route_contexts(m.app.routes) for meth in (getattr(r, "methods", None) or set())}
         for expected in [("GET", "/me/trading/emergency-stop"), ("POST", "/me/trading/emergency-stop"), ("GET", "/me/audit-log")]:
             self.assertIn(expected, routes)
 

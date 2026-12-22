@@ -1,23 +1,23 @@
 # HUNTX AI
 
-HUNTX AI is an Ethereum and Solana Android/iOS memecoin research app built with Expo React Native and a FastAPI backend.
+HUNTX AI is a Solana, Ethereum and BNB Smart Chain Android/iOS memecoin research app built with Expo React Native and a FastAPI backend.
 
 ## Current app scope
 
 - Dark interface with purple and light-blue accents.
 - Original spider crawler in `web/spider-crawler.html`; keep this implementation as the source of truth rather than redesigning it.
-- Ethereum mainnet and Solana token discovery and market research, Solana SPL + Token-2022 wallet analysis, on-chain token inspection, account-synced portfolio tracking, global search, and X search.
-- Market charts and token research tools for Ethereum and Solana where provider data is available. Other chains and Ethereum L2s are excluded from Market Intelligence.
+- Ethereum, Solana and BNB Smart Chain token discovery and market research, Solana SPL + Token-2022 wallet analysis, on-chain token inspection, account-synced portfolio tracking, global search, and X search.
+- Market charts and token research tools for Solana, Ethereum and BNB Smart Chain where provider data is available. Other chains and Ethereum L2s are excluded. The token danger scan supports Solana only.
 - Signals screen with selectable 15m, 1h, 4h, and 1d timeframes, scan refresh, and signal history.
 - Auto Trader area with trade history and user-configurable risk settings.
 - Local notifications for supported in-app events; authenticated Expo push-token registration and event dispatch for newly saved premium signals and verified wallet swaps are wired; actual remote delivery still requires EAS project configuration and FCM/APNs credentials.
 - Optional device biometric app lock (Face ID / fingerprint / secure device authentication) backed by the operating system; no face images or biometric templates are collected or stored.
 - Separate HUNTX Command Center with selectable HUNTX Neural, JARVIS-inspired, and Overlord-inspired personas; animated orb or abstract face; text commands; native speech recognition; spoken replies; and English/French/Arabic command-intent recognition.
-- Command Center market briefings read the shared Ethereum + Solana crawler, while token risk evaluation and wallet overview currently support Solana addresses.
-- Trial and paid-feature UI. Billing is not connected yet.
+- Command Center market briefings read the shared Ethereum, Solana and BNB crawler, while token risk evaluation and wallet overview currently support Solana addresses.
+- Trial and paid features. USDC-on-Solana billing is coded but needs merchant settings and a live test.
 - Stage 3 connects live Solana RPC wallet/token data and account-synced portfolio snapshots; see `docs/SOLANA_DATA_STAGE3.md`.
 - Step 6 adds an explainable Solana token danger scan, evidence coverage, top-holder owner resolution where RPC supports it, and explicitly labelled smart-wallet matches; see `docs/STEP6_TOKEN_DANGER_SMART_WALLET.md`.
-- The approved commercial model is hybrid subscription plus a 1.00% HUNTX fee on every successfully executed buy and sell; failed/reverted transactions are not charged. This fee is not live until execution verification and fee-ledger integration are implemented. The multi-chain feature-parity target is Solana, Ethereum, and BNB Smart Chain; see `docs/REVENUE_MODEL_AND_MULTICHAIN_ROADMAP.md`.
+- The approved commercial model is hybrid subscription plus a 1.00% HUNTX fee on every successfully executed buy and sell; failed/reverted transactions are not charged. Fee collection is implemented but has never run with live funds; see `docs/TRADING_AND_FEES.md`. The multi-chain feature-parity target is Solana, Ethereum, and BNB Smart Chain; see `docs/REVENUE_MODEL_AND_MULTICHAIN_ROADMAP.md`.
 
 - Current status, remaining work and owner actions: `docs/HANDOVER_2026-12-22.md`.
 

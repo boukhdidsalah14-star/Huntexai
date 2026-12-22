@@ -24,12 +24,14 @@ TIMEOUT = 9
 _SCAN_CACHE = {"at": 0.0, "payload": None}
 _NETWORK_CACHE = {"at": 0.0, "ids": []}
 _CHART_CACHE = {}
-_SUPPORTED_CHAIN_IDS = {"ethereum", "solana"}
-_FALLBACK_NETWORKS = ["solana", "eth"]
+_CHAIN_ORDER = ["ethereum", "solana", "bsc"]
+_SUPPORTED_CHAIN_IDS = set(_CHAIN_ORDER)
+_GECKO_NETWORK = {"ethereum": "eth", "solana": "solana", "bsc": "bsc"}
+_FALLBACK_NETWORKS = ["solana", "eth", "bsc"]
 
 def _normalise_chain_id(chain_id):
     value = str(chain_id or "").strip().lower()
-    return "ethereum" if value == "eth" else value
+    return {"eth": "ethereum", "bnb": "bsc", "binance-smart-chain": "bsc"}.get(value, value)
 
 def _normalise_chain_filter(chain):
     value = str(chain or "all").strip().lower()
@@ -37,7 +39,7 @@ def _normalise_chain_filter(chain):
         return "all"
     value = _normalise_chain_id(value)
     if value not in _SUPPORTED_CHAIN_IDS:
-        raise HTTPException(400, "HUNTX Market Intelligence supports Ethereum and Solana only.")
+        raise HTTPException(400, "HUNTX Market Intelligence supports Ethereum, Solana and BNB Smart Chain only.")
     return value
 
 def _is_supported_chain(chain_id):
@@ -54,7 +56,7 @@ def _get(path: str):
     return _get_url(BASE + path)
 
 def _discover_networks():
-    """Query the two explicitly supported GeckoTerminal networks on every scan."""
+    """Query the explicitly supported GeckoTerminal networks on every scan."""
     global _NETWORK_CURSOR
     now = time.time()
     ids = list(_FALLBACK_NETWORKS)
@@ -180,9 +182,9 @@ def _score_token(t):
 @router.get("/status")
 def crawler_status():
     return {"ok": True, "crawler": "on-demand-public-source-crawler", "sources": [
-        "DexScreener token profiles, boosts and pair search (filtered to Ethereum and Solana)",
-        "GeckoTerminal newest and trending pools on Ethereum and Solana"
-    ], "supportedChains": ["ethereum", "solana"], "mode": "live scan on request", "lastScan": None}
+        "DexScreener token profiles, boosts and pair search (filtered to Ethereum, Solana and BNB Smart Chain)",
+        "GeckoTerminal newest and trending pools on Ethereum, Solana and BNB Smart Chain"
+    ], "supportedChains": list(_CHAIN_ORDER), "mode": "live scan on request", "lastScan": None}
 
 @router.get("/scan")
 def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: str = Query("")):
@@ -338,7 +340,7 @@ def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: st
         "sourceCount": len([k for k in feeds if k != "_network_directory"]),
         "networkCoverage": {"sampledNetworks": (feeds.get("_network_directory") or {}).get("sampled", []),
                             "discoveredNetworks": (feeds.get("_network_directory") or {}).get("total", 0),
-                            "supportedChains": ["ethereum", "solana"]},
+                            "supportedChains": list(_CHAIN_ORDER)},
         "sourceErrors": errors,
         "count": len(output),
         "tokens": output,
@@ -358,7 +360,7 @@ def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: st
 
 @router.get("/search")
 def research_search(q: str = Query(..., min_length=2, max_length=120), chain: str = Query("all"), limit: int = Query(40, ge=1, le=100)):
-    """Search indexed Ethereum and Solana DEX pools only."""
+    """Search indexed Ethereum, Solana and BNB Smart Chain DEX pools only."""
     chain = _normalise_chain_filter(chain)
     query = q.strip()
     started = time.time()
@@ -472,8 +474,8 @@ def research_search(q: str = Query(..., min_length=2, max_length=120), chain: st
         "count": len(results[:limit]), "sourceCount": len(payloads), "sourceErrors": errors,
         "durationMs": int((time.time()-started)*1000), "scannedAt": datetime.now(timezone.utc).isoformat(),
         "tokens": results[:limit],
-        "networkCoverage": {"supportedChains": ["ethereum", "solana"]},
-        "notice": "Search combines indexed DexScreener pairs and GeckoTerminal pools on Ethereum mainnet and Solana only. It cannot guarantee every token or pool. Scores are heuristic market research, not forecasts or contract security audits."
+        "networkCoverage": {"supportedChains": list(_CHAIN_ORDER)},
+        "notice": "Search combines indexed DexScreener pairs and GeckoTerminal pools on Ethereum mainnet, Solana and BNB Smart Chain only. It cannot guarantee every token or pool. Scores are heuristic market research, not forecasts or contract security audits."
     }
 
 
@@ -729,8 +731,8 @@ def historical_chart(
         raise HTTPException(400, "Invalid chain or pool identifier")
     normalized_chain = _normalise_chain_id(chain_id)
     if normalized_chain not in _SUPPORTED_CHAIN_IDS:
-        raise HTTPException(400, "HUNTX Market Intelligence charts support Ethereum and Solana only.")
-    network = "eth" if normalized_chain == "ethereum" else "solana"
+        raise HTTPException(400, "HUNTX Market Intelligence charts support Ethereum, Solana and BNB Smart Chain only.")
+    network = _GECKO_NETWORK[normalized_chain]
     cache_key = network + ":" + pool_address + ":" + timeframe + ":" + str(limit)
     cached = _CHART_CACHE.get(cache_key)
     if cached and time.time() - cached["at"] < 90:

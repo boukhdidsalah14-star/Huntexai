@@ -35,7 +35,7 @@ def _metric(item, key):
 
 
 def _market_snapshot(category, uid):
-    """Use the shared Ethereum + Solana crawler so Command Center never reports a Solana-only market view."""
+    """Use the shared Ethereum, Solana and BNB crawler so Command Center never reports a Solana-only market view."""
     data = crawlermod.scan(limit=120, chain="all", q="")
     items = list(data.get("tokens") or [])
     if category == "gainers":

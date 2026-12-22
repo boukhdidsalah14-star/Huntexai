@@ -12,7 +12,7 @@ import * as LocalAuthentication from "expo-local-authentication";
 import Constants from "expo-constants";
 import * as Speech from "expo-speech";
 import {ExpoSpeechRecognitionModule,useSpeechRecognitionEvent} from "expo-speech-recognition";
-import { AppState, Platform } from "react-native";
+import { Alert, AppState, Platform } from "react-native";
 import { WebView } from "react-native-webview";
 import CRAWLER_HTML from "./crawlerHtml";
 
@@ -106,6 +106,15 @@ function CommandOrb({identity,avatar,listening,busy,speaking}){
 }
 
 const API="https://huntx-ai-api.onrender.com";
+// Stops this device receiving the signed-out account's alerts. Best effort: sign-out must work offline.
+async function unregisterPush(authToken){
+ try{
+  const pushToken=await AsyncStorage.getItem("huntx_push_token");
+  if(!pushToken||!authToken)return;
+  await fetch(API+"/me/push/register?token="+encodeURIComponent(pushToken),{method:"DELETE",headers:{Authorization:"Bearer "+authToken}});
+  await AsyncStorage.removeItem("huntx_push_token");
+ }catch(error){}
+}
 const CHAIN_LABELS={solana:"SOLANA",ethereum:"ETHEREUM",bsc:"BNB SMART CHAIN"};
 
 // Trading switch, per-chain limits and the ETH/BNB wallet handoff. All limits are enforced by the server.
@@ -173,6 +182,39 @@ function TradingControls({authToken,paid,biometricEnabled,onConfirmIdentity}){
  </View>;
 }
 
+// Price alert levels. The server checks them and only notifies; it never sells.
+function AlertLevels({authToken,paid,trade}){
+ const fields=trade?["stop_loss_pct","take_profit_pct"]:["stop_loss_pct","take_profit_pct","pnl_step_pct"];
+ const labels={stop_loss_pct:"Stop-loss alert % below entry",take_profit_pct:"Take-profit alert % above entry",pnl_step_pct:"P/L update every % (optional)"};
+ const [draft,setDraft]=useState({}),[status,setStatus]=useState("");
+ async function call(path,method="GET",body){
+  const response=await fetch(API+path,{method,headers:{Authorization:"Bearer "+authToken,Accept:"application/json","Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});
+  const data=await response.json();
+  if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:"Request failed");
+  return data;
+ }
+ const asDraft=data=>Object.fromEntries(fields.map(name=>[name,data[name]==null?"":String(data[name])]));
+ useEffect(()=>{
+  setDraft({});setStatus("");
+  if(!authToken||!paid||trade)return;
+  call("/me/alerts/settings").then(data=>setDraft(asDraft(data))).catch(error=>setStatus(String(error.message)));
+ },[authToken,paid,trade?.id]);
+ async function save(){
+  try{
+   const body=Object.fromEntries(fields.map(name=>[name,(draft[name]||"").trim()||null]));
+   await call(trade?"/me/alerts/positions/"+trade.id:"/me/alerts/settings","PUT",body);
+   setStatus("Alert levels saved. Alerts notify you; nothing is sold automatically.");
+  }catch(error){setStatus(String(error.message));}
+ }
+ if(!authToken||!paid)return null;
+ return <View style={[s.statusPanel,{marginTop:10}]}>
+  <Text style={s.statusEyebrow}>{trade?"ALERTS FOR THIS POSITION ONLY":"PRICE ALERTS"}</Text>
+  {fields.map(name=><TextInput key={name} value={draft[name]||""} onChangeText={value=>setDraft(all=>({...all,[name]:value}))} keyboardType="decimal-pad" placeholder={labels[name]} placeholderTextColor="#68839a" style={s.input}/>)}
+  <Pressable style={s.button} onPress={save}><Text style={s.btnText}>SAVE ALERT LEVELS</Text></Pressable>
+  <Text style={s.scanStatus}>{status}</Text>
+ </View>;
+}
+
 function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisableBiometric=async()=>{},onConfirmIdentity=async()=>true}){
  const {phantom,isLoggedIn,addresses,showLoginOptions,logout}=usePhantom();
  const phantomSdkReady=!!process.env.EXPO_PUBLIC_PHANTOM_SDK_KEY;
@@ -228,6 +270,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  const [notificationsEnabled,setNotificationsEnabled]=useState(false),[notificationStatus,setNotificationStatus]=useState("NOTIFICATIONS OFF");
  const [remotePushStatus,setRemotePushStatus]=useState("REMOTE PUSH NOT CONFIGURED");
   const [trialRecommendations,setTrialRecommendations]=useState([]),[trialSignalStatus,setTrialSignalStatus]=useState("TWO DAILY LOCAL-TIME SLOTS · 10:00 AM AND 7:00 PM");
+ const [reauth,setReauth]=useState(false);
  const [authOpen,setAuthOpen]=useState(false),[authUrl,setAuthUrl]=useState("https://huntx-ai-visual-preview.onrender.com/auth.html");
  const [authToken,setAuthToken]=useState(""),[authUser,setAuthUser]=useState(null),[authStatus,setAuthStatus]=useState("Sign in to start your secure 10-day research trial.");
  const [assistantIdentity,setAssistantIdentity]=useState("HUNTX_NEURAL");
@@ -255,6 +298,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
       const response=await fetch("https://huntx-ai-api.onrender.com/me/push/register",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({token:result.data,platform:Platform.OS,prefs:{signals:true,trade_execution:true,trade_failures:true,stop_loss:true,take_profit:true,portfolio_pnl:true,new_launches:true,watchlist:true,system:true}})});
       const data=await response.json();
       if(!response.ok)throw new Error(data.detail||"Push token registration failed");
+      await AsyncStorage.setItem("huntx_push_token",result.data);
       setRemotePushStatus("REMOTE PUSH TOKEN REGISTERED · EXPO FCM / APNS CREDENTIALS STILL REQUIRED");
     }catch(error){setRemotePushStatus("REMOTE PUSH NOT REGISTERED · "+String(error.message||"SETUP REQUIRED").slice(0,120));}
   }
@@ -340,13 +384,21 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
      const message=JSON.parse(event.nativeEvent.data||"{}");
      if(message.type==="authenticated"&&message.token){
        await SecureStore.setItemAsync("huntx_auth_token",message.token);setAuthToken(message.token);
+       await AsyncStorage.removeItem("huntx_reauth_required");setReauth(false);
        setAuthUser(message.user||null);await loadEntitlements(message.token);setAuthOpen(false);
      }else if(message.type==="signed_out"){
+       await unregisterPush(authToken);
        await SecureStore.deleteItemAsync("huntx_auth_token");setAuthToken("");setAuthUser(null);setPaid(false);setTrial(false);setDaysLeft(0);
        setAuthStatus("Signed out. Sign in to access your HUNTX account.");setAuthOpen(false);
      }
    }catch(error){setAuthStatus(String(error.message||"Could not process account session."));}
  }
+ // After "sign in with email" from the lock screen, no saved web session may sign the user back in.
+ useEffect(()=>{AsyncStorage.getItem("huntx_reauth_required").then(value=>{
+   if(value!=="true")return;
+   setReauth(true);setAuthOpen(true);setAuthStatus("App lock was reset. Sign in with your email and password.");
+   Promise.resolve(logout?.()).catch(()=>{});
+ }).catch(()=>{});},[]);
  useEffect(()=>{let alive=true;(async()=>{
    try{const token=await SecureStore.getItemAsync("huntx_auth_token");if(!token)return;
      if(alive){setAuthToken(token);await loadEntitlements(token);}
@@ -551,8 +603,8 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
        if(!item.mint||!(Number(item.amount)>0)||String(item.mint).toLowerCase()===wrappedSol.toLowerCase())continue;
        rows.push({key:"solana:"+String(item.mint).toLowerCase(),chainId:"solana",tokenAddress:item.mint,symbol:item.symbol||item.name||item.mint.slice(0,6),name:item.name||item.symbol||"Solana token",logo:item.logo||null,amount:Number(item.amount),priceUsd:item.priceUsd==null?null:Number(item.priceUsd),change24h:item.change24h==null?null:Number(item.change24h),addedAt:Date.now()});
      }
-     const preservedEthereum=portfolio.filter(item=>String(item.chainId||"").toLowerCase()==="ethereum");
-     const mergedPortfolio=[...preservedEthereum,...rows];
+     const preservedEvm=portfolio.filter(item=>["ethereum","bsc"].includes(String(item.chainId||"").toLowerCase()));
+     const mergedPortfolio=[...preservedEvm,...rows];
      await savePortfolio(mergedPortfolio);
      setWalletData(data);setWalletAddress(address);
      setPortfolioStatus("PHANTOM WALLET SYNCED · "+rows.length+" ASSETS · "+(data.priceState==="PARTIAL"?"PARTIAL ESTIMATE · ":"ESTIMATED VALUE ")+(data.portfolioValueUsd==null?"UNAVAILABLE":"$"+Number(data.portfolioValueUsd).toFixed(2)));
@@ -794,7 +846,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
      setTokens(rows);
      const state=data.cacheHit?"CACHED":(data.dataState||"LIVE");
      const coverage=data.networkCoverage?(data.networkCoverage.sampledNetworks||[]).length+"/"+(data.networkCoverage.discoveredNetworks||"?")+" NETWORKS":"";
-     setCrawlerStatus(state+" "+(spiderQuery.trim()?"TOKEN SEARCH":activeMode==="new"?"NEW-LAUNCH SCAN":"ETHEREUM + SOLANA SCAN")+" · "+rows.length+" TOKENS · "+(data.sourceCount??"")+" FEEDS · "+coverage+" · "+(data.durationMs??"")+"ms");
+     setCrawlerStatus(state+" "+(spiderQuery.trim()?"TOKEN SEARCH":activeMode==="new"?"NEW-LAUNCH SCAN":"ETHEREUM + SOLANA + BNB SCAN")+" · "+rows.length+" TOKENS · "+(data.sourceCount??"")+" FEEDS · "+coverage+" · "+(data.durationMs??"")+"ms");
    }catch(error){
      const message=error.name==="AbortError"?"API request timed out after 45 seconds":String(error.message||"Unknown crawler error");
      setCrawlerStatus("CRAWLER ERROR · "+message);
@@ -999,11 +1051,13 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
   <Text style={s.scanStatus}>{riskSettingsSaved?"RISK PREFERENCES SAVED · "+riskSettingsScope:"Edit your limits, then save them to your account."}</Text>
   <Text style={s.mutedSmall}>The server stores these limits and checks every BUY before preparing a Jupiter order. SELL orders remain available to reduce risk.</Text>
   <TradingControls authToken={authToken} paid={paid} biometricEnabled={biometricEnabled} onConfirmIdentity={onConfirmIdentity}/>
+  <AlertLevels authToken={authToken} paid={paid}/>
   <Text style={s.section}>OPEN POSITIONS & TRADE HISTORY</Text><Text style={s.scanStatus}>{tradeHistoryStatus}</Text>
   <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center",marginBottom:8}}><Text style={s.feature}>ALL TRADE RECORDS</Text><Pressable onPress={()=>loadTradeHistory()}><Text style={{color:"#b8d8ff",fontSize:10,fontWeight:"900"}}>REFRESH</Text></Pressable></View>
   {tradeHistory.map((t,i)=><Pressable key={String(t.id||t.external_id||i)} onPress={()=>{setSelectedTrade(t);setTradeTimeframe("15m")}} style={s.tokenRow}>{t.logo?<Image source={{uri:t.logo}} style={{width:36,height:36,borderRadius:18}}/>:<View style={s.tokenLogo}><Text style={s.check}>◈</Text></View>}<View style={{flex:1}}><Text style={s.feature}>{t.symbol||t.name||"Unknown coin"}</Text><Text style={s.mutedSmall}>{String(t.side||"BUY").toUpperCase()} · {String(t.status||"UNKNOWN").toUpperCase()} · {t.opened_at||t.created_at||"Time unavailable"}</Text><Text style={s.mutedSmall}>Entry {t.entry_price!=null?"$"+Number(t.entry_price).toPrecision(8):"—"} · {t.current_price!=null?"Live $"+Number(t.current_price).toPrecision(8):"Exit "+(t.exit_price!=null?"$"+Number(t.exit_price).toPrecision(8):"OPEN")}</Text></View><View style={{alignItems:"flex-end"}}><Text style={{color:Number(t.status==="OPEN"?t.unrealized_pnl_usd:t.pnl_usd||0)>=0?"#00e6a0":"#ff6680",fontWeight:"900"}}>{t.status==="OPEN"?(t.unrealized_pnl_usd==null?"—":(Number(t.unrealized_pnl_usd)>=0?"+":"")+"$"+Number(t.unrealized_pnl_usd).toFixed(2)):(t.pnl_usd==null?"—":(Number(t.pnl_usd)>=0?"+":"")+"$"+Number(t.pnl_usd).toFixed(2))}</Text><Text style={s.mutedSmall}>{t.status==="OPEN"?(t.market_data_status==="LIVE"?(Number(t.unrealized_pnl_percent)>=0?"+":"")+Number(t.unrealized_pnl_percent).toFixed(2)+"% P/L":"LIVE PRICE N/A"):"REALIZED P/L"}</Text><Text style={s.mutedSmall}>CHART ›</Text></View></Pressable>)}
   {!tradeHistory.length&&<Text style={s.mutedSmall}>No confirmed executions recorded yet. Each real executed position will appear here with its actual entry. No demo trades are shown.</Text>}
   {selectedTrade&&<View style={{marginTop:14,padding:12,borderRadius:13,borderWidth:1,borderColor:"#49377a",backgroundColor:"#040d18"}}><View style={{flexDirection:"row",alignItems:"center"}}><View style={{flex:1}}><Text style={s.h2}>{selectedTrade.symbol||selectedTrade.name||"TRADE CHART"}</Text><Text style={s.mutedSmall}>{selectedTrade.chain_id||selectedTrade.chainId} · {String(selectedTrade.status||"").toUpperCase()}</Text></View><Pressable onPress={()=>setSelectedTrade(null)}><Text style={{color:"#b8d8ff",fontWeight:"900"}}>CLOSE ✕</Text></Pressable></View><Text style={s.mutedSmall}>Recorded entry: {selectedTrade.entry_price!=null?"$"+Number(selectedTrade.entry_price).toPrecision(9):"Not recorded"} · Quantity: {selectedTrade.quantity??"—"}</Text><View style={{flexDirection:"row",flexWrap:"wrap",gap:5,marginTop:10}}>{["1m","5m","15m","30m","1h","4h","12h","1d"].map(f=><Pressable key={f} onPress={()=>setTradeTimeframe(f)} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:7,borderWidth:1,borderColor:tradeTimeframe===f?"#9b72ff":"#24435a",backgroundColor:tradeTimeframe===f?"#33245a":"#071827"}}><Text style={{color:"#d9f6ff",fontSize:10,fontWeight:"900"}}>{f}</Text></Pressable>)}</View><Text style={s.scanStatus}>{tradeChartStatus}</Text><View style={{height:170,marginTop:8,borderRadius:10,backgroundColor:"#100d24",borderWidth:1,borderColor:"#49377a",padding:7,overflow:"hidden"}}>{tradeCandles.length?<View style={{height:154,flexDirection:"row",alignItems:"stretch",justifyContent:"space-between",overflow:"hidden"}}>{tradeCandles.slice(-65).map((c,i,visible)=>{const high=Math.max(...visible.map(x=>Number(x.high)),Number(selectedTrade.entry_price||0)),low=Math.min(...visible.map(x=>Number(x.low)),Number(selectedTrade.entry_price||Infinity)),span=high-low||Math.max(Math.abs(high)*.01,1e-12),y=v=>148-((Number(v)-low)/span)*140,top=Math.min(y(c.open),y(c.close)),body=Math.max(2,Math.abs(y(c.open)-y(c.close))),color=Number(c.close)>=Number(c.open)?"#00e6a0":"#ff5575";return <View key={String(c.time||i)} style={{flex:1,position:"relative",height:150}}><View style={{position:"absolute",left:"48%",top:y(c.high),height:Math.max(1,y(c.low)-y(c.high)),width:1.2,backgroundColor:color}}/><View style={{position:"absolute",left:"20%",top,height:body,width:"60%",backgroundColor:color}}/></View>})}</View>:<Text style={[s.mutedSmall,{textAlign:"center",marginTop:55}]}>{tradeChartStatus||"Waiting for candles…"}</Text>}{Number(selectedTrade.entry_price)>0&&tradeCandles.length>0&&(()=>{const visible=tradeCandles.slice(-65),entry=Number(selectedTrade.entry_price),hi=Math.max(...visible.map(x=>Number(x.high)),entry),lo=Math.min(...visible.map(x=>Number(x.low)),entry),top=7+(1-(entry-lo)/(hi-lo||1))*140;return <View pointerEvents="none" style={{position:"absolute",left:8,right:8,top,borderTopWidth:1,borderStyle:"dashed",borderColor:"#ffcc66"}}/>})()}</View><Text style={s.mutedSmall}>Gold dashed line marks the recorded execution entry. Exit {selectedTrade.exit_price!=null?"$"+Number(selectedTrade.exit_price).toPrecision(9):"still open"} · P/L {selectedTrade.pnl_usd!=null?"$"+Number(selectedTrade.pnl_usd).toFixed(2):"not realised"}.</Text></View>}
+  {selectedTrade&&selectedTrade.status==="OPEN"&&selectedTrade.side==="BUY"&&<AlertLevels key={selectedTrade.id} authToken={authToken} paid={paid} trade={selectedTrade}/>}
   <Text style={s.section}>AUTOMATION SAFETY</Text>
   {["Phantom must approve every transaction","Server checks user risk limits before each BUY order","SELL remains available to reduce exposure","Unattended background execution is disabled"].map(x=><View style={s.row} key={x}><Text style={s.check}>◈</Text><Text style={s.feature}>{x}</Text></View>)}
   <Text style={s.mutedSmall}>BUY risk checks run on the server before an order is prepared. Trade history is written only after Jupiter reports success and Solana confirms the signed transaction. Unattended trading is not enabled.</Text>
@@ -1074,7 +1128,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
     <Text style={{color:"#eaf8ff",fontWeight:"900",letterSpacing:1}}>HUNTX ACCOUNT</Text>
     <Pressable onPress={()=>setAuthOpen(false)}><Text style={{color:"#b8d8ff",fontWeight:"900",padding:8}}>CLOSE</Text></Pressable>
    </View>
-   <WebView source={{uri:authUrl}} javaScriptEnabled domStorageEnabled sharedCookiesEnabled thirdPartyCookiesEnabled originWhitelist={["*"]} onMessage={handleAuthMessage} />
+   <WebView key={reauth?"reauth":"session"} incognito={reauth} source={{uri:authUrl}} javaScriptEnabled domStorageEnabled sharedCookiesEnabled={!reauth} thirdPartyCookiesEnabled originWhitelist={["*"]} onMessage={handleAuthMessage} />
   </SafeAreaView>
  </Modal>
  <View style={s.bottomNav}>
@@ -1133,6 +1187,22 @@ function BiometricGate({children}){
    await SecureStore.deleteItemAsync("huntx_biometric_lock_v1");
    setEnabled(false);setLock(false);
  }
+ // Fallback when biometrics fail: drops the session and local account data, then requires email and password.
+ function resetWithEmail(){
+   Alert.alert("Sign in with email instead?","This signs you out, removes account data saved on this phone and turns the app lock off.",[
+     {text:"Cancel",style:"cancel"},
+     {text:"Sign out",style:"destructive",onPress:async()=>{
+       try{
+         await unregisterPush(await SecureStore.getItemAsync("huntx_auth_token"));
+         await SecureStore.deleteItemAsync("huntx_auth_token");
+         await AsyncStorage.clear();
+         await AsyncStorage.setItem("huntx_reauth_required","true");
+         await SecureStore.deleteItemAsync("huntx_biometric_lock_v1");
+         setEnabled(false);setLock(false);
+       }catch(error){setMessage("Could not sign out safely. The app stays locked.");}
+     }}
+   ]);
+ }
  useEffect(()=>{
    let live=true;
    SecureStore.getItemAsync("huntx_biometric_lock_v1").then(async value=>{
@@ -1151,7 +1221,7 @@ function BiometricGate({children}){
    return()=>sub.remove();
  },[enabled]);
  if(!ready)return <SafeAreaView style={s.root}><View style={{flex:1,justifyContent:"center",alignItems:"center"}}><BrandLogo/><Text style={s.scanStatus}>SECURE DEVICE CHECK…</Text></View></SafeAreaView>;
- if(locked)return <SafeAreaView style={s.root}><View style={{flex:1,justifyContent:"center",alignItems:"center",padding:24}}><BrandLogo/><Text style={[s.h2,{marginTop:28}]}>HUNTX is locked</Text><Text style={[s.muted,{textAlign:"center",marginTop:8}]}>Authenticate with your device to continue. Your biometric data stays with the operating system.</Text><Pressable disabled={busy} style={s.button} onPress={authenticate}><Text style={s.btnText}>{busy?"VERIFYING…":"UNLOCK HUNTX"}</Text></Pressable><Text style={s.scanStatus}>{message}</Text></View></SafeAreaView>;
+ if(locked)return <SafeAreaView style={s.root}><View style={{flex:1,justifyContent:"center",alignItems:"center",padding:24}}><BrandLogo/><Text style={[s.h2,{marginTop:28}]}>HUNTX is locked</Text><Text style={[s.muted,{textAlign:"center",marginTop:8}]}>Authenticate with your device to continue. Your biometric data stays with the operating system.</Text><Pressable disabled={busy} style={s.button} onPress={authenticate}><Text style={s.btnText}>{busy?"VERIFYING…":"UNLOCK HUNTX"}</Text></Pressable><Pressable disabled={busy} onPress={resetWithEmail}><Text style={{color:"#b8d8ff",fontWeight:"900",padding:16}}>SIGN IN WITH EMAIL INSTEAD</Text></Pressable><Text style={s.scanStatus}>{message}</Text></View></SafeAreaView>;
  return typeof children==="function"?children({enabled,enable,disable,authenticate}):children;
 }
 export default function App() {

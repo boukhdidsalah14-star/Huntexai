@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from fastapi.routing import iter_route_contexts
 from app.crawler import _pair_token, _normalise_profile, _score_token
 from app.main import Base, RiskPolicy, TradeIntent, TradeRecord, _risk_guard, _trial_due_slots, _high_priority_trial_signals, app, health
 
@@ -64,7 +65,7 @@ class ApiSmokeTests(unittest.TestCase):
     def test_important_routes_are_registered(self):
         routes = {
             (method, route.path)
-            for route in app.routes
+            for route in iter_route_contexts(app.routes)
             for method in (getattr(route, "methods", None) or set())
         }
         expected = {

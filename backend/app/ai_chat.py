@@ -191,7 +191,7 @@ def _tool(name, description, properties=None):
 
 
 TOOLS = [
-    _tool("get_market_snapshot", "Live Ethereum and Solana DEX tokens: gainers, new listings or trending by volume.",
+    _tool("get_market_snapshot", "Live Ethereum, Solana and BNB Smart Chain DEX tokens: gainers, new listings or trending by volume.",
           {"category": {"type": "string", "enum": ["gainers", "new", "trending"]}}),
     _tool("analyze_token", "Risk and security evaluation of one Solana token mint.", {"mint": {"type": "string"}}),
     _tool("get_wallet", "Public on-chain overview of a wallet address.",

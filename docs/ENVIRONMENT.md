@@ -17,7 +17,7 @@ Never commit values. Set them in the Render dashboard.
 | `PAYMENT_MINT` | no | Token mint accepted (default mainnet USDC). |
 | `RATE_LIMIT_PER_MIN`, `RATE_LIMIT_TRADING_PER_MIN` | no | Defaults 120 and 20. |
 
-Owner setup still required: `EXPO_PUBLIC_EAS_PROJECT_ID` in the mobile build environment, an EAS project with FCM/APNs credentials for remote push delivery, and (if a hosted LLM is later selected) an approved AI provider credential. The app registers device Expo tokens to `/me/push/register`. The backend dispatches notifications for newly saved premium signals and verified wallet swap confirmations. Actual delivery requires EAS project ID and FCM/APNs credentials. Stop-loss/take-profit and periodic portfolio P/L event generation are not yet implemented.
+Owner setup still required: `EXPO_PUBLIC_EAS_PROJECT_ID` in the mobile build environment, an EAS project with FCM/APNs credentials for remote push delivery, and (if a hosted LLM is later selected) an approved AI provider credential. The app registers device Expo tokens to `/me/push/register`. The backend dispatches notifications for newly saved premium signals and verified wallet swap confirmations. Actual delivery requires EAS project ID and FCM/APNs credentials. Stop-loss/take-profit and P/L step alerts run when a scheduler calls `/internal/alerts/run` with `CRON_SECRET` (16+ characters).
 
 ## Payment flow (USDC on Solana, Solana Pay reference)
 1. App calls `POST /billing/invoice` -> receives `reference`, `pay_to`, `amount`.
