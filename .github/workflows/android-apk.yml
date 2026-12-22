@@ -62,7 +62,12 @@ jobs:
           chmod +x ./gradlew
           TASKS="assembleRelease"
           if [ -n "$HUNTX_KEYSTORE_FILE" ]; then TASKS="assembleRelease bundleRelease"; fi
-          ./gradlew $TASKS --no-daemon
+          # Maven mirrors sometimes answer 429; retry before failing the build.
+          for attempt in 1 2 3; do
+            ./gradlew $TASKS --no-daemon && exit 0
+            [ "$attempt" = 3 ] || sleep $((attempt * 60))
+          done
+          exit 1
       - name: Verify APK contains embedded JavaScript bundle
         working-directory: mobile/android
         run: |
