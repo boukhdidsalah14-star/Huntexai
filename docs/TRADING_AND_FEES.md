@@ -7,8 +7,7 @@ Status: implemented and tested with simulated RPC and router responses. **No liv
 2. The user signs it in Phantom. `/me/trading/execute` checks the signature and that the instructions are unchanged (read-only Lighthouse guard instructions are tolerated), claims the order once, and broadcasts.
 3. A trade and a `COLLECTED` ledger row are written only from a **finalized** transaction.
 
-Fee basis: BUY = 1% of the SOL swapped, paid on top. SELL = 1% of the **guaranteed minimum** SOL output (a fixed transfer cannot know the final output), so it is up to the slippage tolerance (1%) below 1% of actual proceeds, never above.
-Charging exactly 1% of actual SELL output needs a custom on-chain program or a wrapped-SOL platform fee. That is an owner decision.
+Fee basis: BUY = 1% of the exact SOL input, paid on top. SELL uses Jupiter's `platformFeeBps=100` against the actual swap output; the fee is routed to the fee wallet's associated WSOL account, simulated before signing, and checked against the finalized WSOL balance delta. This is wrapped SOL rather than an unwrapped native-SOL transfer. The fee wallet's WSOL account must exist and have its rent reserve.
 
 The fee address must already hold the rent-exempt minimum (about 0.00089 SOL), or small trades fail simulation.
 
