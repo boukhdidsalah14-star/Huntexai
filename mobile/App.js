@@ -435,7 +435,8 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  function speakReply(reply,mode){
   if(!assistantVoiceOutput||!reply)return;
   const style=assistantIdentity==="OVERLORD"?{rate:0.9,pitch:0.8}:assistantIdentity==="JARVIS"?{rate:1.0,pitch:0.95}:{rate:1.05,pitch:1.05};
-  Speech.stop();Speech.speak(reply,{language:mode==="AI"?assistantLocale:"en-US",...style,onStart:()=>setAssistantSpeaking(true),onDone:()=>setAssistantSpeaking(false),onStopped:()=>setAssistantSpeaking(false),onError:()=>setAssistantSpeaking(false)});
+  const spoken=mode==="AI"?reply:"Built-in reply, not A I. "+reply;
+  Speech.stop();Speech.speak(spoken.slice(0,3500),{language:mode==="AI"?assistantLocale:"en-US",...style,onStart:()=>setAssistantSpeaking(true),onDone:()=>setAssistantSpeaking(false),onStopped:()=>setAssistantSpeaking(false),onError:()=>setAssistantSpeaking(false)});
  }
  async function loadChatSessions(){
   if(!authToken)return;
@@ -465,7 +466,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
   setAssistantMessages(prev=>[...prev,{role:"user",text:message},{role:"assistant",text:""}]);
   const xhr=new XMLHttpRequest();let seen=0,reply="",finished=false;
   const show=patch=>setAssistantMessages(prev=>prev.length?[...prev.slice(0,-1),{...prev[prev.length-1],...patch}]:prev);
-  const fail=text=>{finished=true;setRetryText(message);setAssistantStatus(text);if(!reply)show({text});};
+  const fail=text=>{finished=true;setRetryText(message);setAssistantStatus(text);show(reply?{mode:"INCOMPLETE"}:{text,mode:"ERROR"});};
   const read=()=>{
    if(xhr.status!==200)return;
    let end;
@@ -494,7 +495,9 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
   xhr.send(JSON.stringify({text:message,identity:assistantIdentity,language:assistantLanguage,session_id:chatSessionId||undefined}));
  }
  async function startAssistantVoice(){
-  try{const permission=await ExpoSpeechRecognitionModule.requestPermissionsAsync();if(!permission.granted){setAssistantStatus("MICROPHONE / SPEECH PERMISSION NOT GRANTED");return;}
+  try{Speech.stop();setAssistantSpeaking(false); // or the microphone hears the assistant
+   if(!ExpoSpeechRecognitionModule.isRecognitionAvailable()){setAssistantStatus("THIS PHONE HAS NO SPEECH RECOGNITION SERVICE · TYPE INSTEAD");return;}
+   const permission=await ExpoSpeechRecognitionModule.requestPermissionsAsync();if(!permission.granted){setAssistantStatus("MICROPHONE / SPEECH PERMISSION NOT GRANTED");return;}
    setAssistantInput("");ExpoSpeechRecognitionModule.start({lang:assistantLocale,interimResults:true,continuous:false,maxAlternatives:1});
   }catch(error){setAssistantStatus("VOICE INPUT UNAVAILABLE · "+String(error.message||"Check the microphone permission"));}
  }
@@ -1033,7 +1036,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
   <ScrollView nestedScrollEnabled style={{maxHeight:310,borderWidth:1,borderColor:"#263858",borderRadius:12,padding:9,backgroundColor:"#050b17"}} contentContainerStyle={{gap:10}}>
    {assistantMessages.map((m,i)=><View key={i} style={{alignSelf:m.role==="user"?"flex-end":"stretch",maxWidth:"94%",padding:11,borderRadius:12,backgroundColor:m.role==="user"?"#252047":"#0a1c2b",borderWidth:1,borderColor:m.role==="user"?"#7255c9":"#1c5063"}}>
     <Text style={{color:m.role==="user"?"#e9ddff":"#d9f7ff",fontSize:12,lineHeight:18}}>{m.text||"…"}</Text>
-    {!!m.mode&&<Text style={{color:"#82a9bf",fontSize:9,marginTop:6}}>{m.mode==="AI"?"AI REPLY":"BUILT-IN REPLY · NOT AI"}</Text>}
+    {m.role==="assistant"&&!!m.mode&&<Text style={{color:m.mode==="AI"?"#82a9bf":"#fbbf24",fontSize:10,fontWeight:"900",marginTop:6}}>{m.mode==="AI"?"AI REPLY":m.mode==="INCOMPLETE"?"INCOMPLETE AI REPLY":m.mode==="ERROR"?"ERROR MESSAGE · NOT AI":"BUILT-IN REPLY · NOT AI"}</Text>}
    </View>)}
   </ScrollView>
   <TextInput value={assistantInput} onChangeText={setAssistantInput} placeholder="Ask for a market briefing, new launches, token risk or wallet analysis…" placeholderTextColor="#68839a" multiline style={[s.input,{minHeight:82,textAlignVertical:"top",marginTop:12}]}/>

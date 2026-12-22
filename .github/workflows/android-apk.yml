@@ -110,6 +110,15 @@ jobs:
           assert not b.count(b"onrender.com/spider-crawler"), "APK still loads the crawler from a remote page"
           print("APK bundle embeds the original crawler; no remote crawler dependency.")
           PY
+      - name: Verify voice permissions in the built APK
+        working-directory: mobile/android
+        run: |
+          AAPT="$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)"
+          "$AAPT" dump xmltree --file AndroidManifest.xml app/build/outputs/apk/release/app-release.apk > /tmp/manifest.txt
+          for k in android.permission.RECORD_AUDIO android.speech.RecognitionService com.google.android.googlequicksearchbox; do
+            grep -q "$k" /tmp/manifest.txt || { echo "Missing from APK manifest: $k"; exit 1; }
+            echo "Present: $k"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: HUNTX-AI-Android-standalone-APK

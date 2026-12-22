@@ -60,6 +60,9 @@ jobs:
           fi
           ditto "$APP_PATH" ../ios-build-output/HUNTX-AI.app
           test -d ../ios-build-output/HUNTX-AI.app
+          for k in NSMicrophoneUsageDescription NSSpeechRecognitionUsageDescription NSFaceIDUsageDescription; do
+            /usr/libexec/PlistBuddy -c "Print :$k" ../ios-build-output/HUNTX-AI.app/Info.plist
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: HUNTX-AI-iOS-Simulator-Build

@@ -11,8 +11,9 @@ import re
 import threading
 import time
 import uuid
+from http.client import HTTPException as HttpProtocolError
 from datetime import datetime, timedelta, timezone
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from fastapi import APIRouter, Body, Depends, HTTPException
@@ -138,7 +139,21 @@ def limits(ent):
             "per_minute": _int_env("AI_REQUESTS_PER_MINUTE", 6)}
 
 
-def reserve(uid, ent, model):
+def max_output_tokens():
+    return _int_env("OPENAI_MAX_OUTPUT_TOKENS", 1500)
+
+
+def reasoning_effort():
+    """Sent as reasoning.effort. Set OPENAI_REASONING_EFFORT=default to omit it for models without it."""
+    value = os.getenv("OPENAI_REASONING_EFFORT", "").strip().lower() or "low"
+    return None if value == "default" else value
+
+
+def estimate_tokens(value):
+    return len(json.dumps(value, default=str)) // 4
+
+
+def reserve(uid, ent, model, input_estimate=0):
     """Counts the request before calling OpenAI, so parallel requests cannot slip past a limit."""
     cap = limits(ent)
     with _reserve_lock:
@@ -152,7 +167,8 @@ def reserve(uid, ent, model):
         if not _minute.allow(uid, cap["per_minute"]):
             raise HTTPException(429, "Too many AI messages. Wait a minute.")
         with Session(m.engine) as db:
-            row = AiUsage(user_id=uid, model=model)
+            # Held against the token limits until settle(); kept if the client disconnects mid-reply.
+            row = AiUsage(user_id=uid, model=model, input_tokens=input_estimate, output_tokens=max_output_tokens())
             db.add(row)
             db.commit()
             return row.id
@@ -261,28 +277,50 @@ class AiUnavailable(Exception):
     pass
 
 
-def _one_round(payload, key, events, sleep):
-    """One model call with retries. Yields text deltas, returns (output_items, usage)."""
+def _error_code(exc):
+    """OpenAI's machine-readable error code, e.g. insufficient_quota. Never the message, which can echo input."""
+    try:
+        error = json.loads(exc.read(20_000).decode("utf-8", "replace")).get("error") or {}
+        return re.sub(r"[^a-z0-9_]", "", str(error.get("code") or error.get("type") or "").lower())[:60]
+    except Exception:
+        return ""
+
+
+def _one_round(payload, key, events, sleep, totals):
+    """One model call with retries. Yields text deltas, returns the output items.
+
+    totals is [input, output, unreported]: unreported is an estimate for a reply that started but never
+    sent its usage, so an interrupted request is still counted.
+    """
     for attempt in range(3):
         sent, items = False, []
         try:
             for event in events(payload, key):
                 kind = event.get("type")
+                totals[2] = estimate_tokens(payload) + payload["max_output_tokens"]
+                if kind in ("response.completed", "response.incomplete", "response.failed"):
+                    usage = (event.get("response") or {}).get("usage") or {}
+                    if usage:
+                        totals[0] += int(usage.get("input_tokens") or 0)
+                        totals[1] += int(usage.get("output_tokens") or 0)
+                        totals[2] = 0
                 if kind in ("response.output_text.delta", "response.refusal.delta"):
                     sent = True
                     yield event.get("delta") or ""
                 elif kind == "response.output_item.done":
                     items.append(event.get("item") or {})
-                elif kind in ("response.completed", "response.incomplete"):
-                    done = event.get("response") or {}
-                    return items or done.get("output") or [], done.get("usage") or {}
+                elif kind == "response.completed":
+                    return items or (event.get("response") or {}).get("output") or []
+                elif kind == "response.incomplete":
+                    raise AiUnavailable("The reply was cut off before it finished (output limit or content filter).")
                 elif kind in ("response.failed", "error"):
                     raise AiUnavailable("OpenAI reported an error.")
             raise AiUnavailable("The reply ended early.")
         except HTTPError as exc:
-            if exc.code not in RETRYABLE or sent or attempt == 2:
-                raise AiUnavailable(f"OpenAI request failed (HTTP {exc.code}).")
-        except (URLError, TimeoutError, ConnectionError, ValueError):
+            code = _error_code(exc)
+            if exc.code not in RETRYABLE or code == "insufficient_quota" or sent or attempt == 2:
+                raise AiUnavailable(f"OpenAI request failed (HTTP {exc.code}{' ' + code if code else ''}).")
+        except (OSError, HttpProtocolError, ValueError):  # network, timeout, truncated or malformed stream
             if sent or attempt == 2:
                 raise AiUnavailable("Could not reach OpenAI.")
         sleep(1.5 * (attempt + 1))
@@ -297,17 +335,17 @@ def converse(history, persona, language, identity, model, totals, events=None, s
                    "input": items, "tools": TOOLS, "stream": True, "store": False,
                    "include": ["reasoning.encrypted_content"],
                    "tool_choice": "auto" if round_number < MAX_TOOL_ROUNDS else "none",
-                   "max_output_tokens": _int_env("OPENAI_MAX_OUTPUT_TOKENS", 1500),
+                   "max_output_tokens": max_output_tokens(),
                    "safety_identifier": hashlib.sha256(identity["id"].encode()).hexdigest()[:32]}
-        stream = _one_round(payload, api_key(), events, sleep)
+        if reasoning_effort():
+            payload["reasoning"] = {"effort": reasoning_effort()}
+        stream = _one_round(payload, api_key(), events, sleep, totals)
         while True:
             try:
                 yield "delta", next(stream)
             except StopIteration as finished:
-                output, usage = finished.value
+                output = finished.value
                 break
-        totals[0] += int(usage.get("input_tokens") or 0)
-        totals[1] += int(usage.get("output_tokens") or 0)
         calls = [item for item in output if item.get("type") == "function_call"]
         if not calls:
             return
@@ -397,7 +435,7 @@ def chat_stream(payload: dict = Body(...), identity: dict = Depends(m.current_us
     with Session(m.engine) as db:
         if session_id:
             _owned(db, session_id, uid)
-    usage_id = reserve(uid, ent, model) if use_ai else None
+    usage_id = reserve(uid, ent, model, estimate_tokens(text) + estimate_tokens(TOOLS)) if use_ai else None
     with Session(m.engine) as db:
         if not session_id:
             session_id = uuid.uuid4().hex
@@ -414,6 +452,8 @@ def chat_stream(payload: dict = Body(...), identity: dict = Depends(m.current_us
             reply = out["speech"]
         except HTTPException as exc:
             reply = exc.detail if isinstance(exc.detail, str) else "I could not complete that."
+        except Exception:
+            reply = "The AI is unavailable and the built-in commands could not complete this either. Try again."
         _save(session_id, uid, "assistant", reply, "BUILT_IN")
         yield _sse("delta", {"text": reply})
         yield _sse("done", {"mode": "BUILT_IN", "reason": reason})
@@ -423,7 +463,7 @@ def chat_stream(payload: dict = Body(...), identity: dict = Depends(m.current_us
         if not use_ai:
             yield from built_in("Stop command." if stop else "AI is not configured on the server.")
             return
-        parts, totals, status = [], [0, 0], "ABORTED"
+        parts, totals, status = [], [0, 0, 0], "ABORTED"
         try:
             for kind, value in converse(history, persona, language, identity, model, totals):
                 if kind == "delta":
@@ -443,7 +483,8 @@ def chat_stream(payload: dict = Body(...), identity: dict = Depends(m.current_us
             else:
                 yield from built_in(str(exc))
         finally:
-            settle(usage_id, totals[0], totals[1], status)
+            if status != "ABORTED":  # an abandoned request keeps its reservation
+                settle(usage_id, totals[0], totals[1] + totals[2], status)
 
     return StreamingResponse(generate(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})

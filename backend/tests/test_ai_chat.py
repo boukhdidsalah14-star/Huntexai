@@ -102,7 +102,7 @@ class ChatTests(RouteCase):
     def test_retries_then_succeeds(self):
         with self.script(http_error(503), reply("ok")), mock.patch.object(chat.time, "sleep"):
             history = [{"role": "user", "content": "x"}]
-            got = list(chat.converse(history, "JARVIS", "en", self.uid, "m", [0, 0], sleep=lambda s: None))
+            got = list(chat.converse(history, "JARVIS", "en", self.uid, "m", [0, 0, 0], sleep=lambda s: None))
         self.assertEqual(got, [("delta", "ok")])
 
     def test_failure_falls_back_and_is_labelled_built_in(self):
