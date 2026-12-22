@@ -1,7 +1,7 @@
 import unittest
 from decimal import Decimal
 
-from app.fee_ledger import calculate_execution_fee, FEE_RATE_BPS
+from app.fee_ledger import calculate_execution_fee, fee_status, native_fee_atomic, FEE_RATE_BPS
 
 
 class ExecutionFeeTests(unittest.TestCase):
@@ -26,6 +26,13 @@ class ExecutionFeeTests(unittest.TestCase):
     def test_rounds_with_fixed_point_decimal_arithmetic(self):
         _, fee = calculate_execution_fee("0.12345678")
         self.assertEqual(fee, Decimal("0.00123457"))
+
+    def test_native_fee_uses_exact_one_percent_atomic_rounding(self):
+        self.assertEqual(native_fee_atomic(10_000_000_001), 100_000_000)
+        self.assertEqual(fee_status(100_000_000, 10_000_000_001), "COLLECTED")
+        self.assertEqual(fee_status(99_000_000, 10_000_000_001), "COLLECTED_RATE_MISMATCH")
+        self.assertEqual(fee_status(101_000_000, 10_000_000_001), "COLLECTED_RATE_MISMATCH")
+        self.assertEqual(fee_status(0, 10_000_000_001), "NOT_COLLECTED")
 
 
 if __name__ == "__main__":
