@@ -57,7 +57,7 @@ jobs:
                       break
               else:
                   raise SystemExit("Generated settings.gradle has no Maven Central repository to mirror")
-              p.write_text("\\n".join(lines) + "\\n")
+              p.write_text("\n".join(lines) + "\n")
           print("Google-hosted Maven Central mirror configured.")
           PY
       - name: Decode release keystore (only when the owner has added the signing secrets)
