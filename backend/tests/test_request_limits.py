@@ -1,3 +1,5 @@
+from app.ratelimit import RequestSizeLimitMiddleware
+import asyncio
 import unittest
 
 from app.ratelimit import (
@@ -93,6 +95,24 @@ class RateLimitPolicyTests(unittest.TestCase):
             self.assertFalse(limiter.allow("active-user", 1, now=12))
             # Expired buckets are reclaimed and new identities can proceed.
             self.assertTrue(limiter.allow("new-user", 1, now=71))
+
+
+
+class ReplayHandoverTests(unittest.TestCase):
+    def test_after_the_body_the_real_channel_is_used(self):
+        messages = [{"type": "http.request", "body": b"{}", "more_body": False}, {"type": "http.disconnect"}]
+        seen = []
+
+        async def receive():
+            return messages.pop(0)
+
+        async def app(scope, inner_receive, send):
+            seen.append(await inner_receive())
+            seen.append(await inner_receive())
+
+        scope = {"type": "http", "method": "POST", "path": "/me/chat/stream", "headers": []}
+        asyncio.run(RequestSizeLimitMiddleware(app)(scope, receive, None))
+        self.assertEqual([m["type"] for m in seen], ["http.request", "http.disconnect"])
 
 
 if __name__ == "__main__":

@@ -103,7 +103,9 @@ class RequestSizeLimitMiddleware:
                 chunk = chunks[index]
                 index += 1
                 return {"type": "http.request", "body": chunk, "more_body": index < len(chunks)}
-            return {"type": "http.request", "body": b"", "more_body": False}
+            # Body replayed: hand over to the real channel. Returning an empty body forever would make
+            # streaming responses, which wait here for a disconnect, spin and freeze the server.
+            return await receive()
 
         await self.app(scope, replay_receive, send)
 
