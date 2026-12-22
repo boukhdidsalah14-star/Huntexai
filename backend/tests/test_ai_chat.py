@@ -8,8 +8,8 @@ from urllib.error import HTTPError
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+import app.main as m  # must load before app.ai_chat, which main imports at its end
 import app.ai_chat as chat
-import app.main as m
 from tests.test_assistant_push import RouteCase
 
 USAGE = {"input_tokens": 10, "output_tokens": 5}
