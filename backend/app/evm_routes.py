@@ -356,7 +356,7 @@ def confirm_evm(user_id, request_id):
                                 side=intent.side, fee_rate_bps=FEE_RATE_BPS, fee_base_usd=Decimal(str(usd)).quantize(Decimal("0.00000001")),
                                 fee_amount_usd=fee_usd, status=status, native_asset=cfg["asset"], fee_amount_atomic=str(fee_wei),
                                 fee_basis_atomic=str(notional), network_fee_atomic=str(gas), fee_recipient=recipient,
-                                finality="finalized", collected_at=now if fee_wei else None))
+                                finality="finalized", collected_at=now if status == "COLLECTED" else None))
         intent.status = "CONFIRMED"
         try:
             db.commit()
