@@ -35,6 +35,12 @@ services:
         sync: false
       - key: PAYMENT_WEBHOOK_SECRET
         sync: false
+      - key: ASSISTANT_LLM_BASE_URL
+        sync: false
+      - key: ASSISTANT_LLM_API_KEY
+        sync: false
+      - key: ASSISTANT_LLM_MODEL
+        sync: false
       - key: CRON_SECRET
         sync: false
       - key: NEON_AUTH_BASE_URL

@@ -8,6 +8,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app import assistant as ai
+from app import assistant_llm as llm
 from app import crawler as crawlermod
 from app import ext_routes as ext
 from app import push as pushmod
@@ -92,7 +93,12 @@ def command(payload: dict = Body(...), identity: dict = Depends(current_user)):
         if intent == "empty":
             out["speech"] = "I did not catch a command."
         elif intent == "unknown":
-            out["speech"] = "I can scan the market, find new launches, analyze a token address, check a wallet address, or show your positions."
+            answer = llm.answer(text, ai.IDENTITIES[persona], language)
+            if answer:
+                out["speech"] = answer
+                out["sources"] = [{"category": "assistant", "state": "GENERATED", "source": "language model, no live data", "fetched_at": None}]
+            else:
+                out["speech"] = "I can scan the market, find new launches, analyze a token address, check a wallet address, or show your positions."
         elif intent == "refuse_trade":
             out["speech"] = "I cannot place trades from voice or chat. Open the Auto Trader or paper trading screen and confirm there."
             out["requires_confirmation"] = True

@@ -142,12 +142,14 @@ def create_evm_order(payload: dict = Body(...), identity: dict = Depends(m.curre
     sell, buy = (NATIVE, token) if side == "BUY" else (token, NATIVE)
     if side == "BUY":
         with Session(m.engine) as db:
-            _, guard = m._risk_guard(db, identity["id"], float(amount) * price)
+            _, guard = m._risk_guard(db, identity["id"], float(amount) * price, chain=chain)
         if not guard["allowed"]:
             raise HTTPException(409, {"message": "Trade blocked by your risk settings.", "risk": guard})
+    with Session(m.engine) as db:
+        slippage_bps = m._chain_slippage_bps(db, identity["id"], chain)
     try:
         quote = _zerox({"chainId": cfg["chain_id"], "sellToken": sell, "buyToken": buy, "sellAmount": str(atomic),
-                        "taker": wallet, "slippagePpm": 10000, "swapFeeRecipient": recipient,
+                        "taker": wallet, "slippagePpm": slippage_bps * 100, "swapFeeRecipient": recipient,
                         "swapFeeBps": FEE_RATE_BPS, "swapFeeToken": NATIVE})
         if not quote.get("liquidityAvailable"):
             raise ValueError("no liquidity")
@@ -186,7 +188,7 @@ def create_evm_order(payload: dict = Body(...), identity: dict = Depends(m.curre
     amount_usd = float(Decimal(out_native) / WEI * Decimal(str(price)))
     with Session(m.engine) as db:
         if side == "BUY":  # Re-check in the same transaction that reserves the slot.
-            _, guard = m._risk_guard(db, identity["id"], amount_usd)
+            _, guard = m._risk_guard(db, identity["id"], amount_usd, chain=chain)
             if not guard["allowed"]:
                 raise HTTPException(409, {"message": "Trade blocked by your risk settings.", "risk": guard})
         if signal_id:

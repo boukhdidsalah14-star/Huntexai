@@ -4,7 +4,7 @@ import * as ExpoLinking from "expo-linking";
 import {PhantomProvider,usePhantom} from "@phantom/react-native-wallet-sdk";
 import {VersionedTransaction} from "@solana/web3.js";
 import React,{useState,useEffect,useRef} from "react";
-import {SafeAreaView,ScrollView,View,Text,Image,Pressable,TextInput,Linking,BackHandler,StyleSheet,Animated,Easing,Modal} from "react-native";
+import {SafeAreaView,ScrollView,View,Text,Image,Pressable,TextInput,Linking,BackHandler,StyleSheet,Animated,Easing,Modal,Share} from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 import * as Notifications from "expo-notifications";
@@ -105,7 +105,75 @@ function CommandOrb({identity,avatar,listening,busy,speaking}){
  </View>;
 }
 
-function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisableBiometric=async()=>{}}){
+const API="https://huntx-ai-api.onrender.com";
+const CHAIN_LABELS={solana:"SOLANA",ethereum:"ETHEREUM",bsc:"BNB SMART CHAIN"};
+
+// Trading switch, per-chain limits and the ETH/BNB wallet handoff. All limits are enforced by the server.
+function TradingControls({authToken,paid,biometricEnabled,onConfirmIdentity}){
+ const [stopped,setStopped]=useState(null),[chains,setChains]=useState({}),[status,setStatus]=useState("");
+ const [chain,setChain]=useState("ethereum"),[token,setToken]=useState(""),[amount,setAmount]=useState(""),[busy,setBusy]=useState(false);
+ async function call(path,method="GET",body){
+  const response=await fetch(API+path,{method,headers:{Authorization:"Bearer "+authToken,Accept:"application/json","Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});
+  const data=await response.json();
+  if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:(data.detail?.message||"Request failed"));
+  return data;
+ }
+ async function load(){
+  try{
+   const stop=await call("/me/trading/emergency-stop");setStopped(!!stop.active);
+   if(!paid)return;
+   const data=await call("/me/risk-settings/chains");
+   setChains(Object.fromEntries(data.chains.map(c=>[c.chain,{enabled:c.enabled,max:c.max_trade_usd==null?"":String(c.max_trade_usd),slip:c.max_slippage_bps==null?"":String(c.max_slippage_bps/100)}])));
+  }catch(error){setStatus(String(error.message));}
+ }
+ useEffect(()=>{setStopped(null);setChains({});if(authToken)load();},[authToken,paid]);
+ async function setStop(active){
+  try{
+   if(!active&&biometricEnabled&&!(await onConfirmIdentity())){setStatus("Verification not completed. Trading stays stopped.");return}
+   await call("/me/trading/emergency-stop","POST",{active});setStopped(active);setStatus(active?"New buys are blocked. Sells stay available.":"Buys are enabled again.");
+  }catch(error){setStatus(String(error.message));}
+ }
+ const edit=(name,patch)=>setChains(all=>({...all,[name]:{...all[name],...patch}}));
+ async function saveChain(name){
+  const c=chains[name];
+  const bps=c.slip.trim()===""?null:Math.round(Number(c.slip)*100);
+  if(bps!==null&&!Number.isFinite(bps)){setStatus("Enter slippage as a percentage, for example 1 or 2.5.");return}
+  try{await call("/me/risk-settings/chains/"+name,"PUT",{enabled:c.enabled,max_trade_usd:c.max.trim()||null,max_slippage_bps:bps});setStatus(CHAIN_LABELS[name]+" settings saved.");}
+  catch(error){setStatus(String(error.message));}
+ }
+ async function openSigningPage(side){
+  setBusy(true);
+  try{
+   if(biometricEnabled&&!(await onConfirmIdentity())){setStatus("Verification not completed. No link was created.");return}
+   const session=await call("/me/trading/evm/session","POST",{chain,side,token_address:token.trim(),amount:amount.trim()});
+   await Share.share({message:API+session.path});
+   setStatus("Open this link in your wallet app's browser (MetaMask or Trust Wallet) within 10 minutes. Do not send it to anyone else.");
+  }catch(error){setStatus(String(error.message));}
+  finally{setBusy(false);}
+ }
+ if(!authToken)return <Text style={s.mutedSmall}>Sign in to use the trading switch and per-chain limits.</Text>;
+ return <View>
+  <Text style={s.section}>TRADING SWITCH</Text>
+  <Pressable disabled={stopped===null} onPress={()=>setStop(!stopped)} style={[s.button,{opacity:stopped===null?0.45:1,backgroundColor:stopped?"#6d263e":"#9b72ff"}]}><Text style={[s.btnText,stopped&&{color:"#ffe4ea"}]}>{stopped===null?"CHECKING…":stopped?"BUYING STOPPED · TAP TO ENABLE":"BUYING ENABLED · TAP TO STOP"}</Text></Pressable>
+  {paid&&Object.keys(chains).map(name=><View key={name} style={[s.statusPanel,{marginTop:10}]}>
+   <Pressable onPress={()=>edit(name,{enabled:!chains[name].enabled})}><Text style={s.feature}>{CHAIN_LABELS[name]} · {chains[name].enabled?"ON":"OFF"} (tap to change)</Text></Pressable>
+   <TextInput value={chains[name].max} onChangeText={v=>edit(name,{max:v})} keyboardType="decimal-pad" placeholder="Max USD per trade (empty = global limit)" placeholderTextColor="#68839a" style={s.input}/>
+   <TextInput value={chains[name].slip} onChangeText={v=>edit(name,{slip:v})} keyboardType="decimal-pad" placeholder="Slippage % (empty = 1%)" placeholderTextColor="#68839a" style={s.input}/>
+   <Pressable style={s.button} onPress={()=>saveChain(name)}><Text style={s.btnText}>SAVE {CHAIN_LABELS[name]}</Text></Pressable>
+  </View>)}
+  {paid&&<View style={[s.statusPanel,{marginTop:10}]}>
+   <Text style={s.statusEyebrow}>ETHEREUM + BNB · SIGN IN YOUR OWN WALLET</Text>
+   <View style={{flexDirection:"row",gap:8,marginTop:8}}>{["ethereum","bsc"].map(name=><Pressable key={name} onPress={()=>setChain(name)} style={{paddingVertical:8,paddingHorizontal:12,borderRadius:8,borderWidth:1,borderColor:chain===name?"#8b5cf6":"#29415a"}}><Text style={s.feature}>{CHAIN_LABELS[name]}</Text></Pressable>)}</View>
+   <TextInput value={token} onChangeText={setToken} autoCapitalize="none" autoCorrect={false} placeholder="Token contract address (0x…)" placeholderTextColor="#68839a" style={s.input}/>
+   <TextInput value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="BUY: ETH/BNB to spend · SELL: token quantity" placeholderTextColor="#68839a" style={s.input}/>
+   <Pressable disabled={busy} style={s.button} onPress={()=>openSigningPage("BUY")}><Text style={s.btnText}>CREATE BUY LINK</Text></Pressable>
+   <Pressable disabled={busy} style={[s.button,{marginTop:6,backgroundColor:"#18344a"}]} onPress={()=>openSigningPage("SELL")}><Text style={[s.btnText,{color:"#d9f7ff"}]}>CREATE SELL LINK</Text></Pressable>
+  </View>}
+  <Text style={s.scanStatus}>{status}</Text>
+ </View>;
+}
+
+function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisableBiometric=async()=>{},onConfirmIdentity=async()=>true}){
  const {phantom,isLoggedIn,addresses,showLoginOptions,logout}=usePhantom();
  const phantomSdkReady=!!process.env.EXPO_PUBLIC_PHANTOM_SDK_KEY;
  const [tradeTokenMint,setTradeTokenMint]=useState("");
@@ -261,7 +329,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  },[activeTab,paid,authToken]);
  async function loadEntitlements(token){
    const response=await fetch("https://huntx-ai-api.onrender.com/me/entitlements",{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});
-   const data=await response.json();if(!response.ok)throw new Error(data.detail||"Could not verify account access.");
+   const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.detail||"Could not verify account access."),{status:response.status});
    setPaid(!!data.paid);setTrial(!!data.trial_active);setDaysLeft(Math.ceil(Number(data.trial_days||0)));
    setAuthUser({id:data.id,email:data.email});setAuthStatus(data.paid?"PREMIUM SUBSCRIPTION ACTIVE":data.trial_active?"RESEARCH TRIAL ACTIVE":"TRIAL ENDED · PREMIUM REQUIRED");
    return data;
@@ -281,7 +349,9 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  useEffect(()=>{let alive=true;(async()=>{
    try{const token=await SecureStore.getItemAsync("huntx_auth_token");if(!token)return;
      if(alive){setAuthToken(token);await loadEntitlements(token);}
-   }catch(error){if(alive){await SecureStore.deleteItemAsync("huntx_auth_token");setAuthToken("");setAuthUser(null);setPaid(false);setTrial(false);setDaysLeft(0);setAuthStatus("Your session expired. Sign in again.");}}
+   }catch(error){if(!alive)return;
+     if(error.status!==401){setAuthStatus("Could not reach HUNTX to verify your account. Reopen the app when you are online.");return;}
+     await SecureStore.deleteItemAsync("huntx_auth_token");setAuthToken("");setAuthUser(null);setPaid(false);setTrial(false);setDaysLeft(0);setAuthStatus("Your session expired. Sign in again.");}
  })();return()=>{alive=false}},[]);
  useEffect(()=>{AsyncStorage.getItem("huntx_portfolio_v1").then(raw=>{if(raw){const parsed=JSON.parse(raw);if(Array.isArray(parsed))setPortfolio(parsed)}}).catch(()=>{});},[]);
  useEffect(()=>{AsyncStorage.getItem("huntx_risk_settings_v2").then(raw=>{if(!raw)return;const v=JSON.parse(raw);if(Number.isFinite(v.maxTradeUsd)&&v.maxTradeUsd>0)setMaxTradeUsd(v.maxTradeUsd);if(Number.isInteger(v.maxOpenPositions)&&v.maxOpenPositions>=1)setMaxOpenPositions(v.maxOpenPositions);if(Number.isFinite(v.dailyLossLimitUsd)&&v.dailyLossLimitUsd>0)setDailyLossLimitUsd(v.dailyLossLimitUsd);if(Number.isFinite(v.dailyProfitTargetUsd)&&v.dailyProfitTargetUsd>0)setDailyProfitTargetUsd(v.dailyProfitTargetUsd);}).catch(()=>{});},[]);
@@ -556,6 +626,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
    if(side==="SELL"&&(!(Number(tradeTokenAmount)>0)||!Number.isFinite(Number(tradeTokenAmount)))){setTradeOrderStatus("Enter a positive token amount to sell.");return}
    setTradeOrderBusy(true);setTradeOrderStatus("Checking account entitlement, wallet balance and server risk limits…");
    let pendingRequestId="";let executionSubmitted=false;
+   if(biometricEnabled&&!(await onConfirmIdentity())){setTradeOrderStatus("Verification not completed. No order was created.");setTradeOrderBusy(false);return}
    try{
      const headers={Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"};
      const orderResponse=await fetch("https://huntx-ai-api.onrender.com/me/trading/order",{method:"POST",headers,body:JSON.stringify({wallet_address:walletAddress,token_mint:tradeTokenMint.trim(),side,amount_usd:side==="BUY"?Number(tradeAmountUsd):undefined,token_amount:side==="SELL"?Number(tradeTokenAmount):undefined})});
@@ -877,6 +948,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
   <Pressable style={[s.button,{marginTop:4}]} onPress={saveRiskDraft}><Text style={s.btnText}>SAVE MY RISK LIMITS</Text></Pressable>
   <Text style={s.scanStatus}>{riskSettingsSaved?"RISK PREFERENCES SAVED · "+riskSettingsScope:"Edit your limits, then save them to your account."}</Text>
   <Text style={s.mutedSmall}>The server stores these limits and checks every BUY before preparing a Jupiter order. SELL orders remain available to reduce risk.</Text>
+  <TradingControls authToken={authToken} paid={paid} biometricEnabled={biometricEnabled} onConfirmIdentity={onConfirmIdentity}/>
   <Text style={s.section}>OPEN POSITIONS & TRADE HISTORY</Text><Text style={s.scanStatus}>{tradeHistoryStatus}</Text>
   <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center",marginBottom:8}}><Text style={s.feature}>ALL TRADE RECORDS</Text><Pressable onPress={()=>loadTradeHistory()}><Text style={{color:"#b8d8ff",fontSize:10,fontWeight:"900"}}>REFRESH</Text></Pressable></View>
   {tradeHistory.map((t,i)=><Pressable key={String(t.id||t.external_id||i)} onPress={()=>{setSelectedTrade(t);setTradeTimeframe("15m")}} style={s.tokenRow}>{t.logo?<Image source={{uri:t.logo}} style={{width:36,height:36,borderRadius:18}}/>:<View style={s.tokenLogo}><Text style={s.check}>◈</Text></View>}<View style={{flex:1}}><Text style={s.feature}>{t.symbol||t.name||"Unknown coin"}</Text><Text style={s.mutedSmall}>{String(t.side||"BUY").toUpperCase()} · {String(t.status||"UNKNOWN").toUpperCase()} · {t.opened_at||t.created_at||"Time unavailable"}</Text><Text style={s.mutedSmall}>Entry {t.entry_price!=null?"$"+Number(t.entry_price).toPrecision(8):"—"} · {t.current_price!=null?"Live $"+Number(t.current_price).toPrecision(8):"Exit "+(t.exit_price!=null?"$"+Number(t.exit_price).toPrecision(8):"OPEN")}</Text></View><View style={{alignItems:"flex-end"}}><Text style={{color:Number(t.status==="OPEN"?t.unrealized_pnl_usd:t.pnl_usd||0)>=0?"#00e6a0":"#ff6680",fontWeight:"900"}}>{t.status==="OPEN"?(t.unrealized_pnl_usd==null?"—":(Number(t.unrealized_pnl_usd)>=0?"+":"")+"$"+Number(t.unrealized_pnl_usd).toFixed(2)):(t.pnl_usd==null?"—":(Number(t.pnl_usd)>=0?"+":"")+"$"+Number(t.pnl_usd).toFixed(2))}</Text><Text style={s.mutedSmall}>{t.status==="OPEN"?(t.market_data_status==="LIVE"?(Number(t.unrealized_pnl_percent)>=0?"+":"")+Number(t.unrealized_pnl_percent).toFixed(2)+"% P/L":"LIVE PRICE N/A"):"REALIZED P/L"}</Text><Text style={s.mutedSmall}>CHART ›</Text></View></Pressable>)}
@@ -1025,15 +1097,15 @@ function BiometricGate({children}){
  },[enabled]);
  if(!ready)return <SafeAreaView style={s.root}><View style={{flex:1,justifyContent:"center",alignItems:"center"}}><BrandLogo/><Text style={s.scanStatus}>SECURE DEVICE CHECK…</Text></View></SafeAreaView>;
  if(locked)return <SafeAreaView style={s.root}><View style={{flex:1,justifyContent:"center",alignItems:"center",padding:24}}><BrandLogo/><Text style={[s.h2,{marginTop:28}]}>HUNTX is locked</Text><Text style={[s.muted,{textAlign:"center",marginTop:8}]}>Authenticate with your device to continue. Your biometric data stays with the operating system.</Text><Pressable disabled={busy} style={s.button} onPress={authenticate}><Text style={s.btnText}>{busy?"VERIFYING…":"UNLOCK HUNTX"}</Text></Pressable><Text style={s.scanStatus}>{message}</Text></View></SafeAreaView>;
- return typeof children==="function"?children({enabled,enable,disable}):children;
+ return typeof children==="function"?children({enabled,enable,disable,authenticate}):children;
 }
 export default function App() {
  return (
   <StartupErrorBoundary>
    <BiometricGate>
-    {({ enabled, enable, disable }) => (
+    {({ enabled, enable, disable, authenticate }) => (
      <PhantomProvider config={phantomConfig}>
-      <AppContent biometricEnabled={enabled} onEnableBiometric={enable} onDisableBiometric={disable}/>
+      <AppContent biometricEnabled={enabled} onEnableBiometric={enable} onDisableBiometric={disable} onConfirmIdentity={authenticate}/>
      </PhantomProvider>
     )}
    </BiometricGate>

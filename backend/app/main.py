@@ -38,6 +38,14 @@ class RiskPolicy(Base):
     # True only once the user saved these values; older auto-created default rows are ignored.
     user_configured=mapped_column(Boolean,nullable=True,default=False)
     updated_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),onupdate=lambda:datetime.now(timezone.utc))
+class ChainRiskSetting(Base):
+    """Optional per-chain limits. No row, or an empty value, means only the global limits apply."""
+    __tablename__="chain_risk_settings"
+    user_id=mapped_column(String,primary_key=True)
+    chain=mapped_column(String,primary_key=True)
+    enabled=mapped_column(Boolean,nullable=False,default=True)
+    max_trade_usd=mapped_column(Float,nullable=True)
+    max_slippage_bps=mapped_column(Integer,nullable=True)
 class TradeIntent(Base):
     __tablename__="trade_intents"
     id=mapped_column(Integer,primary_key=True,autoincrement=True)
@@ -327,13 +335,18 @@ def _high_priority_trial_signals(payload):
             continue
         if item.get("riskFlags"):
             continue
-        token_key=str(item.get("chainId") or "")+":"+str(item.get("tokenAddress") or item.get("id") or item.get("symbol") or "")
+        token_key=_trial_token_key(item)
         if token_key in seen_tokens:
             continue
         seen_tokens.add(token_key)
         eligible.append(item)
     eligible.sort(key=lambda x:(float(x.get("liquidityUsd") or 0),float(x.get("volume24h") or 0)),reverse=True)
-    return eligible[:2]
+    return eligible
+
+TRIAL_REPEAT_WINDOW_DAYS=3
+
+def _trial_token_key(item):
+    return str(item.get("chainId") or "")+":"+str(item.get("tokenAddress") or item.get("id") or item.get("symbol") or "")
 
 @app.get("/me/trial/recommendations")
 def my_trial_recommendations(timezone_name:str=Query("UTC",alias="timezone",max_length=80),identity:dict=Depends(current_user)):
@@ -357,15 +370,18 @@ def my_trial_recommendations(timezone_name:str=Query("UTC",alias="timezone",max_
         if any(slot not in existing_by_slot for slot in due):
             from app.crawler import live_technical_signals
             scanned=live_technical_signals(limit=30,timeframe="1h",min_liquidity_usd=50000,min_volume_24h=50000,premium_user="trial")
-            picks=_high_priority_trial_signals(scanned)
-        for slot_index,slot in enumerate(due):
+            since=(local_now.date()-timedelta(days=TRIAL_REPEAT_WINDOW_DAYS-1)).isoformat()
+            recent=db.query(TrialSignalDelivery).filter(TrialSignalDelivery.user_id==identity["id"],TrialSignalDelivery.local_date>=since).all()
+            already={_trial_token_key(json.loads(row.signal_json)) for row in recent}
+            picks=[item for item in _high_priority_trial_signals(scanned) if _trial_token_key(item) not in already]
+        for slot in due:
             existing=existing_by_slot.get(slot)
             if existing:
                 delivered.append({"slot":slot,"timezone":timezone_name,"signal":json.loads(existing.signal_json),"already_delivered":True})
                 continue
-            if slot_index>=len(picks):
+            if not picks:
                 continue
-            signal=picks[slot_index]
+            signal=picks.pop(0)
             delivery=TrialSignalDelivery(user_id=identity["id"],local_date=local_now.date().isoformat(),slot=slot,timezone_name=timezone_name,signal_json=json.dumps(signal))
             db.add(delivery)
             try:
@@ -440,6 +456,57 @@ def update_my_risk_settings(payload:dict=Body(...),identity:dict=Depends(current
         db.refresh(policy)
         return {"ok":True,"settings":_risk_payload(policy)}
 
+TRADING_CHAINS=("solana","ethereum","bsc")
+DEFAULT_SLIPPAGE_BPS=100
+MIN_SLIPPAGE_BPS,MAX_SLIPPAGE_BPS=1,5000
+
+def _chain_payload(chain,row):
+    return {"chain":chain,"enabled":row.enabled if row else True,"max_trade_usd":row.max_trade_usd if row else None,
+            "max_slippage_bps":row.max_slippage_bps if row else None,"default_slippage_bps":DEFAULT_SLIPPAGE_BPS}
+
+def _chain_slippage_bps(db,user_id,chain):
+    row=db.get(ChainRiskSetting,(user_id,chain))
+    return row.max_slippage_bps if row and row.max_slippage_bps else DEFAULT_SLIPPAGE_BPS
+
+@app.get("/me/risk-settings/chains")
+def get_chain_settings(identity:dict=Depends(current_user)):
+    with Session(engine) as db:
+        _premium_user(db,identity["id"])
+        return {"ok":True,"chains":[_chain_payload(c,db.get(ChainRiskSetting,(identity["id"],c))) for c in TRADING_CHAINS]}
+
+@app.put("/me/risk-settings/chains/{chain}")
+def update_chain_settings(chain:str,payload:dict=Body(...),identity:dict=Depends(current_user)):
+    """Replaces this chain's settings. A missing or empty limit clears it."""
+    if chain not in TRADING_CHAINS:
+        raise HTTPException(400,"Chain must be solana, ethereum or bsc.")
+    enabled=payload.get("enabled",True)
+    if not isinstance(enabled,bool):
+        raise HTTPException(400,"'enabled' must be true or false.")
+    max_trade,slippage=payload.get("max_trade_usd"),payload.get("max_slippage_bps")
+    try:
+        if max_trade not in (None,""):
+            max_trade=float(max_trade)
+            if not math.isfinite(max_trade) or not 0<max_trade<=MAX_RISK_USD: raise ValueError
+        else: max_trade=None
+        if slippage not in (None,""):
+            number=float(slippage)
+            if not number.is_integer() or not MIN_SLIPPAGE_BPS<=number<=MAX_SLIPPAGE_BPS: raise ValueError
+            slippage=int(number)
+        else: slippage=None
+    except (TypeError,ValueError,OverflowError):
+        raise HTTPException(400,f"Use a positive USD maximum and whole slippage basis points from {MIN_SLIPPAGE_BPS} to {MAX_SLIPPAGE_BPS}.")
+    with Session(engine) as db:
+        _premium_user(db,identity["id"])
+        row=db.get(ChainRiskSetting,(identity["id"],chain))
+        if not row:
+            row=ChainRiskSetting(user_id=identity["id"],chain=chain)
+            db.add(row)
+        row.enabled,row.max_trade_usd,row.max_slippage_bps=enabled,max_trade,slippage
+        db.commit()
+        result=_chain_payload(chain,row)
+    _audit(identity["id"],"CHAIN_SETTINGS_UPDATED",result)
+    return {"ok":True,"settings":result}
+
 @app.get("/me/trading/check")
 def check_trade_risk(amount_usd:float=0,identity:dict=Depends(current_user)):
     if not math.isfinite(amount_usd) or amount_usd<=0:
@@ -498,7 +565,7 @@ def _sol_usd_price():
     if not math.isfinite(price) or price<=0: raise RuntimeError("Could not verify live SOL/USD price.")
     return price
 
-def _risk_guard(db,user_id,amount_usd,exclude_request_id=None):
+def _risk_guard(db,user_id,amount_usd,exclude_request_id=None,chain=None):
     policy=_configured_risk(db,user_id,lock=True)
     if not policy:
         reasons=["RISK_LIMITS_NOT_CONFIGURED"]+(["EMERGENCY_STOP_ACTIVE"] if _emergency_stop_active(db,user_id) else [])
@@ -519,6 +586,9 @@ def _risk_guard(db,user_id,amount_usd,exclude_request_id=None):
     reasons=[]
     if _emergency_stop_active(db,user_id): reasons.append("EMERGENCY_STOP_ACTIVE")
     if amount_usd>policy.max_trade_usd: reasons.append("TRADE_AMOUNT_EXCEEDS_USER_LIMIT")
+    setting=db.get(ChainRiskSetting,(user_id,chain)) if chain else None
+    if setting and not setting.enabled: reasons.append("CHAIN_TRADING_DISABLED")
+    if setting and setting.max_trade_usd and amount_usd>setting.max_trade_usd: reasons.append("TRADE_AMOUNT_EXCEEDS_CHAIN_LIMIT")
     if open_count+pending>=policy.max_open_positions: reasons.append("MAX_OPEN_POSITIONS_REACHED")
     if realised<=-policy.daily_loss_limit_usd: reasons.append("DAILY_LOSS_LIMIT_REACHED")
     if realised>=policy.daily_profit_target_usd: reasons.append("DAILY_PROFIT_TARGET_REACHED")

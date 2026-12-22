@@ -151,7 +151,7 @@ def create_trading_order(payload: dict = Body(...), identity: dict = Depends(m.c
         if not amount.is_finite() or amount <= 0:
             raise HTTPException(400, "Buy amount must be positive.")
         with Session(m.engine) as db:
-            _, guard = m._risk_guard(db, identity["id"], float(amount))
+            _, guard = m._risk_guard(db, identity["id"], float(amount), chain="solana")
             if not guard["allowed"]:
                 raise HTTPException(409, {"message": "Trade blocked by your risk settings.", "risk": guard})
         lamports = int((amount / Decimal(str(sol_price)) * LAMPORTS).to_integral_value(rounding=ROUND_DOWN))
@@ -177,8 +177,10 @@ def create_trading_order(payload: dict = Body(...), identity: dict = Depends(m.c
             raise HTTPException(400, "The connected wallet does not hold enough of this token.")
         input_mint, output_mint, amount_usd = mint, m.SOL_MINT, 0.0
 
+    with Session(m.engine) as db:
+        slippage_bps = m._chain_slippage_bps(db, identity["id"], "solana")
     params = {"inputMint": input_mint, "outputMint": output_mint, "amount": atomic, "taker": wallet,
-              "slippageBps": 100, "maxAccounts": 56}
+              "slippageBps": slippage_bps, "maxAccounts": 56}
     fee_account = SOLANA_FEE_RECIPIENT
     if side == "SELL":
         fee_account = fee_token_account()
@@ -239,7 +241,7 @@ def create_trading_order(payload: dict = Body(...), identity: dict = Depends(m.c
     expires = datetime.now(timezone.utc) + timedelta(minutes=2)
     with Session(m.engine) as db:
         if side == "BUY":
-            _, guard = m._risk_guard(db, identity["id"], amount_usd)
+            _, guard = m._risk_guard(db, identity["id"], amount_usd, chain="solana")
             if not guard["allowed"]:
                 raise HTTPException(409, {"message": "Trade blocked by your risk settings.", "risk": guard})
         db.add(m.TradeIntent(user_id=identity["id"], request_id=request_id, wallet_address=wallet, token_mint=mint, side=side,
@@ -297,7 +299,7 @@ def execute_trading_order(payload: dict = Body(...), identity: dict = Depends(m.
         if intent.status != "ORDERED" or _utc(intent.expires_at) < datetime.now(timezone.utc):
             raise HTTPException(410, "This order has expired or was already submitted.")
         if intent.side == "BUY":
-            _, guard = m._risk_guard(db, identity["id"], float(intent.amount_usd), exclude_request_id=request_id)
+            _, guard = m._risk_guard(db, identity["id"], float(intent.amount_usd), exclude_request_id=request_id, chain="solana")
             if not guard["allowed"]:
                 raise HTTPException(409, {"message": "Trade blocked by your current risk settings. Nothing was submitted.", "risk": guard})
         try:
