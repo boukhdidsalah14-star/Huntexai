@@ -26,7 +26,7 @@ HUNTX AI is an Ethereum and Solana Android/iOS memecoin research app built with 
 - Open the **AI** tab to use the separate Command Center page. The existing crawler and its visual implementation are not modified by this feature.
 - The user can choose HUNTX Neural, JARVIS-inspired, or Overlord-inspired presentation, an orb or abstract face, voice input language (English/French/Arabic), and spoken replies.
 - Market briefings use the same live Ethereum + Solana crawler as Market Intelligence. New-launch, token-risk, wallet and position commands use their existing backend data services.
-- Assistant replies are composed from verified backend results and disclose unavailable data. This is a deterministic intent router, not a general-purpose LLM chat service.
+- Assistant replies are composed from verified backend results and disclose unavailable data. Free-form chat uses the OpenAI Responses API when the server has `OPENAI_API_KEY` (see `docs/AI_ASSISTANT.md`); otherwise a built-in command router answers and is labelled as not AI.
 - Voice/text commands cannot buy, sell, swap, or resume trading. Emergency-stop requests only enable the server-side stop; disabling it remains an explicit action in Auto Trader.
 - Native speech recognition needs a rebuilt Android/iOS app with microphone/speech permission. Expo Go does not contain the native speech module. Spoken replies use the device's standard system voice; no actor or copyrighted character voice is imitated.
 - Current command intents include market briefings, new launches, Solana token evaluation, public Solana wallet overview, positions, and emergency stop. English/French/Arabic command phrases are supported for these common intents; spoken responses are currently English.

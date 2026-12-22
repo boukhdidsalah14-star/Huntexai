@@ -815,4 +815,6 @@ from app.web_search import router as web_search_router
 app.include_router(web_search_router, dependencies=[Depends(require_standard_access)])
 from app.assistant_routes import router as assistant_router
 app.include_router(assistant_router)
+from app.ai_chat import router as ai_chat_router
+app.include_router(ai_chat_router)
 Base.metadata.create_all(engine)

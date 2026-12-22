@@ -1,6 +1,5 @@
-"""Per-chain limits, trial repeat prevention and the optional assistant language model."""
+"""Per-chain limits and trial repeat prevention."""
 import json
-import os
 import unittest
 from datetime import datetime, timezone
 from unittest import mock
@@ -9,12 +8,9 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 import app.main as m
-from app import assistant as ai
-from app import assistant_llm as llm
 from tests.test_billing_push_prefs import DbCase
 
 LIMITS = {"max_trade_usd": 100, "max_open_positions": 5, "daily_loss_limit_usd": 50, "daily_profit_target_usd": 50}
-ENV = {"ASSISTANT_LLM_BASE_URL": "https://llm.example/v1", "ASSISTANT_LLM_API_KEY": "k", "ASSISTANT_LLM_MODEL": "x"}
 
 
 def signal(token):
@@ -77,31 +73,3 @@ class TrialRepeatTests(DbCase):
                 mock.patch("app.crawler.live_technical_signals", lambda **kw: {"signals": [signal("A")]}):
             out = m.my_trial_recommendations("UTC", self.uid)
         self.assertEqual(out["count"], 1)
-
-
-class AssistantModelTests(unittest.TestCase):
-    persona = ai.IDENTITIES["JARVIS"]
-
-    def test_off_without_settings_or_https(self):
-        with mock.patch.dict(os.environ, {**ENV, "ASSISTANT_LLM_BASE_URL": "http://llm.example"}):
-            self.assertIsNone(llm.answer("hi", self.persona, "en", post=lambda *a: self.fail("called")))
-
-    def test_sends_only_the_question_and_returns_the_reply(self):
-        seen = {}
-
-        def post(url, payload, key):
-            seen.update(url=url, payload=payload)
-            return {"choices": [{"message": {"content": " Hello. "}}]}
-
-        with mock.patch.dict(os.environ, ENV):
-            self.assertEqual(llm.answer("what is liquidity", self.persona, "fr", post=post), "Hello.")
-        self.assertEqual(seen["url"], "https://llm.example/v1/chat/completions")
-        self.assertEqual(seen["payload"]["messages"][1], {"role": "user", "content": "what is liquidity"})
-        self.assertNotIn("tools", seen["payload"])
-
-    def test_provider_failure_returns_none(self):
-        def post(*a):
-            raise OSError("down")
-
-        with mock.patch.dict(os.environ, ENV):
-            self.assertIsNone(llm.answer("hi", self.persona, "en", post=post))

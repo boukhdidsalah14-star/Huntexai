@@ -35,11 +35,9 @@ services:
         sync: false
       - key: PAYMENT_WEBHOOK_SECRET
         sync: false
-      - key: ASSISTANT_LLM_BASE_URL
+      - key: OPENAI_API_KEY
         sync: false
-      - key: ASSISTANT_LLM_API_KEY
-        sync: false
-      - key: ASSISTANT_LLM_MODEL
+      - key: OPENAI_MODEL
         sync: false
       - key: CRON_SECRET
         sync: false

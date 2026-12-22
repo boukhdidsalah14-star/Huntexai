@@ -235,7 +235,8 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  const [assistantLanguage,setAssistantLanguage]=useState("en");
  const [assistantVoiceOutput,setAssistantVoiceOutput]=useState(true);
  const [assistantInput,setAssistantInput]=useState("");
- const [assistantMessages,setAssistantMessages]=useState([{role:"assistant",text:"Command Center initialized. I can brief live markets, find new launches, analyze a Solana token, inspect a public Solana wallet, or summarize your positions. I only report data returned by HUNTX services."}]);
+ const [assistantMessages,setAssistantMessages]=useState([]);
+ const [chatSessionId,setChatSessionId]=useState(""),[chatSessions,setChatSessions]=useState([]),[retryText,setRetryText]=useState("");
  const [assistantBusy,setAssistantBusy]=useState(false),[assistantListening,setAssistantListening]=useState(false),[assistantSpeaking,setAssistantSpeaking]=useState(false);
  const [assistantStatus,setAssistantStatus]=useState("READY · SIGN IN TO CONNECT YOUR PRIVATE COMMAND SESSION");
  useSpeechRecognitionEvent("start",()=>{setAssistantListening(true);setAssistantStatus("MICROPHONE ACTIVE · SPEAK YOUR REQUEST");});
@@ -431,20 +432,66 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
   if(["HUNTX_NEURAL","JARVIS","OVERLORD"].includes(p.identity))setAssistantIdentity(p.identity);
   if(["en","fr","ar"].includes(p.language))setAssistantLanguage(p.language);
  }).catch(()=>{});},[authToken]);
- async function sendAssistantMessage(){
-  const message=assistantInput.trim();if(!message||assistantBusy)return;
-  if(/\b(seed phrase|recovery phrase|mnemonic|private key|secret key|password)\b/i.test(message)){setAssistantInput("");setAssistantStatus("SECURITY BLOCK · NEVER SEND WALLET SECRETS OR PASSWORDS TO CHAT");setAssistantMessages(prev=>[...prev,{role:"assistant",text:"I cannot accept recovery phrases, private keys, secret keys, or passwords. HUNTX never needs them."}].slice(-30));return;}
-  if(!authToken){setAssistantStatus("SIGN IN REQUIRED · YOUR COMMANDS ARE PRIVATE TO YOUR ACCOUNT");setAssistantMessages(prev=>[...prev,{role:"assistant",text:"Please sign in from the Account page to connect the secure Command Center."}]);return;}
-  setAssistantInput("");setAssistantMessages(prev=>[...prev,{role:"user",text:message}].slice(-30));setAssistantBusy(true);setAssistantStatus("QUERYING VERIFIED HUNTX DATA…");
-  try{
-   const response=await apiFetch("https://huntx-ai-api.onrender.com/assistant/command",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:message,identity:assistantIdentity,language:assistantLanguage})});
-   const data=await response.json();if(!response.ok)throw new Error(data.detail||"Command Center request failed");
-   const reply=String(data.speech||"No response was returned."),sources=Array.isArray(data.sources)?data.sources:[];
-   setAssistantMessages(prev=>[...prev,{role:"assistant",text:reply,sources,intent:data.intent}].slice(-30));
-   setAssistantStatus(data.error?"REQUEST BLOCKED · "+data.error.detail:"COMPLETE · "+String(data.intent||"COMMAND").replace(/_/g," ").toUpperCase());
-   if(assistantVoiceOutput){Speech.stop();Speech.speak(reply,{language:"en-US",rate:assistantIdentity==="OVERLORD"?0.9:1.0,pitch:assistantIdentity==="OVERLORD"?0.88:1.0,onStart:()=>setAssistantSpeaking(true),onDone:()=>setAssistantSpeaking(false),onStopped:()=>setAssistantSpeaking(false),onError:()=>setAssistantSpeaking(false)});}
-  }catch(error){const msg=String(error.message||"Command Center unavailable");setAssistantMessages(prev=>[...prev,{role:"assistant",text:"I could not complete that request. "+msg}].slice(-30));setAssistantStatus(msg);}
+ function speakReply(reply,mode){
+  if(!assistantVoiceOutput||!reply)return;
+  const style=assistantIdentity==="OVERLORD"?{rate:0.9,pitch:0.8}:assistantIdentity==="JARVIS"?{rate:1.0,pitch:0.95}:{rate:1.05,pitch:1.05};
+  Speech.stop();Speech.speak(reply,{language:mode==="AI"?assistantLocale:"en-US",...style,onStart:()=>setAssistantSpeaking(true),onDone:()=>setAssistantSpeaking(false),onStopped:()=>setAssistantSpeaking(false),onError:()=>setAssistantSpeaking(false)});
+ }
+ async function loadChatSessions(){
+  if(!authToken)return;
+  try{const response=await apiFetch(API+"/me/chat/sessions");const data=await response.json();if(!response.ok)throw new Error(data.detail||"Chat history unavailable");setChatSessions(data.sessions||[]);}
+  catch(error){setAssistantStatus(String(error.message));}
+ }
+ async function openChatSession(id){
+  setAssistantBusy(true);setAssistantStatus("LOADING CONVERSATION…");
+  try{const response=await apiFetch(API+"/me/chat/sessions/"+id);const data=await response.json();if(!response.ok)throw new Error(data.detail||"Could not load this chat");
+   setChatSessionId(data.id);setAssistantMessages(data.messages);setRetryText("");setAssistantStatus("CONVERSATION LOADED");
+  }catch(error){setAssistantStatus(String(error.message));}
   finally{setAssistantBusy(false);}
+ }
+ function newChatSession(){setChatSessionId("");setAssistantMessages([]);setRetryText("");setAssistantStatus("NEW CONVERSATION");}
+ async function deleteChatSession(){
+  if(!chatSessionId)return;
+  try{const response=await apiFetch(API+"/me/chat/sessions/"+chatSessionId,{method:"DELETE"});if(!response.ok)throw new Error("Could not delete this chat");newChatSession();await loadChatSessions();}
+  catch(error){setAssistantStatus(String(error.message));}
+ }
+ useEffect(()=>{setChatSessionId("");setChatSessions([]);setAssistantMessages([]);setRetryText("");if(authToken)loadChatSessions();},[authToken]);
+ // Server-sent events read through XMLHttpRequest, because React Native's fetch cannot stream.
+ function sendAssistantMessage(retry){
+  const message=(typeof retry==="string"?retry:assistantInput).trim();if(!message||assistantBusy)return;
+  if(/\b(seed phrase|recovery phrase|mnemonic|private key|secret key|password)\b/i.test(message)){setAssistantInput("");setAssistantStatus("SECURITY BLOCK · NEVER SEND WALLET SECRETS OR PASSWORDS TO CHAT");return;}
+  if(!authToken){setAssistantStatus("SIGN IN REQUIRED · YOUR COMMANDS ARE PRIVATE TO YOUR ACCOUNT");return;}
+  setAssistantInput("");setRetryText("");setAssistantBusy(true);setAssistantStatus("THINKING…");
+  setAssistantMessages(prev=>[...prev,{role:"user",text:message},{role:"assistant",text:""}]);
+  const xhr=new XMLHttpRequest();let seen=0,reply="",finished=false;
+  const show=patch=>setAssistantMessages(prev=>prev.length?[...prev.slice(0,-1),{...prev[prev.length-1],...patch}]:prev);
+  const fail=text=>{finished=true;setRetryText(message);setAssistantStatus(text);if(!reply)show({text});};
+  const read=()=>{
+   if(xhr.status!==200)return;
+   let end;
+   while((end=xhr.responseText.indexOf("\n\n",seen))>=0){
+    const block=xhr.responseText.slice(seen,end);seen=end+2;
+    const event=/^event: (.*)$/m.exec(block)?.[1],raw=/^data: (.*)$/m.exec(block)?.[1];
+    if(!event||!raw)continue;
+    const data=JSON.parse(raw);
+    if(event==="session")setChatSessionId(data.id);
+    else if(event==="delta"){reply+=data.text;show({text:reply});}
+    else if(event==="tool")setAssistantStatus("CHECKING "+String(data.name).replace(/_/g," ").toUpperCase()+"…");
+    else if(event==="error")fail(data.message);
+    else if(event==="done"){finished=true;show({mode:data.mode});setAssistantStatus(data.mode==="AI"?"AI REPLY · "+data.model:"BUILT-IN REPLY, NOT AI · "+data.reason);speakReply(reply,data.mode);}
+   }
+  };
+  xhr.open("POST",API+"/me/chat/stream");
+  xhr.setRequestHeader("Authorization","Bearer "+authToken);xhr.setRequestHeader("Content-Type","application/json");xhr.setRequestHeader("Accept","text/event-stream");
+  xhr.timeout=150000;xhr.onprogress=read;
+  xhr.onload=()=>{
+   if(xhr.status===200)read();
+   else{let detail="Request failed ("+xhr.status+")";try{const body=JSON.parse(xhr.responseText);if(typeof body.detail==="string")detail=body.detail;}catch(e){}fail(detail);}
+   if(!finished)fail("The connection closed before the reply finished.");
+   setAssistantBusy(false);loadChatSessions();
+  };
+  xhr.onerror=xhr.ontimeout=()=>{fail("Could not reach HUNTX. Check your connection.");setAssistantBusy(false);};
+  xhr.send(JSON.stringify({text:message,identity:assistantIdentity,language:assistantLanguage,session_id:chatSessionId||undefined}));
  }
  async function startAssistantVoice(){
   try{const permission=await ExpoSpeechRecognitionModule.requestPermissionsAsync();if(!permission.granted){setAssistantStatus("MICROPHONE / SPEECH PERMISSION NOT GRANTED");return;}
@@ -978,19 +1025,24 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
   </View>
   <Pressable onPress={()=>setAssistantVoiceOutput(v=>{const next=!v;AsyncStorage.setItem("huntx_assistant_preferences_v1",JSON.stringify({identity:assistantIdentity,language:assistantLanguage,avatar:assistantAvatar,voiceOutput:next})).catch(()=>{});return next;})} style={{alignSelf:"flex-start",marginTop:12,paddingVertical:7,paddingHorizontal:10,borderRadius:8,borderWidth:1,borderColor:"#29415a"}}><Text style={{color:"#b8d8ff",fontSize:9,fontWeight:"900"}}>{assistantVoiceOutput?"VOICE REPLIES · ON":"VOICE REPLIES · OFF"}</Text></Pressable>
   <Text style={s.scanStatus}>{assistantStatus}</Text>
+  <View style={{flexDirection:"row",flexWrap:"wrap",gap:6,marginBottom:8}}>
+   <Pressable disabled={assistantBusy} onPress={newChatSession} style={{padding:8,borderRadius:8,borderWidth:1,borderColor:"#8b5cf6"}}><Text style={s.feature}>+ NEW CHAT</Text></Pressable>
+   {chatSessions.slice(0,6).map(c=><Pressable key={c.id} disabled={assistantBusy} onPress={()=>openChatSession(c.id)} style={{padding:8,borderRadius:8,borderWidth:1,borderColor:chatSessionId===c.id?"#22d3ee":"#29415a",maxWidth:150}}><Text numberOfLines={1} style={s.mutedSmall}>{c.title}</Text></Pressable>)}
+   {!!chatSessionId&&<Pressable disabled={assistantBusy} onPress={deleteChatSession} style={{padding:8}}><Text style={{color:"#fb7185",fontSize:10,fontWeight:"900"}}>DELETE CHAT</Text></Pressable>}
+  </View>
   <ScrollView nestedScrollEnabled style={{maxHeight:310,borderWidth:1,borderColor:"#263858",borderRadius:12,padding:9,backgroundColor:"#050b17"}} contentContainerStyle={{gap:10}}>
    {assistantMessages.map((m,i)=><View key={i} style={{alignSelf:m.role==="user"?"flex-end":"stretch",maxWidth:"94%",padding:11,borderRadius:12,backgroundColor:m.role==="user"?"#252047":"#0a1c2b",borderWidth:1,borderColor:m.role==="user"?"#7255c9":"#1c5063"}}>
-    <Text style={{color:m.role==="user"?"#e9ddff":"#d9f7ff",fontSize:12,lineHeight:18}}>{m.text}</Text>
-    {!!m.sources?.length&&<View style={{marginTop:7,borderTopWidth:1,borderTopColor:"#29415a",paddingTop:6}}>{m.sources.map((src,j)=><Text key={j} style={{color:"#82a9bf",fontSize:9,marginTop:3}}>{String(src.category||"source").toUpperCase()} · {src.state||"STATUS UNKNOWN"} · {src.source||"PROVIDER UNKNOWN"}</Text>)}</View>}
+    <Text style={{color:m.role==="user"?"#e9ddff":"#d9f7ff",fontSize:12,lineHeight:18}}>{m.text||"…"}</Text>
+    {!!m.mode&&<Text style={{color:"#82a9bf",fontSize:9,marginTop:6}}>{m.mode==="AI"?"AI REPLY":"BUILT-IN REPLY · NOT AI"}</Text>}
    </View>)}
-   {assistantBusy&&<Text style={{color:"#67e8f9",fontSize:10}}>HUNTX IS ANALYZING VERIFIED RECORDS…</Text>}
   </ScrollView>
   <TextInput value={assistantInput} onChangeText={setAssistantInput} placeholder="Ask for a market briefing, new launches, token risk or wallet analysis…" placeholderTextColor="#68839a" multiline style={[s.input,{minHeight:82,textAlignVertical:"top",marginTop:12}]}/>
   <View style={{flexDirection:"row",gap:8}}>
    <Pressable disabled={assistantBusy} onPress={assistantListening?stopAssistantVoice:startAssistantVoice} style={{flex:1,padding:13,borderRadius:10,alignItems:"center",backgroundColor:assistantListening?"#6d263e":"#0c3b50",borderWidth:1,borderColor:assistantListening?"#fb7185":"#22d3ee"}}><Text style={{color:"#eaf8ff",fontWeight:"900",fontSize:10}}>{assistantListening?"STOP MIC":"🎙 VOICE"}</Text></Pressable>
-   <Pressable disabled={assistantBusy||!assistantInput.trim()} onPress={sendAssistantMessage} style={{flex:2,padding:13,borderRadius:10,alignItems:"center",backgroundColor:assistantBusy?"#3a3150":"#9b72ff"}}><Text style={{color:"#06101b",fontWeight:"900",fontSize:10}}>{assistantBusy?"PROCESSING…":"SEND COMMAND"}</Text></Pressable>
+   <Pressable disabled={assistantBusy||!assistantInput.trim()} onPress={()=>sendAssistantMessage()} style={{flex:2,padding:13,borderRadius:10,alignItems:"center",backgroundColor:assistantBusy?"#3a3150":"#9b72ff"}}><Text style={{color:"#06101b",fontWeight:"900",fontSize:10}}>{assistantBusy?"PROCESSING…":"SEND COMMAND"}</Text></Pressable>
   </View>
-  <Text style={s.mutedSmall}>Supported now: live market briefing, new launches, Solana token risk evaluation, public Solana wallet overview, positions and emergency stop. Trade requests are refused in chat. Voice commands support common English, French and Arabic intents; spoken replies are currently English. Voice recognition requires the installed HUNTX native build and microphone permission.</Text>
+  {!!retryText&&<Pressable disabled={assistantBusy} onPress={()=>sendAssistantMessage(retryText)} style={[s.button,{marginTop:8}]}><Text style={s.btnText}>RETRY LAST MESSAGE</Text></Pressable>}
+  <Text style={s.mutedSmall}>AI replies come from OpenAI through the HUNTX server and can be wrong. Your messages, and the HUNTX data needed to answer them, are sent to OpenAI. The assistant reads data only and cannot trade. Voice input and spoken replies use your phone's speech services.</Text>
  </View>}
 {activeTab==="account"&&<> 
  <View style={s.hero}>
