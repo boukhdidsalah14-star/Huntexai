@@ -41,6 +41,22 @@ jobs:
         env:
           CI: "1"
         run: npx expo prebuild --platform android
+      - name: Add resilient Maven Central mirror for generated Android project
+        working-directory: mobile/android
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("settings.gradle")
+          s = p.read_text()
+          needle = "repositories {"
+          mirror = 'repositories {\\n        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }'
+          if "maven-central.storage-download.googleapis.com" not in s:
+              if needle not in s:
+                  raise SystemExit("Generated Gradle pluginManagement repositories block not found")
+              s = s.replace(needle, mirror, 1)
+              p.write_text(s)
+          print("Google-hosted Maven Central mirror configured before standard repositories.")
+          PY
       - name: Decode release keystore (only when the owner has added the signing secrets)
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
