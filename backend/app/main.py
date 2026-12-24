@@ -361,8 +361,10 @@ app.include_router(wallet_router, dependencies=[Depends(require_standard_access)
 
 
 def _trial_due_slots(local_now):
-    # The two slots are local-time windows, not catch-up reminders later in the day.
-    return ["10:00"] if local_now.hour == 10 else (["19:00"] if local_now.hour == 19 else [])
+    slots=[]
+    if (local_now.hour,local_now.minute)>=(10,0): slots.append("10:00")
+    if (local_now.hour,local_now.minute)>=(19,0): slots.append("19:00")
+    return slots
 
 
 def _high_priority_trial_signals(payload):
@@ -492,6 +494,9 @@ def run_trial_signal_scheduler(x_cron_secret:str|None=Header(default=None)):
             except (ZoneInfoNotFoundError,ValueError):
                 continue
             due=_trial_due_slots(local_now)
+            # Background delivery is sent in the matching local hour; the app endpoint
+            # retains catch-up behaviour when the user opens HUNTX later.
+            due=[slot for slot in due if (slot=="10:00" and local_now.hour==10) or (slot=="19:00" and local_now.hour==19)]
             if not due:
                 continue
             existing={row.slot for row in db.query(TrialSignalDelivery).filter_by(user_id=pref.user_id,local_date=local_now.date().isoformat()).all()}
