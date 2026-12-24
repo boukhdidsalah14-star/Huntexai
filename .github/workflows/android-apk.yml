@@ -29,7 +29,9 @@ jobs:
           java-version: "17"
       - name: Install app dependencies
         working-directory: mobile
-        run: npm install
+        env:
+          npm_config_cache: ${{ runner.temp }}/npm-cache-${{ github.run_id }}-${{ github.run_attempt }}
+        run: npm install --no-audit --no-fund
       - name: Verify original crawler parses and is embedded in the app source
         working-directory: mobile
         run: npm run check:crawler
