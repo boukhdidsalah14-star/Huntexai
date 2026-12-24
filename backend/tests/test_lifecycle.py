@@ -110,6 +110,22 @@ class LifecycleTests(DbCase):
         self.assertTrue(second["recommendations"][0]["already_delivered"])
         self.assertEqual(push.call_count, 1)
 
+    def test_cron_delivers_trial_signal_push_without_app_polling(self):
+        with Session(self.engine) as db:
+            db.get(m.User, "u1").trial_started_at = datetime.now(timezone.utc)
+            db.add(m.TrialSignalPreference(user_id="u1", timezone_name="UTC"))
+            db.commit()
+        signal = {"id": "solana:Mint222", "chainId": "solana", "tokenAddress": "Mint222",
+                  "symbol": "CRON", "setup": "LONG_SETUP", "timeframe": "1h"}
+        with mock.patch.dict(os.environ, {"CRON_SECRET": SECRET}), \
+             mock.patch.object(m, "_trial_due_slots", return_value=["10:00"]), \
+             mock.patch("app.crawler.live_technical_signals", return_value={"signals": [signal]}), \
+             mock.patch.object(m, "_high_priority_trial_signals", return_value=[signal]), \
+             mock.patch.object(ext, "notify_user", return_value={"attempted": 1, "accepted": 1, "errors": [], "invalid_tokens": []}) as push:
+            result = m.run_trial_signal_scheduler(SECRET)
+        self.assertEqual(result["signals_sent"], 1)
+        self.assertEqual(push.call_count, 1)
+
     def test_stop_loss_alert_fires_once_and_never_trades(self):
         with Session(self.engine) as db:
             db.add(tr.TradingAuthorization(user_id="u1", stop_loss_pct=10.0))
