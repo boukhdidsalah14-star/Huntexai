@@ -771,16 +771,20 @@ def save_signal_history(payload:dict=Body(...), identity:dict=Depends(current_us
             new_signals.append({"symbol":symbol,"setup":setup,"timeframe":timeframe,"signal_id":signal_id})
             saved+=1
         db.commit()
+    notification_results=[]
     if new_signals:
         try:
             from app.ext_routes import notify_user
             for signal in new_signals:
-                notify_user(identity["id"], "signals", "HUNTX new trading signal",
+                notification_results.append(notify_user(identity["id"], "signals", "HUNTX new trading signal",
                             f'{signal["symbol"]} · {signal["setup"].replace("_", " ")} · {signal["timeframe"]}',
-                            {"event":"signal","signal_id":signal["signal_id"]})
-        except Exception:
-            pass
-    return {"ok":True,"saved":saved}
+                            {"event":"signal","signal_id":signal["signal_id"]}))
+        except Exception as exc:
+            notification_results.append({"attempted":0,"accepted":0,"errors":[str(exc)[:120]],"invalid_tokens":[]})
+    notifications={"attempted":sum(int(x.get("attempted") or 0) for x in notification_results),
+                   "accepted":sum(int(x.get("accepted") or 0) for x in notification_results),
+                   "errors":[e for x in notification_results for e in (x.get("errors") or [])][:10]}
+    return {"ok":True,"saved":saved,"notifications":notifications}
 
 @app.get("/me/trades")
 def my_trade_history(limit:int=100, identity:dict=Depends(current_user)):
