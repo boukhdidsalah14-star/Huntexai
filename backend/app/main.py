@@ -431,7 +431,15 @@ def my_trial_recommendations(timezone_name:str=Query("UTC",alias="timezone",max_
                 db.rollback()
                 delivery=db.query(TrialSignalDelivery).filter_by(user_id=identity["id"],local_date=local_now.date().isoformat(),slot=slot).first()
                 if not delivery: raise
-            delivered.append({"slot":slot,"timezone":timezone_name,"signal":signal,"already_delivered":False})
+            notification={"attempted":0,"accepted":0,"errors":["not_attempted"],"invalid_tokens":[]}
+            try:
+                from app.ext_routes import notify_user
+                notification=notify_user(identity["id"],"signals","HUNTX trial signal",
+                    f'{signal.get("symbol") or "Token"} · {str(signal.get("setup") or "LONG_SETUP").replace("_"," ")} · {signal.get("timeframe") or "1h"}',
+                    {"event":"trial_signal","slot":slot,"local_date":local_now.date().isoformat()})
+            except Exception as exc:
+                notification={"attempted":0,"accepted":0,"errors":[str(exc)[:120]],"invalid_tokens":[]}
+            delivered.append({"slot":slot,"timezone":timezone_name,"signal":signal,"already_delivered":False,"notification":notification})
         return {"ok":True,"local_date":local_now.date().isoformat(),"timezone":timezone_name,"due_slots":due,"recommendations":delivered,"count":len(delivered),"notice":"Only verified live LONG technical crossovers meeting the liquidity, volume and risk-flag filters are included. If no setup qualifies, no signal is fabricated; retry later."}
 
 @app.get("/me/entitlements")
