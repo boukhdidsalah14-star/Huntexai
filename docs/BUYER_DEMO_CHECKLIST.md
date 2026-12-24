@@ -38,8 +38,8 @@ Important: `/crawler/status` only describes the crawler configuration. A real sc
 - **Spider visualization:** show the original embedded crawler receiving actual discovery records, not only its animation.
 - **Command Center:** show text/voice UI and disclose whether hosted AI is configured; built-in command routing is not the same as an OpenAI-powered free-form assistant.
 - **Signals:** show only signals actually generated and saved by the current backend; disclose any provider/data limitations.
-- **Trading:** show user-controlled risk settings, emergency stop and manual wallet approval. Do not claim unattended trading is ready.
-- **Notifications:** local notifications and remote push are different; demonstrate remote delivery only after buyer-owned EAS/FCM/APNs setup and device testing.
+- **Trading:** show user-controlled risk settings, emergency stop and manual wallet approval. Solana uses Phantom SDK; ETH/BNB currently use a wallet-browser signing handoff. Native EVM WalletConnect and unattended trading are not yet implemented.
+- **Notifications:** the finishing branch includes scheduled premium signal pushes and trial pushes at 10:00/19:00 in each trial user's saved local timezone. The 15-minute scheduler requires CRON_SECRET in Render and GitHub plus ALERTS_SCHEDULER_ENABLED=true on the default branch. Demonstrate remote delivery only after buyer-owned EAS/FCM/APNs setup and real-device testing; otherwise disclose that only local/fallback behavior has been verified.
 - **Billing:** show the invoice/status screens only as a coded flow until merchant configuration and a real end-to-end USDC payment test pass.
 
 ## 4. Buyer API handover
