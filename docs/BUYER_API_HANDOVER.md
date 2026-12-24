@@ -12,6 +12,12 @@ The purple **Spider Wallet** is a separate, on-device Solana self-custody wallet
 
 Spider Wallet is separate from Phantom; it is not a Phantom clone or a connection to the user's Phantom account. Users must keep an offline backup of the private key. Loss of both the device and backup can mean permanent loss of funds.
 
+## Command Center and biometric app lock
+
+The current mobile branch includes a dedicated **AI** tab in the bottom navigation. It offers three selectable assistant identities (HUNTX Neural, Jarvis-inspired, and Overlord/Ultron-inspired), an orb/face avatar selector, English/French/Arabic voice-command language choices, text chat, speech recognition, optional spoken replies, and local chat-session history. The assistant is designed for read-only research and must not execute trades. Genuine hosted AI responses require the buyer's `OPENAI_API_KEY` (and optionally `OPENAI_MODEL`) on the backend; without that, the UI labels built-in fallback replies as not AI. Voice input/output also depends on device speech-service availability and permissions.
+
+The mobile app includes an optional biometric app lock implemented with Expo Local Authentication and SecureStore. The user enables it from **Account → Biometric App Lock**; on supported iPhones this can use Face ID, and on supported Android devices it can use enrolled strong biometrics such as fingerprint or face unlock. Biometric data is handled by the operating system and is not collected by HUNTX. If authentication cannot be completed, the user can fall back to email sign-in. The lock is opt-in rather than silently enabled for every user. A new native app build is required for the native biometric module; the previously installed APK may not contain these changes.
+
 ## Public/free integrations already present in the backend
 
 | Integration | Current code evidence | Buyer handover note |
