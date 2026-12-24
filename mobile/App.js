@@ -2,7 +2,7 @@ import "./setupPolyfill";
 import {Buffer} from "buffer";
 import * as ExpoLinking from "expo-linking";
 import {PhantomProvider,usePhantom} from "@phantom/react-native-wallet-sdk";
-import {VersionedTransaction} from "@solana/web3.js";
+import {VersionedTransaction,Keypair} from "@solana/web3.js";
 import React,{useState,useEffect,useRef} from "react";
 import {SafeAreaView,ScrollView,View,Text,Image,Pressable,TextInput,Linking,BackHandler,StyleSheet,Animated,Easing,Modal,Share} from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -316,6 +316,13 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  const [walletData,setWalletData]=useState(null);
  const [walletStatus,setWalletStatus]=useState('');
  const [walletBusy,setWalletBusy]=useState(false);
+ const [walletMode,setWalletMode]=useState("analysis");
+ const [spiderWalletAddress,setSpiderWalletAddress]=useState("");
+ const [spiderWalletSecret,setSpiderWalletSecret]=useState("");
+ const [spiderWalletBalance,setSpiderWalletBalance]=useState(null);
+ const [spiderWalletBusy,setSpiderWalletBusy]=useState(false);
+ const [spiderWalletStatus,setSpiderWalletStatus]=useState("SPIDER WALLET NOT CREATED ON THIS DEVICE");
+ const [spiderWalletShowKey,setSpiderWalletShowKey]=useState(false);
  const [portfolio,setPortfolio]=useState([]);
  const [portfolioSymbol,setPortfolioSymbol]=useState("");
  const [portfolioAmount,setPortfolioAmount]=useState("");
@@ -714,6 +721,21 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  const marketSortedTokens=marketFilteredTokens.slice().sort((a,b)=>marketMode==="gain"?Number(b.change24h)-Number(a.change24h):marketMode==="loss"?Number(a.change24h)-Number(b.change24h):marketMode==="new"?Number(a.ageMinutes??999999)-Number(b.ageMinutes??999999):marketMode==="trending"?Number(b.volume24h||0)-Number(a.volume24h||0):Number(b.opportunityScore||0)-Number(a.opportunityScore||0));
  const marketRows=marketSortedTokens.slice(0,30);
 
+ async function loadSpiderWallet(){
+   try{const saved=await SecureStore.getItemAsync("huntx_spider_wallet_secret_v1");if(!saved)return;const kp=Keypair.fromSecretKey(Buffer.from(saved,"base64"));setSpiderWalletSecret(saved);setSpiderWalletAddress(kp.publicKey.toBase58());setSpiderWalletStatus("SPIDER WALLET RESTORED FROM THIS DEVICE SECURE STORAGE");}
+   catch(error){setSpiderWalletStatus("Could not restore the saved Spider Wallet on this device.");}
+ }
+ useEffect(()=>{loadSpiderWallet();},[]);
+ async function createSpiderWallet(){
+   if(spiderWalletAddress)return;
+   try{const kp=Keypair.generate();const secret=Buffer.from(kp.secretKey).toString("base64");await SecureStore.setItemAsync("huntx_spider_wallet_secret_v1",secret);setSpiderWalletSecret(secret);setSpiderWalletAddress(kp.publicKey.toBase58());setSpiderWalletBalance(null);setSpiderWalletShowKey(false);setSpiderWalletStatus("SPIDER WALLET CREATED · KEY STORED ONLY IN DEVICE SECURE STORAGE");}
+   catch(error){setSpiderWalletStatus("Wallet creation failed: "+String(error.message||error));}
+ }
+ async function refreshSpiderWallet(){
+   if(!spiderWalletAddress)return;setSpiderWalletBusy(true);setSpiderWalletStatus("READING SPIDER WALLET ON SOLANA…");
+   try{const response=await fetch(API+"/wallet/solana/"+encodeURIComponent(spiderWalletAddress),{headers:{Accept:"application/json"},cache:"no-store"});const data=await response.json();if(!response.ok)throw new Error(data.detail||"Balance lookup unavailable");setSpiderWalletBalance(Number(data.solBalance||0));setSpiderWalletStatus("LIVE PUBLIC-CHAIN BALANCE · "+(data.dataState||"DATA RETURNED"));}
+   catch(error){setSpiderWalletStatus(String(error.message||"Could not refresh Spider Wallet balance."));}finally{setSpiderWalletBusy(false);}
+ }
  async function analyzeWallet(){
    if(!allowed){setWalletStatus("Your 10-day trial has ended. Subscribe to restore wallet analysis.");return}
    const address=walletAddress.trim();
@@ -1022,6 +1044,24 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
 
 </>}
 {activeTab==="wallet"&&<>
+  <View style={{flexDirection:"row",gap:8,marginBottom:12}}>
+   <Pressable onPress={()=>setWalletMode("analysis")} style={{flex:1,padding:12,borderRadius:10,backgroundColor:walletMode==="analysis"?"#35205f":"#100d24",borderWidth:1,borderColor:walletMode==="analysis"?"#a78bfa":"#49377a"}}><Text style={{color:"#eee6ff",fontWeight:"900",fontSize:10,textAlign:"center"}}>WALLET ANALYSIS</Text></Pressable>
+   <Pressable onPress={()=>setWalletMode("spider")} style={{flex:1,padding:12,borderRadius:10,backgroundColor:walletMode==="spider"?"#542c91":"#100d24",borderWidth:1,borderColor:walletMode==="spider"?"#c4a5ff":"#49377a"}}><Text style={{color:"#f1e8ff",fontWeight:"900",fontSize:10,textAlign:"center"}}>SPIDER WALLET</Text></Pressable>
+  </View>
+  {walletMode==="spider"?<View style={s.hero}>
+   <View style={{alignItems:"center",paddingVertical:14}}><View style={{width:82,height:82,borderRadius:42,backgroundColor:"#29144b",borderWidth:2,borderColor:"#a78bfa",alignItems:"center",justifyContent:"center"}}><Text style={{fontSize:38}}>🕷️</Text></View><Text style={{color:"#e8d9ff",fontSize:23,fontWeight:"900",letterSpacing:2,marginTop:12}}>SPIDER WALLET</Text><Text style={{color:"#a78bfa",fontSize:9,fontWeight:"900",letterSpacing:2,marginTop:4}}>HUNTX SELF-CUSTODY · SOLANA</Text></View>
+   <View style={{backgroundColor:"#160e2a",borderColor:"#6946a5",borderWidth:1,borderRadius:16,padding:16,marginTop:10}}><Text style={s.statusEyebrow}>TOTAL SOL BALANCE</Text><Text style={{color:"#f4eaff",fontSize:32,fontWeight:"900",marginTop:8}}>{spiderWalletBalance==null?"—":spiderWalletBalance.toFixed(6)+" SOL"}</Text><Text style={s.mutedSmall}>Public-chain balance. Token prices and USD value are not yet included.</Text></View>
+   {!spiderWalletAddress?<><Text style={s.muted}>Create a new Solana wallet dedicated to HUNTX. Its private key is generated on this device and stored in operating-system secure storage. It is not uploaded to HUNTX servers.</Text><Pressable style={s.button} onPress={()=>Alert.alert("Create Spider Wallet?","This creates a new self-custody Solana wallet on this device. Back up its private key securely before funding it. If you lose the key and this device, funds may be unrecoverable.",[{text:"CANCEL",style:"cancel"},{text:"CREATE WALLET",onPress:createSpiderWallet}])}><Text style={s.btnText}>CREATE SPIDER WALLET</Text></Pressable></>:<>
+    <Text style={s.section}>YOUR SOLANA ADDRESS</Text><Text selectable style={{color:"#e6d8ff",fontSize:12,lineHeight:20,backgroundColor:"#160e2a",borderWidth:1,borderColor:"#6946a5",borderRadius:10,padding:12}}>{spiderWalletAddress}</Text>
+    <Pressable style={[s.button,{backgroundColor:"#542c91"}]} onPress={()=>Share.share({message:"My Spider Wallet Solana address: "+spiderWalletAddress})}><Text style={[s.btnText,{color:"#fff"}]}>SHARE RECEIVE ADDRESS</Text></Pressable>
+    <Pressable disabled={spiderWalletBusy} style={[s.button,{backgroundColor:"#24183c",marginTop:10}]} onPress={refreshSpiderWallet}><Text style={[s.btnText,{color:"#eadfff"}]}>{spiderWalletBusy?"REFRESHING…":"REFRESH BALANCE"}</Text></Pressable><Text style={s.scanStatus}>{spiderWalletStatus}</Text>
+    <Text style={s.section}>PRIVATE KEY BACKUP</Text><Text style={s.mutedSmall}>Your private key stays on this device. Back it up offline before funding the wallet. Anyone with this key can control its funds. Never send it to support, chat, or another person.</Text>
+    <Pressable onPress={()=>setSpiderWalletShowKey(v=>!v)} style={{padding:13,borderRadius:10,borderWidth:1,borderColor:"#8b65d1",marginTop:10}}><Text style={{color:"#dfcaff",fontWeight:"900",textAlign:"center"}}>{spiderWalletShowKey?"HIDE PRIVATE KEY":"REVEAL PRIVATE KEY FOR OFFLINE BACKUP"}</Text></Pressable>
+    {spiderWalletShowKey&&<Text selectable style={{color:"#ffd0df",fontSize:11,lineHeight:18,backgroundColor:"#24101e",padding:12,borderRadius:10,marginTop:8}}>{spiderWalletSecret?Buffer.from(spiderWalletSecret,"base64").toString("hex"):"Unavailable"}</Text>}
+    <View style={{padding:12,backgroundColor:"#211b12",borderWidth:1,borderColor:"#8d6a32",borderRadius:10,marginTop:14}}><Text style={{color:"#ffd58a",fontWeight:"900"}}>NOT READY FOR AUTO-TRADING</Text><Text style={s.mutedSmall}>This first build creates and securely stores a real wallet and reads its public balance. Sending, swapping, automatic signing and audited recovery are not enabled yet. Do not deposit funds until those features are completed and tested.</Text></View>
+   </>}
+  </View>:<>
+
   <View style={s.hero}>
    <Text style={s.h2}>WALLET SEARCHER</Text><Text style={s.muted}>Trace a public Solana wallet: balance, token holdings, recent transactions and linked market references. Never enter a seed phrase or private key.</Text>
    <TextInput value={walletAddress} onChangeText={setWalletAddress} autoCapitalize="none" placeholder="Enter public wallet address…" placeholderTextColor="#68839a" style={s.input}/>
@@ -1036,6 +1076,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
    </>}
   </View>
    <View style={s.hero}><Text style={s.h2}>Portfolio Intelligence</Text><Text style={s.muted}>Track your token quantities and estimated value using available live DEX prices. Holdings sync to your HUNTX account when signed in, with a local device cache. Phantom wallet sync imports public Solana balances; it never accesses private keys.</Text><Text style={s.section}>ESTIMATED PORTFOLIO VALUE</Text><Text style={{color:"#dffaff",fontSize:28,fontWeight:"900"}}>{"$"+portfolioValue.toLocaleString(undefined,{maximumFractionDigits:2})}</Text><TextInput value={portfolioSymbol} onChangeText={setPortfolioSymbol} autoCapitalize="none" placeholder="Token name, ticker or contract address" placeholderTextColor="#68839a" style={s.input}/><TextInput value={portfolioAmount} onChangeText={setPortfolioAmount} keyboardType="decimal-pad" placeholder="Quantity held" placeholderTextColor="#68839a" style={s.input}/><Pressable style={[s.button,portfolioBusy&&{opacity:.55}]} disabled={portfolioBusy} onPress={addPortfolioAsset}><Text style={s.btnText}>{portfolioBusy?"WORKING…":"ADD HOLDING"}</Text></Pressable><Pressable style={[s.button,{backgroundColor:"#15354b",marginTop:10}]} disabled={portfolioBusy||!portfolio.length} onPress={refreshPortfolio}><Text style={[s.btnText,{color:"#bcefff"}]}>REFRESH MARKET PRICES</Text></Pressable><Pressable style={[s.button,{backgroundColor:"#172447",marginTop:10}]} disabled={portfolioBusy} onPress={syncConnectedWalletPortfolio}><Text style={[s.btnText,{color:"#c9d7ff"}]}>{portfolioBusy?"SYNCING WALLET…":"SYNC CONNECTED PHANTOM WALLET"}</Text></Pressable><Text style={s.scanStatus}>{portfolioStatus}</Text><Text style={s.mutedSmall}>Phantom sync refreshes Solana holdings from the connected public wallet and preserves manually tracked Ethereum holdings.</Text>{portfolio.map(item=><View key={item.key} style={s.tokenRow}>{item.logo?<Image source={{uri:item.logo}} style={{width:34,height:34,borderRadius:17}}/>:<View style={s.tokenLogo}><Text style={s.check}>✦</Text></View>}<View style={{flex:1}}><Text style={s.feature}>{item.symbol}</Text><Text style={s.mutedSmall}>{item.chainId} · {Number(item.amount).toLocaleString()} units</Text></View><View style={{alignItems:"flex-end"}}><Text style={s.status}>{"$"+(Number(item.amount)*Number(item.priceUsd)).toLocaleString(undefined,{maximumFractionDigits:2})}</Text><Pressable onPress={()=>savePortfolio(portfolio.filter(x=>x.key!==item.key))}><Text style={{color:"#ff7890",fontSize:10,marginTop:5}}>REMOVE</Text></Pressable></View></View>)}{!portfolio.length&&<Text style={s.mutedSmall}>No holdings yet. Add a token to start tracking it.</Text>}<Text style={s.mutedSmall}>Values are estimates from indexed DEX prices and may be stale, incomplete or unavailable. No cost basis or profit/loss history is calculated yet.</Text></View>
+  </>}
 
  </>}
  {activeTab==="twitter"&&<>
