@@ -275,6 +275,33 @@ def entitlement(user):
             "standard_access":paid or trial,"premium_access":paid}
 @app.get("/health")
 def health(): return {"ok":True,"service":"huntx-ai-api"}
+
+@app.get("/integrations/status")
+def integrations_status():
+    """Safe readiness overview. Reports presence only; never returns credential values."""
+    def configured(*names):
+        return any(bool(os.getenv(name, "").strip()) for name in names)
+    items = {
+        "x_search": {"configured": configured("X_BEARER_TOKEN"), "required": True,
+                     "env": ["X_BEARER_TOKEN"], "note": "Official X recent-search access; account tier and quota are controlled by X."},
+        "openai_chat": {"configured": configured("OPENAI_API_KEY"), "required": True,
+                        "env": ["OPENAI_API_KEY"], "model": os.getenv("OPENAI_MODEL", "gpt-6-luna")},
+        "web_search": {"configured": configured("BRAVE_SEARCH_API_KEY", "SEARXNG_URL"), "required": False,
+                       "env": ["BRAVE_SEARCH_API_KEY", "SEARXNG_URL"], "note": "Without either, search falls back to limited Wikipedia and Hacker News coverage."},
+        "solana_rpc": {"configured": configured("SOLANA_RPC_URL"), "required": True,
+                       "env": ["SOLANA_RPC_URL"]},
+        "jupiter": {"configured": configured("JUPITER_API_KEY"), "required": False,
+                    "env": ["JUPITER_API_KEY"], "note": "Public access may be rate-limited."},
+        "birdeye": {"configured": configured("BIRDEYE_API_KEY"), "required": False,
+                    "env": ["BIRDEYE_API_KEY"]},
+        "push": {"configured": configured("EXPO_ACCESS_TOKEN", "EXPO_PUBLIC_EAS_PROJECT_ID"),
+                 "required": False, "env": ["EXPO_PUBLIC_EAS_PROJECT_ID", "FCM/APNs credentials"],
+                 "note": "A project ID alone does not prove device delivery; FCM/APNs and real-device testing are required."},
+    }
+    return {"ok": True, "service": "huntx-ai-api", "integrations": items,
+            "market_data": {"dexscreener": "public-provider", "geckoterminal": "public-provider"},
+            "warning": "configured means a value is present, not that the provider key is valid or the provider is reachable."}
+
 def authenticated_claims(authorization: str | None = Header(default=None)):
     if not _jwks or not NEON_AUTH_BASE_URL:
         raise HTTPException(503,"Authentication verification is not configured.")
