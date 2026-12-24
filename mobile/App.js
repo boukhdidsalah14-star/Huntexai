@@ -726,6 +726,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
    catch(error){setSpiderWalletStatus("Could not restore the saved Spider Wallet on this device.");}
  }
  useEffect(()=>{loadSpiderWallet();},[]);
+useEffect(()=>{const subscription=AppState.addEventListener("change",state=>{if(state!=="active")setSpiderWalletShowKey(false);});return()=>subscription.remove();},[]);
  async function createSpiderWallet(){
    if(spiderWalletAddress)return;
    try{const kp=Keypair.generate();const secret=Buffer.from(kp.secretKey).toString("base64");await SecureStore.setItemAsync("huntx_spider_wallet_secret_v1",secret);setSpiderWalletSecret(secret);setSpiderWalletAddress(kp.publicKey.toBase58());setSpiderWalletBalance(null);setSpiderWalletShowKey(false);setSpiderWalletStatus("SPIDER WALLET CREATED · KEY STORED ONLY IN DEVICE SECURE STORAGE");}
