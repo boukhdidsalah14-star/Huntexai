@@ -244,7 +244,7 @@ async function fetchTokens(){
  button.disabled=true;status.textContent=q?'SEARCHING LIVE TOKEN / CONTRACT…':mode==='new'?'SCANNING NEW PAIRS…':'SCANNING MULTI-CHAIN TOKEN FEEDS…';
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
  try{
-  const url=q?API_BASE+'/crawler/search?q='+encodeURIComponent(q)+'&chain=all&limit=120':mode==='new'?API_BASE+'/crawler/new-launches?limit=120&chain=all&max_age_hours=24':API_BASE+'/crawler/scan?limit=120&chain=all';
+  const url=q?API_BASE+'/crawler/search?q='+encodeURIComponent(q)+'&chain=all&limit=120':mode==='new'?API_BASE+'/crawler/new-launches?limit=120&chain=all&max_age_hours=24':API_BASE+'/crawler/scan?limit=120&chain=all&sort='+mode;
   const response=await apiFetch(url,{cache:'no-store',headers:{Accept:'application/json'},signal:controller.signal});
   const data=await response.json();if(!response.ok)throw Error(response.status===401?'Sign in from the Account page to load your private HUNTX market feed.':(data.detail||'Market API HTTP '+response.status));
   tokens=Array.isArray(data.tokens)?data.tokens:[];lastScan=data;

@@ -44,45 +44,7 @@ jobs:
       - name: Add resilient Maven Central mirror for generated Android project
         working-directory: mobile/android
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-
-          mirror = 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }'
-
-          def inject(path, outer, inner):
-              p = Path(path)
-              source = p.read_text()
-              if mirror in source:
-                  print(f"Mirror already configured in {path}")
-                  return
-              outer_start = source.find(outer)
-              if outer_start < 0:
-                  raise SystemExit(f"{path}: missing {outer} block")
-              repo_start = source.find(inner, outer_start)
-              if repo_start < 0:
-                  raise SystemExit(f"{path}: missing {inner} block")
-              brace = source.find("{", repo_start)
-              depth = 0
-              close = None
-              for index in range(brace, len(source)):
-                  if source[index] == "{":
-                      depth += 1
-                  elif source[index] == "}":
-                      depth -= 1
-                      if depth == 0:
-                          close = index
-                          break
-              if close is None:
-                  raise SystemExit(f"{path}: unmatched repository block")
-              source = source[:close] + "        " + mirror + "\\n" + source[close:]
-              p.write_text(source)
-              print(f"Google Maven mirror injected into {path}")
-
-          # This repository is needed before Gradle can resolve React Native settings plugins.
-          inject("settings.gradle", "pluginManagement", "repositories")
-          # This repository also helps ordinary app/library dependency resolution.
-          inject("build.gradle", "allprojects", "repositories")
-          PY
+          python3 ../scripts/add-maven-mirror.py
       - name: Decode release keystore (only when the owner has added the signing secrets)
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
