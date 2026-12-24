@@ -731,7 +731,15 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
    try{const kp=Keypair.generate();const secret=Buffer.from(kp.secretKey).toString("base64");await SecureStore.setItemAsync("huntx_spider_wallet_secret_v1",secret);setSpiderWalletSecret(secret);setSpiderWalletAddress(kp.publicKey.toBase58());setSpiderWalletBalance(null);setSpiderWalletShowKey(false);setSpiderWalletStatus("SPIDER WALLET CREATED · KEY STORED ONLY IN DEVICE SECURE STORAGE");}
    catch(error){setSpiderWalletStatus("Wallet creation failed: "+String(error.message||error));}
  }
- async function refreshSpiderWallet(){
+ async function toggleSpiderWalletBackup(){
+  if(spiderWalletShowKey){setSpiderWalletShowKey(false);return;}
+  try{
+    const result=await LocalAuthentication.authenticateAsync({promptMessage:"Unlock Spider Wallet private-key backup",cancelLabel:"CANCEL",disableDeviceFallback:false});
+    if(!result.success){setSpiderWalletStatus("Private-key backup remains locked. Verify your device identity to reveal it.");return;}
+    setSpiderWalletShowKey(true);
+  }catch(error){setSpiderWalletShowKey(false);setSpiderWalletStatus("Could not authenticate to reveal the private-key backup.");}
+}
+async function refreshSpiderWallet(){
    if(!spiderWalletAddress)return;setSpiderWalletBusy(true);setSpiderWalletStatus("READING SPIDER WALLET ON SOLANA…");
    try{const response=await fetch(API+"/wallet/solana/"+encodeURIComponent(spiderWalletAddress),{headers:{Accept:"application/json"},cache:"no-store"});const data=await response.json();if(!response.ok)throw new Error(data.detail||"Balance lookup unavailable");setSpiderWalletBalance(Number(data.solBalance||0));setSpiderWalletStatus("LIVE PUBLIC-CHAIN BALANCE · "+(data.dataState||"DATA RETURNED"));}
    catch(error){setSpiderWalletStatus(String(error.message||"Could not refresh Spider Wallet balance."));}finally{setSpiderWalletBusy(false);}
@@ -1056,7 +1064,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
     <Pressable style={[s.button,{backgroundColor:"#542c91"}]} onPress={()=>Share.share({message:"My Spider Wallet Solana address: "+spiderWalletAddress})}><Text style={[s.btnText,{color:"#fff"}]}>SHARE RECEIVE ADDRESS</Text></Pressable>
     <Pressable disabled={spiderWalletBusy} style={[s.button,{backgroundColor:"#24183c",marginTop:10}]} onPress={refreshSpiderWallet}><Text style={[s.btnText,{color:"#eadfff"}]}>{spiderWalletBusy?"REFRESHING…":"REFRESH BALANCE"}</Text></Pressable><Text style={s.scanStatus}>{spiderWalletStatus}</Text>
     <Text style={s.section}>PRIVATE KEY BACKUP</Text><Text style={s.mutedSmall}>Your private key stays on this device. Back it up offline before funding the wallet. Anyone with this key can control its funds. Never send it to support, chat, or another person.</Text>
-    <Pressable onPress={()=>setSpiderWalletShowKey(v=>!v)} style={{padding:13,borderRadius:10,borderWidth:1,borderColor:"#8b65d1",marginTop:10}}><Text style={{color:"#dfcaff",fontWeight:"900",textAlign:"center"}}>{spiderWalletShowKey?"HIDE PRIVATE KEY":"REVEAL PRIVATE KEY FOR OFFLINE BACKUP"}</Text></Pressable>
+    <Pressable onPress={toggleSpiderWalletBackup} style={{padding:13,borderRadius:10,borderWidth:1,borderColor:"#8b65d1",marginTop:10}}><Text style={{color:"#dfcaff",fontWeight:"900",textAlign:"center"}}>{spiderWalletShowKey?"HIDE PRIVATE KEY":"REVEAL PRIVATE KEY FOR OFFLINE BACKUP"}</Text></Pressable>
     {spiderWalletShowKey&&<Text selectable style={{color:"#ffd0df",fontSize:11,lineHeight:18,backgroundColor:"#24101e",padding:12,borderRadius:10,marginTop:8}}>{spiderWalletSecret?JSON.stringify(Array.from(Buffer.from(spiderWalletSecret,"base64"))):"Unavailable"}</Text>}
     <View style={{padding:12,backgroundColor:"#211b12",borderWidth:1,borderColor:"#8d6a32",borderRadius:10,marginTop:14}}><Text style={{color:"#ffd58a",fontWeight:"900"}}>NOT READY FOR AUTO-TRADING</Text><Text style={s.mutedSmall}>This first build creates and securely stores a real wallet and reads its public balance. Sending, swapping, automatic signing and audited recovery are not enabled yet. Do not deposit funds until those features are completed and tested.</Text></View>
    </>}
