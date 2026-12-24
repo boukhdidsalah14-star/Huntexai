@@ -1070,7 +1070,7 @@ async function refreshSpiderWallet(){
    return()=>subscription.remove();
  },[selectedToken]);
  return <SafeAreaView style={s.root}><View style={{flex:1,minHeight:0}}><ScrollView horizontal={false} directionalLockEnabled={true} nestedScrollEnabled={true} showsHorizontalScrollIndicator={false} contentContainerStyle={[s.pad,{width:"100%",alignSelf:"stretch"}]}>
- <BrandLogo/><Text style={s.sub}>MULTI-CHAIN INTELLIGENCE · MOBILE</Text>
+ <View style={s.brandHeader}><View style={{flex:1}}><BrandLogo/><Text style={s.sub}>MULTI-CHAIN INTELLIGENCE · MOBILE</Text></View><Pressable onPress={()=>setActiveTab("command")} style={s.aiHeaderButton}><Text style={s.aiHeaderGlyph}>✦</Text><Text style={s.aiHeaderLabel}>SPIDER AI</Text></Pressable></View>
  <Text style={s.pageKicker}>{({home:"LIVE DISCOVERY",market:"MARKET RADAR",wallet:"WALLET SEARCH",twitter:"X INTELLIGENCE",global:"GLOBAL SEARCH",signals:"PREMIUM SIGNALS",auto:"AUTOMATION",command:"FUTURE INTELLIGENCE",account:"YOUR HUNTX ACCOUNT"})[activeTab]}</Text>
 {activeTab==="home"&&<><View style={s.hero}><Text style={s.h1}>Your on-chain radar.</Text><Text style={s.muted}>Your original HUNTX crawler traces real discovery records from live public sources. No demo activity or fabricated findings.</Text><SpiderRadar tokens={crawlerTokens} height={420} status={crawlerStatus} busy={crawlerBusy}/><Text style={s.scanStatus}>{crawlerStatus}</Text><Text style={s.h2}>AI Spider Search Engine</Text><Text style={s.muted}>Search new launches and indexed memecoins across supported chains. The crawler follows returned records and highlights evidence from public market feeds.</Text><View style={s.searchRow}><TextInput value={spiderQuery} onChangeText={setSpiderQuery} placeholder="Search ticker, token or contract" placeholderTextColor="#68839a" style={[s.input,{flex:1,marginBottom:0}]}/><Pressable style={[s.scanButton,crawlerBusy&&{opacity:.55}]} disabled={crawlerBusy} onPress={scanSpider}><Text style={s.btnText}>{crawlerBusy?"…":"SCAN"}</Text></Pressable></View><Text style={s.scanStatus}>{crawlerStatus}</Text>{crawlerTokens.slice(0,12).map((t,i)=>{const key=String(t.chainId)+":"+String(t.pairAddress||"");const result=backtestResults[key];return <View key={(t.chainId||"")+":"+(t.tokenAddress||i)}><Pressable style={s.tokenRow} onPress={()=>t.url&&Linking.openURL(t.url)}><View style={s.tokenLogo}>{t.logo?<Image source={{uri:t.logo}} style={{width:34,height:34,borderRadius:17}}/>:<Text style={s.check}>✦</Text>}</View><View style={{flex:1}}><Text style={s.feature}>{t.symbol||t.name||"Unknown token"}</Text><Text style={s.mutedSmall}>{t.chainId||"Chain"} · {t.ageMinutes==null?"Age unknown":t.ageMinutes+"m old"} · {t.marketRiskLevel||"unrated"} · score {t.opportunityScore??"—"}/100</Text></View><View style={{alignItems:"flex-end"}}><Text style={{color:t.change24h==null?"#7894aa":Number(t.change24h)>=0?"#00e6a0":"#ff6680",fontWeight:"800"}}>{t.isNew===true?"NEW":t.change24h==null?"—":(Number(t.change24h)>=0?"+":"")+Number(t.change24h).toFixed(1)+"%"}</Text><Text style={s.mutedSmall}>Liq {t.liquidityUsd?("$"+Number(t.liquidityUsd).toLocaleString()):"—"}</Text></View></Pressable><Pressable onPress={()=>runTokenBacktest(t)} style={{alignSelf:"flex-end",paddingVertical:6,paddingHorizontal:10}}><Text style={{color:"#b8d8ff",fontSize:10,fontWeight:"900"}}>{backtestBusy[key]?"TESTING…":"RUN HISTORICAL BACKTEST"}</Text></Pressable>{result&&<View style={{padding:10,backgroundColor:"#06101d",borderRadius:10,marginBottom:8}}>{typeof result==="string"?<Text style={s.mutedSmall}>{result}</Text>:<><Text style={s.feature}>Historical {result.timeframe} · {result.strategy}</Text><Text style={s.mutedSmall}>Trades {result.trades} · Wins {result.wins} · Losses {result.losses}</Text><Text style={s.mutedSmall}>Win rate {result.winRatePct}% · Loss rate {result.lossRatePct}%</Text><Text style={s.mutedSmall}>Net {result.netReturnPct}% · Max drawdown {result.maxDrawdownPct}% · Profit factor {result.profitFactor}</Text><Text style={s.mutedSmall}>{result.disclaimer}</Text></>}</View>}</View>})}{!crawlerTokens.length&&!crawlerBusy&&<Text style={s.mutedSmall}>No tokens returned yet. Retry the scan.</Text>}<Text style={s.mutedSmall}>Public discovery feed only. Token listings are not safety certification or investment advice.</Text></View>
 
@@ -1363,13 +1363,13 @@ async function refreshSpiderWallet(){
    <WebView key={reauth?"reauth":"session"} incognito={reauth} source={{uri:authUrl}} javaScriptEnabled domStorageEnabled sharedCookiesEnabled={!reauth} thirdPartyCookiesEnabled originWhitelist={["*"]} onMessage={handleAuthMessage} />
   </SafeAreaView>
  </Modal>
- <View style={s.bottomNav}>
+ <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.bottomNav} contentContainerStyle={s.bottomNavContent}>
   {[
-   {key:"home",label:"HOME",glyph:"⌂"},{key:"market",label:"MARKET",glyph:"◉"},{key:"wallet",label:"WALLET",glyph:"◈"},{key:"twitter",label:"X",glyph:"𝕏"},{key:"global",label:"GLOBAL",glyph:"⌕"},{key:"command",label:"AI",glyph:"⦿"},{key:"signals",label:"SIGNALS",glyph:"⌁"},{key:"auto",label:"AUTO",glyph:"⚡"},{key:"account",label:"ACCOUNT",glyph:"◎"}
-  ].map(tab=><Pressable key={tab.key} onPress={()=>{setActiveTab(tab.key);if(tab.key!=="market")setSelectedToken(null)}} style={[s.navItem,activeTab===tab.key&&s.navItemActive]}>
-   <Text style={[s.navGlyph,activeTab===tab.key&&s.navTextActive]}>{tab.glyph}</Text><Text numberOfLines={1} adjustsFontSizeToFit style={[s.navLabel,activeTab===tab.key&&s.navTextActive]}>{tab.label}</Text>
+   {key:"home",label:"HOME",glyph:"⌂"},{key:"market",label:"MARKET",glyph:"◉"},{key:"wallet",label:"WALLET",glyph:"◈"},{key:"twitter",label:"X",glyph:"𝕏"},{key:"global",label:"GLOBAL",glyph:"⌕"},{key:"signals",label:"SIGNALS",glyph:"⌁"},{key:"auto",label:"AUTO",glyph:"⚡"},{key:"command",label:"SPIDER AI",glyph:"✦"},{key:"account",label:"ACCOUNT",glyph:"◎"}
+  ].map(tab=><Pressable key={tab.key} onPress={()=>{setActiveTab(tab.key);if(tab.key!=="market")setSelectedToken(null)}} style={[s.navItem,activeTab===tab.key&&s.navItemActive,tab.key==="auto"&&s.navAuto]}>
+   <Text style={[s.navGlyph,activeTab===tab.key&&s.navTextActive,tab.key==="auto"&&s.navAutoGlyph]}>{tab.glyph}</Text><Text numberOfLines={1} adjustsFontSizeToFit style={[s.navLabel,activeTab===tab.key&&s.navTextActive]}>{tab.label}</Text>
   </Pressable>)}
- </View></SafeAreaView>
+ </ScrollView></SafeAreaView>
 }
 
 class StartupErrorBoundary extends React.Component {
@@ -1494,10 +1494,63 @@ const spider=StyleSheet.create({
 });
 
 const s=StyleSheet.create({
- root:{flex:1,width:"100%",backgroundColor:"#070817",overflow:"hidden"},pageKicker:{color:"#b8d8ff",fontSize:9,fontWeight:"900",letterSpacing:2,marginTop:8,marginBottom:8},bottomNav:{minHeight:66,flexDirection:"row",alignItems:"center",justifyContent:"space-around",backgroundColor:"#0b0a1c",borderTopWidth:1,borderTopColor:"#38285f",paddingHorizontal:2,paddingTop:6,paddingBottom:5},navItem:{flex:1,minWidth:0,minHeight:52,alignItems:"center",justifyContent:"center",gap:3,borderRadius:10,marginHorizontal:1},navItemActive:{backgroundColor:"#241842",borderWidth:1,borderColor:"#8c69ff"},navGlyph:{color:"#9bb8d6",fontSize:17,fontWeight:"900"},navLabel:{color:"#9bb8d6",fontSize:8,fontWeight:"900",letterSpacing:.2},navTextActive:{color:"#b8d8ff"},statusPanel:{padding:14,marginTop:18,borderRadius:14,borderWidth:1,borderColor:"#49377a",backgroundColor:"#100d24"},statusEyebrow:{color:"#7b9bb2",fontSize:9,fontWeight:"900",letterSpacing:1.5},statusTitle:{color:"#ffc16a",fontSize:18,fontWeight:"900",marginTop:7,marginBottom:7},pad:{padding:16,paddingBottom:40,width:"100%",alignSelf:"stretch"},brandRow:{flexDirection:"row",alignItems:"center",gap:12,marginBottom:4},appMark:{width:46,height:46,borderRadius:12},logo:{fontSize:31,fontWeight:"900",color:"#f4fbff",letterSpacing:2},sub:{color:"#7891a9",fontSize:10,letterSpacing:2,marginBottom:20},
- hero:{width:"100%",minWidth:0,alignSelf:"stretch",backgroundColor:"#100d24",borderColor:"#49377a",borderWidth:1,borderRadius:20,padding:16,marginBottom:18,overflow:"hidden"},h1:{fontSize:25,fontWeight:"800",color:"#fff",marginBottom:8},muted:{color:"#9bb0c4",lineHeight:20},
- radar:{height:350,backgroundColor:"#020307",borderRadius:8,marginTop:18,overflow:"hidden",position:"relative",borderWidth:1,borderColor:"#18243a"},sourcePage:{position:"absolute",left:5,right:5,top:5,bottom:23,opacity:.98},sourceLine:{color:"#9b9baa",fontSize:7,lineHeight:17,fontFamily:"monospace",borderBottomWidth:1,borderBottomColor:"#24202d66"},sourceHot:{color:"#ffd5fa",backgroundColor:"#852273"},sourceBlue:{color:"#c4e6ff",backgroundColor:"#164b88"},sourceViolet:{color:"#e0c6ff",backgroundColor:"#53258a"},sourceOrange:{color:"#ffe0c4",backgroundColor:"#8a4526"},
- webThread:{position:"absolute",height:1,transformOrigin:"left center"},webNode:{position:"absolute",width:4,height:4,marginLeft:-2,marginTop:-2,borderWidth:1,borderRadius:3},textHighlight:{position:"absolute",height:5,opacity:.38,borderWidth:1,borderColor:"#e9aaff"},spiderTrace:{position:"absolute",left:0,top:0,width:23,height:22,zIndex:6},scanBeam:{position:"absolute",left:0,top:30,width:170,height:2,backgroundColor:"#f02ad8",opacity:.9,shadowColor:"#f02ad8",shadowOpacity:1,shadowRadius:8}, scan:{position:"absolute",bottom:9,left:0,right:0,textAlign:"center",color:"#b8d8ff",fontSize:9,letterSpacing:1.3},
- section:{color:"#b8d8ff",fontWeight:"800",letterSpacing:1.5,marginTop:18,marginBottom:10},row:{flexDirection:"row",alignItems:"center",paddingVertical:14,borderBottomColor:"#302449",borderBottomWidth:1},check:{color:"#b8d8ff",fontSize:18,width:28},input:{color:"#e8f1fa",borderColor:"#49377a",borderWidth:1,borderRadius:10,padding:12,marginTop:12,marginBottom:10},
- searchRow:{width:"100%",minWidth:0,flexDirection:"row",alignItems:"center",gap:8,marginTop:12},scanButton:{backgroundColor:"#9b72ff",paddingHorizontal:15,paddingVertical:14,borderRadius:10},walletStats:{width:"100%",minWidth:0,flexDirection:"row",gap:6,marginTop:14},walletStat:{flex:1,backgroundColor:"#06101d",borderColor:"#49377a",borderWidth:1,borderRadius:10,padding:10},walletStatValue:{color:"#dffaff",fontSize:18,fontWeight:"900"},scanStatus:{color:"#b8d8ff",fontSize:10,letterSpacing:1,marginTop:12,marginBottom:8},tokenRow:{flexDirection:"row",alignItems:"center",gap:10,paddingVertical:10,borderBottomColor:"#172d40",borderBottomWidth:1},tokenLogo:{width:38,height:38,borderRadius:19,backgroundColor:"#10283b",alignItems:"center",justifyContent:"center"},mutedSmall:{color:"#7894aa",fontSize:10,marginTop:3},feature:{color:"#e8f1fa",fontWeight:"600",flex:1},status:{color:"#6c91a9",fontSize:9,fontWeight:"800"},lock:{padding:16,backgroundColor:"#21141a",borderRadius:14,marginTop:12},h2:{color:"#fff",fontSize:19,fontWeight:"bold",marginBottom:5},button:{backgroundColor:"#9b72ff",padding:16,borderRadius:12,alignItems:"center",marginTop:24},btnText:{color:"#06101b",fontWeight:"900"},foot:{color:"#637b91",fontSize:11,lineHeight:17,marginTop:20}
+ root:{flex:1,width:"100%",backgroundColor:"#080611",overflow:"hidden"},
+ pageKicker:{color:"#9AEAFF",fontSize:9,fontWeight:"900",letterSpacing:2,marginTop:8,marginBottom:10},
+ bottomNav:{height:72,flexGrow:0,backgroundColor:"#100B1D",borderTopWidth:1,borderTopColor:"#38245F",paddingTop:7,paddingBottom:Platform.OS==="ios"?18:7},
+ navItem:{width:68,minWidth:68,height:52,alignItems:"center",justifyContent:"center",gap:3,borderRadius:13,marginHorizontal:1},
+ navItemActive:{backgroundColor:"#29184A",borderWidth:1,borderColor:"#9B72FF"},
+ navGlyph:{color:"#8D83A8",fontSize:17,fontWeight:"900"},
+ navLabel:{color:"#A89DBD",fontSize:8,fontWeight:"900",letterSpacing:.2},
+ navTextActive:{color:"#9AEAFF"},
+ statusPanel:{padding:15,marginTop:18,borderRadius:16,borderWidth:1,borderColor:"#49336F",backgroundColor:"#151024"},
+ statusEyebrow:{color:"#7b9bb2",fontSize:9,fontWeight:"900",letterSpacing:1.5},
+ statusTitle:{color:"#ffc16a",fontSize:18,fontWeight:"900",marginTop:7,marginBottom:7},
+ pad:{padding:16,paddingBottom:40,width:"100%",alignSelf:"stretch"},
+ brandRow:{flexDirection:"row",alignItems:"center",gap:12,marginBottom:4},
+ appMark:{width:46,height:46,borderRadius:12},
+ logo:{fontSize:31,fontWeight:"900",color:"#f4fbff",letterSpacing:2},
+ sub:{color:"#7891a9",fontSize:10,letterSpacing:2,marginBottom:20},
+ hero:{width:"100%",minWidth:0,alignSelf:"stretch",backgroundColor:"#151024",borderColor:"#38245F",borderWidth:1,borderRadius:22,padding:17,marginBottom:18,overflow:"hidden"},
+ h1:{fontSize:27,fontWeight:"900",color:"#F8F5FF",marginBottom:9,letterSpacing:-.4},
+ muted:{color:"#B5ACC9",lineHeight:21},
+ radar:{height:350,backgroundColor:"#020307",borderRadius:8,marginTop:18,overflow:"hidden",position:"relative",borderWidth:1,borderColor:"#18243a"},
+ sourcePage:{position:"absolute",left:5,right:5,top:5,bottom:23,opacity:.98},
+ sourceLine:{color:"#9b9baa",fontSize:7,lineHeight:17,fontFamily:"monospace",borderBottomWidth:1,borderBottomColor:"#24202d66"},
+ sourceHot:{color:"#ffd5fa",backgroundColor:"#852273"},
+ sourceBlue:{color:"#c4e6ff",backgroundColor:"#164b88"},
+ sourceViolet:{color:"#e0c6ff",backgroundColor:"#53258a"},
+ sourceOrange:{color:"#ffe0c4",backgroundColor:"#8a4526"},
+ webThread:{position:"absolute",height:1,transformOrigin:"left center"},
+ webNode:{position:"absolute",width:4,height:4,marginLeft:-2,marginTop:-2,borderWidth:1,borderRadius:3},
+ textHighlight:{position:"absolute",height:5,opacity:.38,borderWidth:1,borderColor:"#e9aaff"},
+ spiderTrace:{position:"absolute",left:0,top:0,width:23,height:22,zIndex:6},
+ scanBeam:{position:"absolute",left:0,top:30,width:170,height:2,backgroundColor:"#f02ad8",opacity:.9,shadowColor:"#f02ad8",shadowOpacity:1,shadowRadius:8},
+ scan:{position:"absolute",bottom:9,left:0,right:0,textAlign:"center",color:"#b8d8ff",fontSize:9,letterSpacing:1.3},
+ section:{color:"#9AEAFF",fontWeight:"900",letterSpacing:1.5,marginTop:20,marginBottom:11},
+ row:{flexDirection:"row",alignItems:"center",paddingVertical:14,borderBottomColor:"#302449",borderBottomWidth:1},
+ check:{color:"#9AEAFF",fontSize:18,width:28},
+ input:{color:"#F8F5FF",backgroundColor:"#100B1D",borderColor:"#49336F",borderWidth:1,borderRadius:13,padding:13,marginTop:12,marginBottom:10},
+ searchRow:{width:"100%",minWidth:0,flexDirection:"row",alignItems:"center",gap:8,marginTop:12},
+ scanButton:{backgroundColor:"#8B5CF6",paddingHorizontal:17,paddingVertical:14,borderRadius:13,borderWidth:1,borderColor:"#B69AFF",shadowColor:"#8B5CF6",shadowOpacity:.28,shadowRadius:8,elevation:3},
+ walletStats:{width:"100%",minWidth:0,flexDirection:"row",gap:6,marginTop:14},
+ walletStat:{flex:1,backgroundColor:"#151024",borderColor:"#49336F",borderWidth:1,borderRadius:13,padding:11},
+ walletStatValue:{color:"#dffaff",fontSize:18,fontWeight:"900"},
+ scanStatus:{color:"#b8d8ff",fontSize:10,letterSpacing:1,marginTop:12,marginBottom:8},
+ tokenRow:{flexDirection:"row",alignItems:"center",gap:10,paddingVertical:10,borderBottomColor:"#172d40",borderBottomWidth:1},
+ tokenLogo:{width:38,height:38,borderRadius:19,backgroundColor:"#10283b",alignItems:"center",justifyContent:"center"},
+ mutedSmall:{color:"#7894aa",fontSize:10,marginTop:3},
+ feature:{color:"#e8f1fa",fontWeight:"600",flex:1},
+ status:{color:"#6c91a9",fontSize:9,fontWeight:"800"},
+ lock:{padding:16,backgroundColor:"#21141a",borderRadius:14,marginTop:12},
+ h2:{color:"#fff",fontSize:19,fontWeight:"bold",marginBottom:5},
+ button:{backgroundColor:"#9b72ff",padding:16,borderRadius:12,alignItems:"center",marginTop:24},
+ btnText:{color:"#06101b",fontWeight:"900"},
+ foot:{color:"#637b91",fontSize:11,lineHeight:17,marginTop:20},
+ brandHeader:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:10,marginBottom:8},
+ aiHeaderButton:{minWidth:86,paddingHorizontal:12,paddingVertical:10,borderRadius:14,backgroundColor:"#21143b",borderWidth:1,borderColor:"#8B5CF6",alignItems:"center",justifyContent:"center"},
+ aiHeaderGlyph:{color:"#9AEAFF",fontSize:17,fontWeight:"900"},
+ aiHeaderLabel:{color:"#E9D5FF",fontSize:8,fontWeight:"900",letterSpacing:1},
+ bottomNavContent:{alignItems:"center",paddingHorizontal:8,gap:5},
+ navAuto:{backgroundColor:"#3B1D67",borderWidth:1,borderColor:"#9AEAFF"},
+ navAutoGlyph:{color:"#9AEAFF",fontSize:21}
 });
