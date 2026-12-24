@@ -97,6 +97,11 @@ class TrialSignalDelivery(Base):
     timezone_name=mapped_column(String,nullable=False)
     signal_json=mapped_column(String,nullable=False)
     created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class TrialSignalPreference(Base):
+    __tablename__="trial_signal_preferences"
+    user_id=mapped_column(String,primary_key=True)
+    timezone_name=mapped_column(String,nullable=False)
+    updated_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),onupdate=lambda:datetime.now(timezone.utc))
 
 class TradeRecord(Base):
     __tablename__="trade_records"
@@ -355,10 +360,9 @@ app.include_router(wallet_router, dependencies=[Depends(require_standard_access)
 
 
 def _trial_due_slots(local_now):
-    slots=[]
-    if (local_now.hour,local_now.minute)>=(10,0): slots.append("10:00")
-    if (local_now.hour,local_now.minute)>=(19,0): slots.append("19:00")
-    return slots
+    # The two slots are local-time windows, not catch-up reminders later in the day.
+    return ["10:00"] if local_now.hour == 10 else (["19:00"] if local_now.hour == 19 else [])
+
 
 def _high_priority_trial_signals(payload):
     """Only surface real LONG crossovers with strong liquidity/volume and no flagged risks."""
@@ -384,35 +388,46 @@ def _high_priority_trial_signals(payload):
     eligible.sort(key=lambda x:(float(x.get("liquidityUsd") or 0),float(x.get("volume24h") or 0)),reverse=True)
     return eligible
 
+
 TRIAL_REPEAT_WINDOW_DAYS=3
+
 
 def _trial_token_key(item):
     return str(item.get("chainId") or "")+":"+str(item.get("tokenAddress") or item.get("id") or item.get("symbol") or "")
 
-@app.get("/me/trial/recommendations")
-def my_trial_recommendations(timezone_name:str=Query("UTC",alias="timezone",max_length=80),identity:dict=Depends(current_user)):
-    try:
-        tz=ZoneInfo(timezone_name)
-    except (ZoneInfoNotFoundError,ValueError):
-        raise HTTPException(400,"Provide a valid IANA time zone, such as Europe/Paris.")
+
+def _trial_recommendations_for_user(user_id, timezone_name, scanned=None, now=None):
+    tz=ZoneInfo(timezone_name)
+    now=now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now=now.replace(tzinfo=timezone.utc)
+    local_now=now.astimezone(tz)
     with Session(engine) as db:
-        user=db.get(User,identity["id"])
+        user=db.get(User,user_id)
         if not user or not entitlement(user)["trial_active"] or entitlement(user)["paid"]:
             raise HTTPException(403,"Daily trial recommendations are available during the 10-day free trial.")
-        local_now=datetime.now(timezone.utc).astimezone(tz)
+        pref=db.get(TrialSignalPreference,user_id)
+        if pref:
+            pref.timezone_name=timezone_name
+            pref.updated_at=datetime.now(timezone.utc)
+        else:
+            db.add(TrialSignalPreference(user_id=user_id,timezone_name=timezone_name))
+        db.commit()
+
         due=_trial_due_slots(local_now)
         delivered=[]
         existing_by_slot={}
         for slot in due:
-            existing=db.query(TrialSignalDelivery).filter_by(user_id=identity["id"],local_date=local_now.date().isoformat(),slot=slot).first()
+            existing=db.query(TrialSignalDelivery).filter_by(user_id=user_id,local_date=local_now.date().isoformat(),slot=slot).first()
             if existing:
                 existing_by_slot[slot]=existing
         picks=[]
         if any(slot not in existing_by_slot for slot in due):
-            from app.crawler import live_technical_signals
-            scanned=live_technical_signals(limit=30,timeframe="1h",min_liquidity_usd=50000,min_volume_24h=50000,premium_user="trial")
+            if scanned is None:
+                from app.crawler import live_technical_signals
+                scanned=live_technical_signals(limit=30,timeframe="1h",min_liquidity_usd=50000,min_volume_24h=50000,premium_user="trial")
             since=(local_now.date()-timedelta(days=TRIAL_REPEAT_WINDOW_DAYS-1)).isoformat()
-            recent=db.query(TrialSignalDelivery).filter(TrialSignalDelivery.user_id==identity["id"],TrialSignalDelivery.local_date>=since).all()
+            recent=db.query(TrialSignalDelivery).filter(TrialSignalDelivery.user_id==user_id,TrialSignalDelivery.local_date>=since).all()
             already={_trial_token_key(json.loads(row.signal_json)) for row in recent}
             picks=[item for item in _high_priority_trial_signals(scanned) if _trial_token_key(item) not in already]
         for slot in due:
@@ -423,24 +438,77 @@ def my_trial_recommendations(timezone_name:str=Query("UTC",alias="timezone",max_
             if not picks:
                 continue
             signal=picks.pop(0)
-            delivery=TrialSignalDelivery(user_id=identity["id"],local_date=local_now.date().isoformat(),slot=slot,timezone_name=timezone_name,signal_json=json.dumps(signal))
+            delivery=TrialSignalDelivery(user_id=user_id,local_date=local_now.date().isoformat(),slot=slot,timezone_name=timezone_name,signal_json=json.dumps(signal))
             db.add(delivery)
             try:
                 db.commit()
-            except Exception:
+            except IntegrityError:
                 db.rollback()
-                delivery=db.query(TrialSignalDelivery).filter_by(user_id=identity["id"],local_date=local_now.date().isoformat(),slot=slot).first()
-                if not delivery: raise
+                delivery=db.query(TrialSignalDelivery).filter_by(user_id=user_id,local_date=local_now.date().isoformat(),slot=slot).first()
+                if not delivery:
+                    raise
+                delivered.append({"slot":slot,"timezone":timezone_name,"signal":json.loads(delivery.signal_json),"already_delivered":True})
+                continue
             notification={"attempted":0,"accepted":0,"errors":["not_attempted"],"invalid_tokens":[]}
             try:
                 from app.ext_routes import notify_user
-                notification=notify_user(identity["id"],"signals","HUNTX trial signal",
+                notification=notify_user(user_id,"signals","HUNTX trial signal",
                     f'{signal.get("symbol") or "Token"} · {str(signal.get("setup") or "LONG_SETUP").replace("_"," ")} · {signal.get("timeframe") or "1h"}',
                     {"event":"trial_signal","slot":slot,"local_date":local_now.date().isoformat()})
             except Exception as exc:
                 notification={"attempted":0,"accepted":0,"errors":[str(exc)[:120]],"invalid_tokens":[]}
             delivered.append({"slot":slot,"timezone":timezone_name,"signal":signal,"already_delivered":False,"notification":notification})
-        return {"ok":True,"local_date":local_now.date().isoformat(),"timezone":timezone_name,"due_slots":due,"recommendations":delivered,"count":len(delivered),"notice":"Only verified live LONG technical crossovers meeting the liquidity, volume and risk-flag filters are included. If no setup qualifies, no signal is fabricated; retry later."}
+        return {"ok":True,"local_date":local_now.date().isoformat(),"timezone":timezone_name,"due_slots":due,"recommendations":delivered,"count":len(delivered),
+                "notice":"Only verified live LONG technical crossovers meeting the liquidity, volume and risk-flag filters are included. If no setup qualifies in the local-time window, no signal is fabricated."}
+
+
+@app.get("/me/trial/recommendations")
+def my_trial_recommendations(timezone_name:str=Query("UTC",alias="timezone",max_length=80),identity:dict=Depends(current_user)):
+    try:
+        ZoneInfo(timezone_name)
+    except (ZoneInfoNotFoundError,ValueError):
+        raise HTTPException(400,"Provide a valid IANA time zone, such as Europe/Paris.")
+    return _trial_recommendations_for_user(identity["id"],timezone_name)
+
+
+@app.post("/internal/trial-signals/run")
+def run_trial_signal_scheduler(x_cron_secret:str|None=Header(default=None)):
+    secret=os.getenv("CRON_SECRET","")
+    if len(secret)<16:
+        raise HTTPException(503,"Scheduled trial signals are not configured.")
+    if not hmac.compare_digest((x_cron_secret or "").encode(),secret.encode()):
+        raise HTTPException(401,"Invalid scheduler credential.")
+    now=datetime.now(timezone.utc)
+    due_users=[]
+    with Session(engine) as db:
+        preferences=db.query(TrialSignalPreference).all()
+        for pref in preferences:
+            user=db.get(User,pref.user_id)
+            if not user or not entitlement(user)["trial_active"] or entitlement(user)["paid"]:
+                continue
+            try:
+                local_now=now.astimezone(ZoneInfo(pref.timezone_name))
+            except (ZoneInfoNotFoundError,ValueError):
+                continue
+            due=_trial_due_slots(local_now)
+            if not due:
+                continue
+            existing={row.slot for row in db.query(TrialSignalDelivery).filter_by(user_id=pref.user_id,local_date=local_now.date().isoformat()).all()}
+            if any(slot not in existing for slot in due):
+                due_users.append((pref.user_id,pref.timezone_name))
+    if not due_users:
+        return {"ok":True,"users_checked":0,"signals_sent":0,"notice":"No trial signal slots are due."}
+    from app.crawler import live_technical_signals
+    scanned=live_technical_signals(limit=30,timeframe="1h",min_liquidity_usd=50000,min_volume_24h=50000,premium_user="trial")
+    sent=0
+    errors=[]
+    for user_id,timezone_name in due_users:
+        try:
+            result=_trial_recommendations_for_user(user_id,timezone_name,scanned=scanned,now=now)
+            sent+=sum(1 for item in result["recommendations"] if not item.get("already_delivered"))
+        except Exception as exc:
+            errors.append(str(exc)[:120])
+    return {"ok":True,"users_checked":len(due_users),"signals_sent":sent,"errors":errors[:10]}
 
 @app.get("/me/entitlements")
 def my_entitlements(identity: dict = Depends(current_user)):
