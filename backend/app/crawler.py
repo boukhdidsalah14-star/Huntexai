@@ -1024,6 +1024,7 @@ def x_search(q: str = Query(..., min_length=2, max_length=240), limit: int = Que
             },
             "url": "https://x.com/i/web/status/" + str(post_id) if post_id else None,
         })
+    posts = posts[:limit]
     return {
         "ok": True,
         "query": query,

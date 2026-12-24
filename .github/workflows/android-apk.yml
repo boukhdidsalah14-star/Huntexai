@@ -48,20 +48,19 @@ jobs:
           from pathlib import Path
 
           mirror = 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }'
+          path = Path("build.gradle")
+          source = path.read_text()
 
-          def inject(path, outer, inner):
-              p = Path(path)
-              source = p.read_text()
-              if mirror in source:
-                  print(f"Mirror already configured in {path}")
-                  return
-              outer_start = source.find(outer)
-              if outer_start < 0:
-                  raise SystemExit(f"{path}: missing {outer} block")
-              repo_start = source.find(inner, outer_start)
+          if mirror not in source:
+              all_projects = source.find("allprojects")
+              if all_projects < 0:
+                  raise SystemExit("Generated root build.gradle has no allprojects block")
+              repo_start = source.find("repositories", all_projects)
               if repo_start < 0:
-                  raise SystemExit(f"{path}: missing {inner} block")
+                  raise SystemExit("Generated root build.gradle has no allprojects repositories block")
               brace = source.find("{", repo_start)
+              if brace < 0:
+                  raise SystemExit("Could not locate allprojects repositories block")
               depth = 0
               close = None
               for index in range(brace, len(source)):
@@ -73,15 +72,16 @@ jobs:
                           close = index
                           break
               if close is None:
-                  raise SystemExit(f"{path}: unmatched repository block")
-              source = source[:close] + "        " + mirror + "\\n" + source[close:]
-              p.write_text(source)
-              print(f"Google Maven mirror injected into {path}")
+                  raise SystemExit("Unmatched allprojects repositories block")
 
-          # This repository is needed before Gradle can resolve React Native settings plugins.
-          inject("settings.gradle", "pluginManagement", "repositories")
-          # This repository also helps ordinary app/library dependency resolution.
-          inject("build.gradle", "allprojects", "repositories")
+              # Insert real line breaks; a literal backslash-n makes Gradle fail to parse.
+              source = source[:close] + "\n            " + mirror + "\n" + source[close:]
+              path.write_text(source)
+
+          check = path.read_text()
+          if "\\n" in check:
+              raise SystemExit("Unexpected literal \\n found in generated build.gradle")
+          print("Google-hosted Maven Central mirror configured in root allprojects repositories.")
           PY
       - name: Decode release keystore (only when the owner has added the signing secrets)
         env:

@@ -1,7 +1,7 @@
 """Subscriptions (renew, cancel, refund, webhook), position alerts and the web search mode."""
 import os
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from unittest import mock
 
 from fastapi import HTTPException
@@ -92,6 +92,59 @@ class LifecycleTests(DbCase):
         self.assertEqual(ext.billing_verify({"reference": reference}, self.uid)["status"], "REFUNDED")
         with self.assertRaises(HTTPException):
             billing.complete_refund(body, {"id": "owner"})
+
+    def test_trial_signal_push_is_sent_once_per_local_slot(self):
+        with Session(self.engine) as db:
+            db.get(m.User, "u1").trial_started_at = datetime.now(timezone.utc)
+            db.commit()
+        signal = {"id": "solana:Mint111", "chainId": "solana", "tokenAddress": "Mint111",
+                  "symbol": "HUNT", "setup": "LONG_SETUP", "timeframe": "1h"}
+        with mock.patch.object(m, "_trial_background_due_slots", return_value=["10:00"]), \
+             mock.patch.object(m, "_trial_due_slots", return_value=["10:00"]), \
+             mock.patch("app.crawler.live_technical_signals", return_value={"signals": [signal]}), \
+             mock.patch.object(m, "_high_priority_trial_signals", return_value=[signal]), \
+             mock.patch.object(ext, "notify_user", return_value={"attempted": 1, "accepted": 1, "errors": [], "invalid_tokens": []}) as push:
+            first = m.my_trial_recommendations("UTC", self.uid)
+            second = m.my_trial_recommendations("UTC", self.uid)
+        self.assertEqual(first["recommendations"][0]["notification"]["accepted"], 1)
+        self.assertFalse(first["recommendations"][0]["already_delivered"])
+        self.assertTrue(second["recommendations"][0]["already_delivered"])
+        self.assertEqual(second["recommendations"][0]["notification"]["accepted"], 1)
+        self.assertEqual(push.call_count, 1)
+
+    def test_cron_delivers_trial_signal_push_without_app_polling(self):
+        with Session(self.engine) as db:
+            db.get(m.User, "u1").trial_started_at = datetime.now(timezone.utc)
+            db.add(m.TrialSignalPreference(user_id="u1", timezone_name="UTC"))
+            db.commit()
+        signal = {"id": "solana:Mint222", "chainId": "solana", "tokenAddress": "Mint222",
+                  "symbol": "CRON", "setup": "LONG_SETUP", "timeframe": "1h"}
+        with mock.patch.dict(os.environ, {"CRON_SECRET": SECRET}), \
+             mock.patch.object(m, "_trial_background_due_slots", return_value=["10:00"]), \
+             mock.patch("app.crawler.live_technical_signals", return_value={"signals": [signal]}), \
+             mock.patch.object(m, "_high_priority_trial_signals", return_value=[signal]), \
+             mock.patch.object(ext, "notify_user", return_value={"attempted": 1, "accepted": 1, "errors": [], "invalid_tokens": []}) as push:
+            result = m.run_trial_signal_scheduler(SECRET)
+        self.assertEqual(result["signals_sent"], 1)
+        self.assertEqual(push.call_count, 1)
+
+    def test_cron_sends_premium_signal_pushes_without_app_polling(self):
+        with Session(self.engine) as db:
+            user=db.get(m.User, "u1")
+            user.trial_started_at = datetime.now(timezone.utc) - timedelta(days=20)
+            user.paid_until = datetime.now(timezone.utc) + timedelta(days=5)
+            db.commit()
+        signal = {"id": "solana:Mint333", "chainId": "solana", "tokenAddress": "Mint333",
+                  "symbol": "PREM", "setup": "LONG_SETUP", "timeframe": "1h",
+                  "priceUsd": 0.001, "liquidityUsd": 100000, "volume24h": 200000}
+        with mock.patch.dict(os.environ, {"CRON_SECRET": SECRET}), \
+             mock.patch("app.crawler.live_technical_signals", return_value={"signals": [signal], "scannedAt": "2026-12-24T10:00:00+00:00"}), \
+             mock.patch.object(ext, "notify_user", return_value={"attempted": 1, "accepted": 1, "errors": [], "invalid_tokens": []}) as push:
+            result = m.run_trial_signal_scheduler(SECRET)
+        self.assertEqual(result["premium_users_checked"], 1)
+        self.assertEqual(result["premium_signals_saved"], 1)
+        self.assertEqual(result["premium_push_accepted"], 1)
+        self.assertEqual(push.call_count, 1)
 
     def test_stop_loss_alert_fires_once_and_never_trades(self):
         with Session(self.engine) as db:

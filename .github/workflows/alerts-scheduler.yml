@@ -24,3 +24,6 @@ jobs:
           printf 'X-Cron-Secret: %s\n' "$CRON_SECRET" |
             curl --fail --silent --show-error --max-time 120 --retry 2 -X POST -H @- \
               https://huntx-ai-api.onrender.com/internal/alerts/run
+          printf 'X-Cron-Secret: %s\n' "$CRON_SECRET" |
+            curl --fail --silent --show-error --max-time 120 --retry 2 -X POST -H @- \
+              https://huntx-ai-api.onrender.com/internal/signals/run
