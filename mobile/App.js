@@ -215,6 +215,64 @@ function AlertLevels({authToken,paid,trade}){
  </View>;
 }
 
+// USDC subscription checkout using the backend's finalized Solana Pay invoice verification.
+function SubscriptionControls({authToken,paid}){
+ const [plan,setPlan]=useState(null),[subscription,setSubscription]=useState(null),[history,setHistory]=useState([]),[invoice,setInvoice]=useState(null),[busy,setBusy]=useState(false),[status,setStatus]=useState("");
+ async function call(path,method="GET",body){
+  const response=await fetch(API+path,{method,headers:{Authorization:"Bearer "+authToken,Accept:"application/json","Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:(data.detail?.message||"Billing request failed"));
+  return data;
+ }
+ async function refresh(){
+  if(!authToken)return;
+  const results=await Promise.allSettled([call("/billing/plan"),call("/billing/subscription"),call("/billing/history")]);
+  if(results[0].status==="fulfilled")setPlan(results[0].value);
+  if(results[1].status==="fulfilled")setSubscription(results[1].value);
+  if(results[2].status==="fulfilled")setHistory(results[2].value.items||[]);
+  const failed=results.find(x=>x.status==="rejected");
+  if(failed)setStatus(String(failed.reason?.message||"Could not load billing status."));
+ }
+ useEffect(()=>{setPlan(null);setSubscription(null);setHistory([]);setInvoice(null);setStatus("");refresh();},[authToken]);
+ async function createInvoice(){
+  setBusy(true);setStatus("Creating a USDC invoice…");
+  try{const value=await call("/billing/invoice","POST",{});setInvoice(value);setStatus("Invoice ready. Pay the exact USDC amount on Solana, including the reference.");}
+  catch(error){setStatus(String(error.message));}
+  finally{setBusy(false);}
+ }
+ async function openWallet(){
+  if(!invoice)return;
+  try{await Linking.openURL(invoice.payment_url);setStatus("Wallet opened. Complete the payment there, then return here and verify it.");}
+  catch(error){try{await Share.share({message:"HUNTX Premium · "+invoice.amount+" USDC\nPay to: "+invoice.pay_to+"\nReference: "+invoice.reference+"\nSolana Pay: "+invoice.payment_url});}catch(_e){}setStatus("If no wallet opened, use the invoice details shared above in a Solana Pay-compatible wallet.");}
+ }
+ async function verifyPayment(){
+  if(!invoice)return;
+  setBusy(true);setStatus("Checking finalized Solana payment…");
+  try{const result=await call("/billing/verify","POST",{reference:invoice.reference});setStatus(result.status==="PAID"?"Payment verified. Premium access is active.":(result.message||"Payment is not finalized yet. Try again shortly."));if(result.status==="PAID"){setInvoice(null);await refresh();}}
+  catch(error){setStatus(String(error.message));}
+  finally{setBusy(false);}
+ }
+ if(!authToken)return null;
+ return <View style={[s.statusPanel,{marginTop:12}]}>
+  <Text style={s.statusEyebrow}>HUNTX PREMIUM · USDC ON SOLANA</Text>
+  <Text style={s.statusTitle}>{subscription?.active?"PREMIUM ACTIVE · "+Number(subscription.days_left||0).toFixed(1)+" DAYS LEFT":plan?.configured===false?"PAYMENTS NOT CONFIGURED":"SUBSCRIPTION CHECKOUT"}</Text>
+  <Text style={s.mutedSmall}>{plan?.configured?("Plan: "+plan.amount+" USDC for "+plan.days+" days. One-time payment; no automatic charges."):plan?.message||"Checking the configured subscription plan…"}</Text>
+  {subscription?.active&&<Text style={s.mutedSmall}>Access until {subscription.paid_until?new Date(subscription.paid_until).toLocaleString(): "the recorded expiry"}.</Text>}
+  {invoice?<View style={{marginTop:10,padding:10,borderRadius:9,borderWidth:1,borderColor:"#6b55a5",backgroundColor:"#080f20"}}>
+   <Text style={s.feature}>INVOICE · {invoice.amount} USDC</Text>
+   <Text selectable style={s.mutedSmall}>Recipient: {invoice.pay_to}</Text>
+   <Text selectable style={s.mutedSmall}>Reference: {invoice.reference}</Text>
+   <Text style={s.mutedSmall}>Send exactly the invoice amount using Solana Pay and include the reference. Premium is activated only after finalized on-chain verification.</Text>
+   <Pressable disabled={busy} style={[s.button,{marginTop:8}]} onPress={openWallet}><Text style={s.btnText}>OPEN WALLET PAYMENT</Text></Pressable>
+   <Pressable disabled={busy} style={[s.button,{marginTop:6,backgroundColor:"#18344a"}]} onPress={verifyPayment}><Text style={[s.btnText,{color:"#d9f7ff"}]}>{busy?"CHECKING…":"I PAID · VERIFY PAYMENT"}</Text></Pressable>
+  </View>:<Pressable disabled={busy||plan?.configured!==true} style={[s.button,{marginTop:10,opacity:busy||plan?.configured!==true?0.45:1}]} onPress={createInvoice}><Text style={s.btnText}>{busy?"PLEASE WAIT…":subscription?.active?"CREATE RENEWAL INVOICE":"GET PREMIUM · CREATE INVOICE"}</Text></Pressable>}
+  <Pressable disabled={busy} onPress={refresh} style={{alignSelf:"flex-start",paddingVertical:9}}><Text style={{color:"#b8d8ff",fontSize:10,fontWeight:"900"}}>REFRESH BILLING STATUS</Text></Pressable>
+  <Text style={s.scanStatus}>{status}</Text>
+  {!!history.length&&<View style={{marginTop:8}}><Text style={s.statusEyebrow}>PAYMENT HISTORY</Text>{history.slice(0,5).map((item,i)=><View key={item.reference||i} style={{paddingVertical:6,borderTopWidth:1,borderTopColor:"#26354d"}}><Text style={s.feature}>{item.amount} USDC · {item.status}</Text><Text selectable style={s.mutedSmall}>{item.reference}</Text></View>)}</View>}
+  <Text style={s.mutedSmall}>Never send a seed phrase or private key. HUNTX does not charge automatically. Do not pay an invoice twice; verify its status first.</Text>
+ </View>;
+}
+
 function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisableBiometric=async()=>{},onConfirmIdentity=async()=>true}){
  const {phantom,isLoggedIn,addresses,showLoginOptions,logout}=usePhantom();
  const phantomSdkReady=!!process.env.EXPO_PUBLIC_PHANTOM_SDK_KEY;
@@ -1108,6 +1166,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
   {trial&&!paid&&<View style={[s.statusPanel,{marginTop:12,borderColor:"#7c5ce7"}]}><Text style={s.statusEyebrow}>YOUR 10-DAY TRIAL · DAILY SIGNALS</Text><Text style={s.statusTitle}>10:00 AM + 7:00 PM LOCAL TIME</Text><Text style={s.mutedSmall}>Two daily high-priority market-signal slots. HUNTX uses your device time zone and only shows real, liquid, unflagged technical setups. A slot may remain empty when no setup qualifies.</Text><Text style={s.scanStatus}>{trialSignalStatus}</Text>{trialRecommendations.map(item=><View key={item.slot} style={{paddingVertical:8,borderBottomWidth:1,borderBottomColor:"#26354d"}}><Text style={s.feature}>{item.slot} · {item.signal?.symbol||"No qualifying signal"}</Text><Text style={s.mutedSmall}>{item.signal?String(item.signal.setup||"").replace("_"," ")+" · "+String(item.signal.timeframe||"1h")+" · Liquidity $"+Number(item.signal.liquidityUsd||0).toLocaleString():"No verified high-priority setup was available at the last check."}</Text></View>)}</View>}
   <View style={s.statusPanel}><Text style={s.statusEyebrow}>ACCOUNT ACCESS</Text><Text style={s.statusTitle}>{authStatus}</Text><Text style={s.mutedSmall}>{paid?"All standard and premium features are enabled.":trial?"Your 10-day trial includes discovery, research, portfolio tools and two daily high-priority signal recommendations at 10:00 AM and 7:00 PM in your local time zone. Full signal feed and trading remain premium.":"Sign in to check your account entitlement."}</Text></View>
   <Pressable style={s.button} onPress={()=>{setAuthUrl("https://huntx-ai-visual-preview.onrender.com/auth.html");setAuthOpen(true)}}><Text style={s.btnText}>{authUser?"MANAGE ACCOUNT / SIGN OUT":"SIGN IN / CREATE ACCOUNT"}</Text></Pressable>
+  <SubscriptionControls authToken={authToken} paid={paid}/>
   <View style={[s.statusPanel,{marginTop:12}]}><Text style={s.statusEyebrow}>DEVICE NOTIFICATIONS</Text><Text style={s.statusTitle}>{notificationsEnabled?"ALERTS ENABLED":"ALERTS DISABLED"}</Text><Text style={s.mutedSmall}>Enable local reminders for the 10:00 AM and 7:00 PM trial signal windows. Reminders can arrive while the app is closed; open HUNTX to fetch the live recommendation. Actual signal delivery while closed needs remote push setup.</Text><Pressable style={[s.button,{marginTop:10}]} onPress={enableNotifications}><Text style={s.btnText}>{notificationsEnabled?"REFRESH NOTIFICATION PERMISSION":"ENABLE HUNTX ALERTS"}</Text></Pressable><Text style={s.scanStatus}>{notificationStatus}</Text><Text style={s.mutedSmall}>{remotePushStatus}</Text></View>
   <View style={[s.statusPanel,{marginTop:12}]}><Text style={s.statusEyebrow}>BIOMETRIC APP LOCK</Text><Text style={s.statusTitle}>{biometricEnabled?"DEVICE BIOMETRIC LOCK ON":"OPTIONAL DEVICE LOCK"}</Text><Text style={s.mutedSmall}>Use your phone's built-in Face ID, fingerprint, or secure device authentication to unlock HUNTX. The app never accesses or stores face images or fingerprint data.</Text><Pressable style={[s.button,{marginTop:10}]} onPress={async()=>{try{if(biometricEnabled)await onDisableBiometric();else await onEnableBiometric();}catch(error){setAuthStatus(String(error.message||"Biometric setup unavailable."));}}}><Text style={s.btnText}>{biometricEnabled?"DISABLE BIOMETRIC LOCK":"ENABLE FACE ID / FINGERPRINT"}</Text></Pressable><Text style={s.scanStatus}>{biometricEnabled?"Protected by the device operating system.":"Requires biometrics enrolled in device settings and a rebuilt app."}</Text></View>
  </View>
@@ -1116,8 +1175,8 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  {!allowed&&<View style={s.lock}><Text style={s.h2}>Trial ended</Text><Text style={s.muted}>Subscribe to restore standard access and unlock premium trading tools.</Text></View>}
  <Text style={s.section}>TRADING PREMIUM</Text>
  {premium.map(x=><View style={s.row} key={x}><Text style={s.check}>✦</Text><Text style={s.feature}>{x}</Text><Text style={s.status}>{paid?"ACTIVE":"PAID"}</Text></View>)}
- <Text style={s.mutedSmall}>Premium access is granted only after verified subscription confirmation. Billing is not connected in this build.</Text>
- <Text style={s.foot}>The 10-day trial is tracked by the HUNTX backend after verified email sign-in. Subscription billing is not connected. Wallet-approved Jupiter swaps are available after Phantom SDK setup; unattended background trading is not enabled.</Text>
+ <Text style={s.mutedSmall}>Premium access is granted only after the backend verifies a finalized USDC payment on Solana.</Text>
+ <Text style={s.foot}>The 10-day trial is tracked by the HUNTX backend after verified email sign-in. Subscription billing uses one-time USDC invoices on Solana. Wallet-approved Jupiter swaps are available after Phantom SDK setup; unattended background trading is not enabled.</Text>
 
 </>}
 
