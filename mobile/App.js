@@ -1560,7 +1560,7 @@ const s=StyleSheet.create({
  aiHeaderLabel:{color:"#E9D5FF",fontSize:8,fontWeight:"900",letterSpacing:1},
  bottomNavContent:{alignItems:"center",paddingHorizontal:8,gap:5},
  navAuto:{backgroundColor:"#3B1D67",borderWidth:1,borderColor:"#9AEAFF"},
- navAutoGlyph:{color:"#9AEAFF",fontSize:21}
+ navAutoGlyph:{color:"#9AEAFF",fontSize:21},
  pageHeader:{width:"100%",flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:12,paddingHorizontal:2,paddingTop:5,paddingBottom:17,marginBottom:4,borderBottomWidth:1,borderBottomColor:"#24183a"},
  screenTitle:{color:"#f8f6ff",fontSize:25,fontWeight:"900",letterSpacing:-.7,marginTop:2},
  screenSubtitle:{color:"#91a8c2",fontSize:11,lineHeight:16,marginTop:5,maxWidth:285},
