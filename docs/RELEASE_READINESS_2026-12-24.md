@@ -26,6 +26,16 @@ CI gates:
 - iOS simulator build must pass dependency installation, crawler integrity, JSX checks, Spider Wallet custody checks, native generation and Xcode compilation.
 - A simulator build is not a signed iOS distribution build.
 
+### Command Center — IMPLEMENTED IN CODE, PROVIDER VALIDATION REQUIRED
+
+The mobile app includes a separate HUNTX Command Center with HUNTX Neural, Jarvis-inspired and Overlord/Ultron-inspired personas; selectable orb or face avatar; English, French and Arabic voice-command languages; speech input and optional spoken replies; and account-backed chat sessions/history.
+
+- AI chat streams through the HUNTX backend and requires a valid owner-configured `OPENAI_API_KEY` plus a reachable backend. If hosted AI is unavailable, the app labels built-in replies as non-AI rather than presenting them as model output.
+- Voice input/output uses the phone's speech services and requires the relevant device permissions and supported speech services.
+- The assistant is read-only. It can answer research questions but cannot execute or authorize trades.
+- The app blocks messages that appear to contain seed phrases, recovery phrases, private keys or passwords. Users should never submit wallet secrets to the assistant.
+- Validate the actual AI provider connection, account chat persistence, and microphone/speech behavior on a physical Android and iOS device before selling these integrations as active.
+
 ## 2. Automatic trading — NOT RELEASE-READY
 
 The current backend deliberately hard-disables unattended real-money trading in `_auto_enabled()`. An environment variable cannot override that fail-closed guard.
