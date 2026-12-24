@@ -2,7 +2,7 @@ import "./setupPolyfill";
 import {Buffer} from "buffer";
 import * as ExpoLinking from "expo-linking";
 import {PhantomProvider,usePhantom} from "@phantom/react-native-wallet-sdk";
-import {VersionedTransaction,Keypair} from "@solana/web3.js";
+import {Connection,Keypair,PublicKey,SystemProgram,TransactionMessage,VersionedTransaction,LAMPORTS_PER_SOL} from "@solana/web3.js";
 import React,{useState,useEffect,useRef} from "react";
 import {SafeAreaView,ScrollView,View,Text,Image,Pressable,TextInput,Linking,BackHandler,StyleSheet,Animated,Easing,Modal,Share} from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -330,6 +330,10 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  const [spiderTradeBusy,setSpiderTradeBusy]=useState(false);
  const [spiderTradeStatus,setSpiderTradeStatus]=useState("SPIDER WALLET SWAPS REQUIRE PREMIUM ACCESS AND A CONFIGURED JUPITER API KEY.");
  const [spiderImportText,setSpiderImportText]=useState("");
+ const [spiderSendAddress,setSpiderSendAddress]=useState("");
+ const [spiderSendAmount,setSpiderSendAmount]=useState("");
+ const [spiderSendBusy,setSpiderSendBusy]=useState(false);
+ const [spiderSendStatus,setSpiderSendStatus]=useState("");
  const [portfolio,setPortfolio]=useState([]);
  const [portfolioSymbol,setPortfolioSymbol]=useState("");
  const [portfolioAmount,setPortfolioAmount]=useState("");
@@ -752,6 +756,35 @@ async function refreshSpiderWallet(){
    try{const response=await fetch(API+"/wallet/solana/"+encodeURIComponent(spiderWalletAddress),{headers:{Accept:"application/json"},cache:"no-store"});const data=await response.json();if(!response.ok)throw new Error(data.detail||"Balance lookup unavailable");setSpiderWalletBalance(Number(data.solBalance||0));setSpiderWalletData(data);setSpiderWalletStatus("LIVE PUBLIC-CHAIN BALANCE · "+(data.dataState||"DATA RETURNED"));}
    catch(error){setSpiderWalletStatus(String(error.message||"Could not refresh Spider Wallet balance."));}finally{setSpiderWalletBusy(false);}
  }
+ async function sendSpiderWalletSol(){
+   if(!spiderWalletSecret||!spiderWalletAddress){setSpiderSendStatus("Create or restore Spider Wallet first.");return;}
+   const amount=Number(spiderSendAmount);
+   if(!Number.isFinite(amount)||amount<=0){setSpiderSendStatus("Enter a positive SOL amount.");return;}
+   let recipient;try{recipient=new PublicKey(spiderSendAddress.trim());}catch(error){setSpiderSendStatus("Enter a valid Solana recipient address.");return;}
+   if(recipient.toBase58()===spiderWalletAddress){setSpiderSendStatus("Recipient is the same as Spider Wallet.");return;}
+   setSpiderSendBusy(true);setSpiderSendStatus("Checking balance and preparing a locally signed SOL transfer…");
+   try{
+     if(biometricEnabled&&!(await onConfirmIdentity()))throw new Error("Device verification was not completed.");
+     const keypair=Keypair.fromSecretKey(Buffer.from(spiderWalletSecret,"base64"));
+     if(keypair.publicKey.toBase58()!==spiderWalletAddress)throw new Error("Spider Wallet key/address mismatch.");
+     const rpcUrl=Constants.expoConfig?.extra?.solanaRpcUrl||"https://api.mainnet-beta.solana.com";
+     const connection=new Connection(rpcUrl,"confirmed");
+     const lamports=Math.floor(amount*LAMPORTS_PER_SOL);
+     if(lamports<=0)throw new Error("Amount is below one lamport.");
+     const balance=await connection.getBalance(keypair.publicKey,"confirmed");
+     if(balance<lamports+10000)throw new Error("Insufficient SOL. Keep at least 0.00001 SOL available for network fees.");
+     const blockhash=await connection.getLatestBlockhash("confirmed");
+     const message=new TransactionMessage({payerKey:keypair.publicKey,recentBlockhash:blockhash.blockhash,instructions:[SystemProgram.transfer({fromPubkey:keypair.publicKey,toPubkey:recipient,lamports})]}).compileToV0Message();
+     const transaction=new VersionedTransaction(message);transaction.sign([keypair]);
+     const signature=await connection.sendRawTransaction(transaction.serialize(),{maxRetries:3,preflightCommitment:"confirmed"});
+     const confirmed=await connection.confirmTransaction({signature,blockhash:blockhash.blockhash,lastValidBlockHeight:blockhash.lastValidBlockHeight},"confirmed");
+     if(confirmed.value.err)throw new Error("Solana reported a failed transfer: "+JSON.stringify(confirmed.value.err));
+     setSpiderSendStatus("TRANSFER CONFIRMED · "+signature);
+     setSpiderSendAmount("");await refreshSpiderWallet();
+     await sendLocalAlert("Spider Wallet transfer confirmed",amount+" SOL sent to "+recipient.toBase58().slice(0,8)+"…");
+   }catch(error){setSpiderSendStatus(String(error.message||"SOL transfer failed. Check the transaction before retrying."));}
+   finally{setSpiderSendBusy(false);}
+ }
  async function importSpiderWalletBackup(){
    if(spiderWalletAddress){setSpiderWalletStatus("A Spider Wallet already exists on this device. Import is disabled to prevent accidental replacement.");return;}
    try{
@@ -1130,6 +1163,11 @@ async function refreshSpiderWallet(){
     <Text style={s.section}>YOUR SOLANA ADDRESS</Text><Text selectable style={{color:"#e6d8ff",fontSize:12,lineHeight:20,backgroundColor:"#160e2a",borderWidth:1,borderColor:"#6946a5",borderRadius:10,padding:12}}>{spiderWalletAddress}</Text>
     <Pressable style={[s.button,{backgroundColor:"#542c91"}]} onPress={()=>Share.share({message:"My Spider Wallet Solana address: "+spiderWalletAddress})}><Text style={[s.btnText,{color:"#fff"}]}>SHARE RECEIVE ADDRESS</Text></Pressable>
     <Pressable disabled={spiderWalletBusy} style={[s.button,{backgroundColor:"#24183c",marginTop:10}]} onPress={refreshSpiderWallet}><Text style={[s.btnText,{color:"#eadfff"}]}>{spiderWalletBusy?"REFRESHING…":"REFRESH BALANCE"}</Text></Pressable><Text style={s.scanStatus}>{spiderWalletStatus}</Text>
+    <Text style={s.section}>SEND SOL</Text>
+    <TextInput value={spiderSendAddress} onChangeText={setSpiderSendAddress} autoCapitalize="none" autoCorrect={false} placeholder="Recipient Solana address" placeholderTextColor="#8b79a8" style={s.input}/>
+    <TextInput value={spiderSendAmount} onChangeText={setSpiderSendAmount} keyboardType="decimal-pad" placeholder="Amount in SOL" placeholderTextColor="#8b79a8" style={s.input}/>
+    <Pressable disabled={spiderSendBusy} style={[s.button,{backgroundColor:"#38234f"}]} onPress={()=>Alert.alert("Confirm SOL transfer","This sends real SOL from Spider Wallet to the recipient address shown. Blockchain transfers cannot be reversed. Verify the address and amount.",[{text:"CANCEL",style:"cancel"},{text:"SEND SOL",style:"destructive",onPress:sendSpiderWalletSol}])}><Text style={[s.btnText,{color:"#f2e7ff"}]}>{spiderSendBusy?"SENDING…":"CONFIRM & SEND SOL"}</Text></Pressable>
+    <Text style={s.scanStatus}>{spiderSendStatus}</Text>
     <Text style={s.section}>SPIDER WALLET SWAP · SOLANA</Text>
     <Text style={s.mutedSmall}>These are explicit, user-initiated swaps. Spider Wallet signs locally on this device; HUNTX never receives its private key. Premium access, your saved risk limits and the server's Jupiter configuration are required. Network fees apply.</Text>
     <TextInput value={spiderTradeMint} onChangeText={setSpiderTradeMint} autoCapitalize="none" autoCorrect={false} placeholder="Solana token mint address" placeholderTextColor="#8b79a8" style={s.input}/>
