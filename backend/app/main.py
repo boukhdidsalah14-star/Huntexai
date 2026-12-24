@@ -484,15 +484,19 @@ def my_trial_recommendations(timezone_name:str=Query("UTC",alias="timezone",max_
 
 
 @app.post("/internal/trial-signals/run")
+@app.post("/internal/signals/run")
 def run_trial_signal_scheduler(x_cron_secret:str|None=Header(default=None)):
     secret=os.getenv("CRON_SECRET","")
     if len(secret)<16:
-        raise HTTPException(503,"Scheduled trial signals are not configured.")
+        raise HTTPException(503,"Scheduled signal notifications are not configured.")
     if not hmac.compare_digest((x_cron_secret or "").encode(),secret.encode()):
         raise HTTPException(401,"Invalid scheduler credential.")
     now=datetime.now(timezone.utc)
     due_users=[]
+    premium_user_ids=[]
     with Session(engine) as db:
+        users=db.query(User).all()
+        premium_user_ids=[user.id for user in users if entitlement(user)["premium_access"]]
         preferences=db.query(TrialSignalPreference).all()
         for pref in preferences:
             user=db.get(User,pref.user_id)
@@ -511,10 +515,10 @@ def run_trial_signal_scheduler(x_cron_secret:str|None=Header(default=None)):
             existing={row.slot for row in db.query(TrialSignalDelivery).filter_by(user_id=pref.user_id,local_date=local_now.date().isoformat()).all()}
             if any(slot not in existing for slot in due):
                 due_users.append((pref.user_id,pref.timezone_name))
-    if not due_users:
-        return {"ok":True,"users_checked":0,"signals_sent":0,"notice":"No trial signal slots are due."}
+    if not due_users and not premium_user_ids:
+        return {"ok":True,"users_checked":0,"signals_sent":0,"premium_users_checked":0,"premium_signals_saved":0,"notice":"No trial slots or premium signal accounts need checking."}
     from app.crawler import live_technical_signals
-    scanned=live_technical_signals(limit=30,timeframe="1h",min_liquidity_usd=50000,min_volume_24h=50000,premium_user="trial")
+    scanned=live_technical_signals(limit=30,timeframe="1h",min_liquidity_usd=50000,min_volume_24h=50000,premium_user="scheduler")
     sent=0
     errors=[]
     for user_id,timezone_name in due_users:
@@ -523,7 +527,33 @@ def run_trial_signal_scheduler(x_cron_secret:str|None=Header(default=None)):
             sent+=sum(1 for item in result["recommendations"] if not item.get("already_delivered"))
         except Exception as exc:
             errors.append(str(exc)[:120])
-    return {"ok":True,"users_checked":len(due_users),"signals_sent":sent,"errors":errors[:10]}
+
+    premium_saved=0
+    premium_push_accepted=0
+    scan_time=scanned.get("scannedAt") or now.isoformat()
+    signal_items=[]
+    for item in scanned.get("signals") or []:
+        setup=str(item.get("setup") or "")
+        if setup not in ("LONG_SETUP","EXIT_SETUP"):
+            continue
+        chain_id=str(item.get("chainId") or "")
+        token_address=str(item.get("tokenAddress") or "")
+        base_id=str(item.get("id") or (chain_id+":"+token_address))
+        signal_id=base_id+":"+setup+":"+str(item.get("candleTime") or scan_time)
+        signal_items.append({"id":signal_id,"symbol":item.get("symbol") or item.get("name") or "Unknown",
+            "chainId":chain_id,"tokenAddress":token_address,"poolAddress":item.get("poolAddress") or item.get("pairAddress"),
+            "setup":setup,"timeframe":item.get("timeframe") or "1h","strategy":item.get("strategy") or "SMA 9/21",
+            "referencePrice":item.get("priceUsd"),"logo":item.get("logo"),"detectedAt":scan_time})
+    for user_id in premium_user_ids:
+        try:
+            result=save_signal_history({"items":signal_items},{"id":user_id})
+            premium_saved+=int(result.get("saved") or 0)
+            premium_push_accepted+=int((result.get("notifications") or {}).get("accepted") or 0)
+        except Exception as exc:
+            errors.append(str(exc)[:120])
+    return {"ok":True,"users_checked":len(due_users),"signals_sent":sent,
+            "premium_users_checked":len(premium_user_ids),"premium_signals_saved":premium_saved,
+            "premium_push_accepted":premium_push_accepted,"errors":errors[:10]}
 
 @app.get("/me/entitlements")
 def my_entitlements(identity: dict = Depends(current_user)):
