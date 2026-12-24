@@ -94,7 +94,9 @@ class LifecycleTests(DbCase):
             billing.complete_refund(body, {"id": "owner"})
 
     def test_trial_signal_push_is_sent_once_per_local_slot(self):
-        self.make_user(trial_days_ago=0)
+        with Session(self.engine) as db:
+            db.get(m.User, "u1").trial_started_at = datetime.now(timezone.utc)
+            db.commit()
         signal = {"id": "solana:Mint111", "chainId": "solana", "tokenAddress": "Mint111",
                   "symbol": "HUNT", "setup": "LONG_SETUP", "timeframe": "1h"}
         with mock.patch.object(m, "_trial_due_slots", return_value=["10:00"]), \
