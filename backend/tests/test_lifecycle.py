@@ -108,6 +108,7 @@ class LifecycleTests(DbCase):
         self.assertEqual(first["recommendations"][0]["notification"]["accepted"], 1)
         self.assertFalse(first["recommendations"][0]["already_delivered"])
         self.assertTrue(second["recommendations"][0]["already_delivered"])
+        self.assertEqual(second["recommendations"][0]["notification"]["accepted"], 1)
         self.assertEqual(push.call_count, 1)
 
     def test_cron_delivers_trial_signal_push_without_app_polling(self):
