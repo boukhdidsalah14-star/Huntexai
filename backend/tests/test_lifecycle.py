@@ -93,6 +93,21 @@ class LifecycleTests(DbCase):
         with self.assertRaises(HTTPException):
             billing.complete_refund(body, {"id": "owner"})
 
+    def test_trial_signal_push_is_sent_once_per_local_slot(self):
+        self.make_user(trial_days_ago=0)
+        signal = {"id": "solana:Mint111", "chainId": "solana", "tokenAddress": "Mint111",
+                  "symbol": "HUNT", "setup": "LONG_SETUP", "timeframe": "1h"}
+        with mock.patch.object(m, "_trial_due_slots", return_value=["10:00"]), \
+             mock.patch("app.crawler.live_technical_signals", return_value={"signals": [signal]}), \
+             mock.patch.object(m, "_high_priority_trial_signals", return_value=[signal]), \
+             mock.patch.object(ext, "notify_user", return_value={"attempted": 1, "accepted": 1, "errors": [], "invalid_tokens": []}) as push:
+            first = m.my_trial_recommendations("UTC", self.uid)
+            second = m.my_trial_recommendations("UTC", self.uid)
+        self.assertEqual(first["recommendations"][0]["notification"]["accepted"], 1)
+        self.assertFalse(first["recommendations"][0]["already_delivered"])
+        self.assertTrue(second["recommendations"][0]["already_delivered"])
+        self.assertEqual(push.call_count, 1)
+
     def test_stop_loss_alert_fires_once_and_never_trades(self):
         with Session(self.engine) as db:
             db.add(tr.TradingAuthorization(user_id="u1", stop_loss_pct=10.0))
