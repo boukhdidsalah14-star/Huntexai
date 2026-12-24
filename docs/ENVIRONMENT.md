@@ -6,7 +6,7 @@ Never commit values. Set them in the Render dashboard.
 |---|---|---|
 | `DATABASE_URL` | yes (prod) | Postgres URL. SQLite default is for development only. |
 | `NEON_AUTH_BASE_URL`, `NEON_AUTH_JWKS_URL` | yes | JWT verification for all `/me/*`, `/market/*`, `/launch/*`, `/billing/*` routes. |
-| `SOLANA_RPC_URL` | recommended | Paid RPC (Helius/QuickNode). Public RPC is rate limited and is used for payment verification and token authority checks. |
+| `SOLANA_RPC_URL` | required before production transaction verification | Dedicated Solana RPC endpoint (buyer-owned provider such as Helius/QuickNode). If unset, the backend falls back to Solana shared public RPC for development/testing; it is rate-limited and not a production guarantee. |
 | `JUPITER_API_KEY` | recommended | Jupiter swap API rate limits. |
 | `BIRDEYE_API_KEY` | optional | Enables Birdeye as a trending provider. Without it Birdeye reports itself unavailable. |
 | `HUNTX_SMART_WALLET_LABELS_JSON` | optional | JSON object mapping public Solana wallet addresses to source-backed labels for the Step 6 scanner. Leave unset until the label source and maintenance process are verified. |
@@ -29,6 +29,6 @@ Owner setup still required: `EXPO_PUBLIC_EAS_PROJECT_ID` in the mobile build env
 
 After deploying the backend, open `/integrations/status`. It reports whether each integration's environment variable is present without exposing any secret value. A configured flag means only that a value exists; it does not validate the credential or prove the provider is reachable.
 
-Production currently needs owner-supplied credentials for live X search (`X_BEARER_TOKEN`) and OpenAI chat (`OPENAI_API_KEY`). For broader global search, configure either `BRAVE_SEARCH_API_KEY` or `SEARXNG_URL`. A paid Solana RPC endpoint is strongly recommended; add `SOLANA_RPC_URL`. Optional enrichments include `BIRDEYE_API_KEY` and `JUPITER_API_KEY`. Remote push also requires an EAS project and valid FCM/APNs credentials configured through Expo.
+Production currently needs owner-supplied credentials for live X search (`X_BEARER_TOKEN`) and OpenAI chat (`OPENAI_API_KEY`). For broader global search, configure either `BRAVE_SEARCH_API_KEY` or `SEARXNG_URL`. A dedicated Solana RPC endpoint must be configured before production transaction verification; without it, the backend falls back to shared public RPC for development/testing only. The buyer should add their own provider URL as `SOLANA_RPC_URL`. Optional enrichments include `BIRDEYE_API_KEY` and `JUPITER_API_KEY`. Remote push also requires an EAS project and valid FCM/APNs credentials configured through Expo.
 
 Never paste provider secrets into chat, source files, mobile app configuration, or Git commits. Set them in Render → `huntx-ai-api` → Environment. X API search availability depends on the access tier and quota granted by X.
