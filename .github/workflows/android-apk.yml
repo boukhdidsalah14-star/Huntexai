@@ -45,6 +45,9 @@ jobs:
       - name: Verify Spider Wallet local custody and signing safeguards
         working-directory: mobile
         run: npm run check:spider-wallet
+      - name: Verify trial reminder scheduling
+        working-directory: mobile
+        run: npm run check:trial-reminders
       - name: Generate Android project
         working-directory: mobile
         env:

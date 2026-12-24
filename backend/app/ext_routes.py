@@ -238,6 +238,8 @@ def settle_invoice(db, inv, signature, tx):
     reference, user_id = inv.reference, inv.user_id
     db.commit()
     _audit(user_id, "PAYMENT_VERIFIED", {"reference": reference, "signature": signature})
+    notify_user(user_id, "system", "HUNTX Premium active", "Your payment was verified. Premium access is on.",
+                {"event": "subscription_activated"})
     return True
 
 

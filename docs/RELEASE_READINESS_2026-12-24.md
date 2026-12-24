@@ -77,6 +77,12 @@ Production configuration that must be supplied and verified includes:
 
 Never commit credentials or paste private keys into source code or chat. A configured environment variable is not proof that a provider credential is valid or reachable.
 
+## Review pass (late 2026-12-24)
+
+Fixed: trial reminders fired immediately instead of at 10:00/19:00; SCAN ignored the selected market section and the 90-second refresh overwrote searches; Android back left the app; a failed key read could let a new Spider Wallet replace a stored one; unconfirmed transfers were reported as failed; signing out left portfolio data for the next account; signed-out users were told their trial had ended; premium list showed automatic trading as ACTIVE.
+
+Layout was reviewed for all nine screens in a browser rendering (react-native-web, signed out, network blocked) at 360 and 320 px wide. This is not a device test. The signed-in, trial and premium states were not rendered.
+
 ## 5. Merge, deployment and sale package — NOT COMPLETE
 
 Before release:

@@ -39,6 +39,9 @@ jobs:
       - name: Verify Spider Wallet local custody and signing safeguards
         working-directory: mobile
         run: npm run check:spider-wallet
+      - name: Verify trial reminder scheduling
+        working-directory: mobile
+        run: npm run check:trial-reminders
       - name: Select compatible Xcode toolchain
         run: |
           XCODE_APP="/Applications/Xcode_16.4.app"
