@@ -366,6 +366,13 @@ def _trial_due_slots(local_now):
     if (local_now.hour,local_now.minute)>=(19,0): slots.append("19:00")
     return slots
 
+def _trial_background_due_slots(local_now):
+    if local_now.hour == 10:
+        return ["10:00"]
+    if local_now.hour == 19:
+        return ["19:00"]
+    return []
+
 
 def _high_priority_trial_signals(payload):
     """Only surface real LONG crossovers with strong liquidity/volume and no flagged risks."""
@@ -399,7 +406,7 @@ def _trial_token_key(item):
     return str(item.get("chainId") or "")+":"+str(item.get("tokenAddress") or item.get("id") or item.get("symbol") or "")
 
 
-def _trial_recommendations_for_user(user_id, timezone_name, scanned=None, now=None):
+def _trial_recommendations_for_user(user_id, timezone_name, scanned=None, now=None, allowed_slots=None):
     tz=ZoneInfo(timezone_name)
     now=now or datetime.now(timezone.utc)
     if now.tzinfo is None:
@@ -418,6 +425,8 @@ def _trial_recommendations_for_user(user_id, timezone_name, scanned=None, now=No
         db.commit()
 
         due=_trial_due_slots(local_now)
+        if allowed_slots is not None:
+            due=[slot for slot in due if slot in allowed_slots]
         delivered=[]
         existing_by_slot={}
         for slot in due:
@@ -506,24 +515,21 @@ def run_trial_signal_scheduler(x_cron_secret:str|None=Header(default=None)):
                 local_now=now.astimezone(ZoneInfo(pref.timezone_name))
             except (ZoneInfoNotFoundError,ValueError):
                 continue
-            due=_trial_due_slots(local_now)
-            # Background delivery is sent in the matching local hour; the app endpoint
-            # retains catch-up behaviour when the user opens HUNTX later.
-            due=[slot for slot in due if (slot=="10:00" and local_now.hour==10) or (slot=="19:00" and local_now.hour==19)]
+            due=_trial_background_due_slots(local_now)
             if not due:
                 continue
             existing={row.slot for row in db.query(TrialSignalDelivery).filter_by(user_id=pref.user_id,local_date=local_now.date().isoformat()).all()}
             if any(slot not in existing for slot in due):
-                due_users.append((pref.user_id,pref.timezone_name))
+                due_users.append((pref.user_id,pref.timezone_name,due))
     if not due_users and not premium_user_ids:
         return {"ok":True,"users_checked":0,"signals_sent":0,"premium_users_checked":0,"premium_signals_saved":0,"notice":"No trial slots or premium signal accounts need checking."}
     from app.crawler import live_technical_signals
     scanned=live_technical_signals(limit=30,timeframe="1h",min_liquidity_usd=50000,min_volume_24h=50000,premium_user="scheduler")
     sent=0
     errors=[]
-    for user_id,timezone_name in due_users:
+    for user_id,timezone_name,allowed_slots in due_users:
         try:
-            result=_trial_recommendations_for_user(user_id,timezone_name,scanned=scanned,now=now)
+            result=_trial_recommendations_for_user(user_id,timezone_name,scanned=scanned,now=now,allowed_slots=allowed_slots)
             sent+=sum(1 for item in result["recommendations"] if not item.get("already_delivered"))
         except Exception as exc:
             errors.append(str(exc)[:120])
