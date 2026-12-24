@@ -329,6 +329,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  const [spiderTradeTokenAmount,setSpiderTradeTokenAmount]=useState("");
  const [spiderTradeBusy,setSpiderTradeBusy]=useState(false);
  const [spiderTradeStatus,setSpiderTradeStatus]=useState("SPIDER WALLET SWAPS REQUIRE PREMIUM ACCESS AND A CONFIGURED JUPITER API KEY.");
+ const [spiderImportText,setSpiderImportText]=useState("");
  const [portfolio,setPortfolio]=useState([]);
  const [portfolioSymbol,setPortfolioSymbol]=useState("");
  const [portfolioAmount,setPortfolioAmount]=useState("");
@@ -751,6 +752,18 @@ async function refreshSpiderWallet(){
    try{const response=await fetch(API+"/wallet/solana/"+encodeURIComponent(spiderWalletAddress),{headers:{Accept:"application/json"},cache:"no-store"});const data=await response.json();if(!response.ok)throw new Error(data.detail||"Balance lookup unavailable");setSpiderWalletBalance(Number(data.solBalance||0));setSpiderWalletData(data);setSpiderWalletStatus("LIVE PUBLIC-CHAIN BALANCE · "+(data.dataState||"DATA RETURNED"));}
    catch(error){setSpiderWalletStatus(String(error.message||"Could not refresh Spider Wallet balance."));}finally{setSpiderWalletBusy(false);}
  }
+ async function importSpiderWalletBackup(){
+   if(spiderWalletAddress){setSpiderWalletStatus("A Spider Wallet already exists on this device. Import is disabled to prevent accidental replacement.");return;}
+   try{
+     const parsed=JSON.parse(spiderImportText.trim());
+     if(!Array.isArray(parsed)||parsed.length!==64||parsed.some(x=>!Number.isInteger(x)||x<0||x>255))throw new Error("Use the 64-number JSON backup exported by Spider Wallet.");
+     const keypair=Keypair.fromSecretKey(Uint8Array.from(parsed));
+     const encoded=Buffer.from(keypair.secretKey).toString("base64");
+     await SecureStore.setItemAsync("huntx_spider_wallet_secret_v1",encoded);
+     setSpiderWalletSecret(encoded);setSpiderWalletAddress(keypair.publicKey.toBase58());setSpiderImportText("");
+     setSpiderWalletStatus("SPIDER WALLET RESTORED LOCALLY · VERIFY THE ADDRESS BEFORE FUNDING.");
+   }catch(error){setSpiderWalletStatus("Import failed: "+String(error.message||"Invalid private-key backup."));}
+ }
  async function executeSpiderWalletSwap(side){
    if(!paid||!authToken){setSpiderTradeStatus("Premium account access is required. No transaction was created.");return;}
    if(!spiderWalletSecret||!spiderWalletAddress){setSpiderTradeStatus("Create or restore Spider Wallet on this device first.");return;}
@@ -1109,7 +1122,11 @@ async function refreshSpiderWallet(){
   {walletMode==="spider"?<View style={s.hero}>
    <View style={{alignItems:"center",paddingVertical:14}}><View style={{width:82,height:82,borderRadius:42,backgroundColor:"#29144b",borderWidth:2,borderColor:"#a78bfa",alignItems:"center",justifyContent:"center"}}><Text style={{fontSize:38}}>🕷️</Text></View><Text style={{color:"#e8d9ff",fontSize:23,fontWeight:"900",letterSpacing:2,marginTop:12}}>SPIDER WALLET</Text><Text style={{color:"#a78bfa",fontSize:9,fontWeight:"900",letterSpacing:2,marginTop:4}}>HUNTX SELF-CUSTODY · SOLANA</Text></View>
    <View style={{backgroundColor:"#160e2a",borderColor:"#6946a5",borderWidth:1,borderRadius:16,padding:16,marginTop:10}}><Text style={s.statusEyebrow}>TOTAL SOL BALANCE</Text><Text style={{color:"#f4eaff",fontSize:32,fontWeight:"900",marginTop:8}}>{spiderWalletBalance==null?"—":spiderWalletBalance.toFixed(6)+" SOL"}</Text><Text style={s.mutedSmall}>Public-chain balance. Token prices and USD value are not yet included.</Text></View>
-   {!spiderWalletAddress?<><Text style={s.muted}>Create a new Solana wallet dedicated to HUNTX. Its private key is generated on this device and stored in operating-system secure storage. It is not uploaded to HUNTX servers.</Text><Pressable style={s.button} onPress={()=>Alert.alert("Create Spider Wallet?","This creates a new self-custody Solana wallet on this device. Back up its private key securely before funding it. If you lose the key and this device, funds may be unrecoverable.",[{text:"CANCEL",style:"cancel"},{text:"CREATE WALLET",onPress:createSpiderWallet}])}><Text style={s.btnText}>CREATE SPIDER WALLET</Text></Pressable></>:<>
+   {!spiderWalletAddress?<><Text style={s.muted}>Create a new Solana wallet dedicated to HUNTX. Its private key is generated on this device and stored in operating-system secure storage. It is not uploaded to HUNTX servers.</Text><Pressable style={s.button} onPress={()=>Alert.alert("Create Spider Wallet?","This creates a new self-custody Solana wallet on this device. Back up its private key securely before funding it. If you lose the key and this device, funds may be unrecoverable.",[{text:"CANCEL",style:"cancel"},{text:"CREATE WALLET",onPress:createSpiderWallet}])}><Text style={s.btnText}>CREATE SPIDER WALLET</Text></Pressable>
+    <Text style={s.section}>RESTORE AN EXISTING SPIDER WALLET</Text>
+    <Text style={s.mutedSmall}>Paste the 64-number JSON private-key backup previously exported by Spider Wallet. It is processed on this device only. Never paste a recovery phrase or share this data with anyone.</Text>
+    <TextInput value={spiderImportText} onChangeText={setSpiderImportText} multiline secureTextEntry autoCapitalize="none" autoCorrect={false} placeholder="Paste private-key JSON array" placeholderTextColor="#8b79a8" style={[s.input,{minHeight:76,textAlignVertical:"top"}]}/>
+    <Pressable disabled={!spiderImportText.trim()} style={[s.button,{backgroundColor:"#38234f"}]} onPress={()=>Alert.alert("Restore Spider Wallet?","This imports a private key on this device. Make sure you trust the source and verify the resulting public address.",[{text:"CANCEL",style:"cancel"},{text:"RESTORE WALLET",onPress:importSpiderWalletBackup}])}><Text style={[s.btnText,{color:"#f2e7ff"}]}>RESTORE FROM BACKUP</Text></Pressable></>:<>
     <Text style={s.section}>YOUR SOLANA ADDRESS</Text><Text selectable style={{color:"#e6d8ff",fontSize:12,lineHeight:20,backgroundColor:"#160e2a",borderWidth:1,borderColor:"#6946a5",borderRadius:10,padding:12}}>{spiderWalletAddress}</Text>
     <Pressable style={[s.button,{backgroundColor:"#542c91"}]} onPress={()=>Share.share({message:"My Spider Wallet Solana address: "+spiderWalletAddress})}><Text style={[s.btnText,{color:"#fff"}]}>SHARE RECEIVE ADDRESS</Text></Pressable>
     <Pressable disabled={spiderWalletBusy} style={[s.button,{backgroundColor:"#24183c",marginTop:10}]} onPress={refreshSpiderWallet}><Text style={[s.btnText,{color:"#eadfff"}]}>{spiderWalletBusy?"REFRESHING…":"REFRESH BALANCE"}</Text></Pressable><Text style={s.scanStatus}>{spiderWalletStatus}</Text>
