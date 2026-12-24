@@ -8,7 +8,7 @@ This document separates integrations that already use public/free endpoints from
 |---|---|---|
 | DEX Screener | `backend/app/crawler.py` calls its public REST endpoints for token profiles, boosts, pair search and token-pair enrichment. | No private key is configured in the current crawler path. Public endpoints are rate-limited and subject to provider changes. |
 | GeckoTerminal | `backend/app/crawler.py` calls public new-pool and trending-pool endpoints for supported networks. | No private key is configured in the current crawler path. Its public API has rate limits. |
-| Local notifications | Mobile app uses device-side notification support where implemented. | Local notifications do not require a paid API subscription. Verify behavior on real Android/iOS builds. |
+| Local notifications and remote push | Mobile local alerts, device-token registration, backend signal push delivery, and a scheduled signal worker are implemented in the finishing branch. | Local alerts need no paid API. Remote delivery requires a buyer EAS project plus FCM/APNs credentials and real-device tests. The scheduled worker runs from the default branch every 15 minutes after the buyer enables the scheduler. |
 | Solana public RPC | The backend supports an RPC URL configuration; Solana also publishes shared public cluster endpoints. | Shared public RPC is suitable for development/testing only, not a production trading guarantee. Buyer should supply a dedicated provider endpoint before production use. |
 
 ## Free tiers the buyer can choose to activate
@@ -29,7 +29,10 @@ Free-tier availability, quotas, terms and eligibility can change. Re-check the p
 | `SOLANA_RPC_URL` | Dedicated Solana RPC | Production-grade blockchain reads and transaction verification. |
 | `BIRDEYE_API_KEY` | Additional market-data enrichment | Optional analytics/enrichment paths. |
 | `JUPITER_API_KEY` | Higher Jupiter API rate limits and usage visibility | Optional; Jupiter also documents limited keyless/free access. |
-| Expo/EAS project ID and FCM/APNs credentials | Remote push delivery | Production push notifications to real devices. |
+| `EXPO_PUBLIC_EAS_PROJECT_ID`, FCM/APNs credentials | Remote push delivery | Production push notifications to real devices. |
+| `CRON_SECRET` in Render and GitHub; `ALERTS_SCHEDULER_ENABLED=true` repository variable | Scheduled worker authentication and activation | Background signal notifications when the app is not open. The scheduler workflow must be on the default branch. |
+| `PHANTOM_SDK_KEY` GitHub Actions secret | Phantom React Native SDK | Enables the in-app Solana wallet connection in release builds. |
+| Reown Project ID (buyer-owned) | Optional native EVM WalletConnect integration | Native ETH/BNB wallet connection; current ETH/BNB execution uses a secure wallet-browser signing handoff. |
 | `PAYMENT_WALLET_ADDRESS`, `PLAN_PRICE_USDC` | Merchant billing configuration | Enable the seller/buyer’s own subscription revenue collection. |
 
 ## Secure buyer setup
@@ -45,5 +48,7 @@ Free-tier availability, quotas, terms and eligibility can change. Re-check the p
 - A configured environment variable is not proof that an API key is valid or that a provider is reachable.
 - Public DEX feeds and public Solana RPC are subject to rate limits, outages and provider policy changes.
 - The buyer must independently verify X access tier, AI provider billing, RPC capacity, push credentials and any commercial-use terms.
-- Do not advertise signals, automated trading, voice, push delivery or other features as production-live unless their end-to-end tests have passed with buyer-owned credentials.
-- Real-money automated trading must remain disabled until the buyer completes security review, signer/wallet setup, risk controls and explicit launch approval.
+- Trial signal delivery is scheduled for 10:00 and 19:00 in each trial user's saved local time zone. The scheduler sends only qualifying live signals; it does not invent a signal when none qualifies. Premium background signal checks use the 1-hour timeframe every 15 minutes. Remote delivery is not live until the buyer configures EAS, FCM/APNs, CRON_SECRET and enables the scheduler.
+- Solana wallet-approved BUY/SELL flow and ETH/BNB wallet-browser signing are implemented in code, but need buyer credentials and real-device/live-chain verification. Native ETH/BNB WalletConnect is a separate Reown integration and is not included yet.
+- Unattended background auto-trading is not implemented yet. This is different from wallet-approved real trades, which are implemented in code. Completing unattended trading requires a secure delegated-signer design, spending limits, revocation, emergency stop, audit logging and security review. Do not represent it as finished until those checks pass.
+- Do not advertise signals, trading, voice, push delivery or other features as production-live unless their end-to-end tests have passed with buyer-owned credentials.
