@@ -840,10 +840,15 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
        const prior=new Set(priorRaw?JSON.parse(priorRaw):[]);
        const fresh=data.signals.filter((item,index)=>!prior.has(ids[index]));
        await AsyncStorage.setItem("huntx_last_signal_alert_ids",JSON.stringify(ids));
-       if(fresh.length)await sendLocalAlert("HUNTX · "+fresh.length+" new signal(s)",fresh.slice(0,3).map(item=>(item.symbol||"Token")+" "+(item.setup==="LONG_SETUP"?"LONG SETUP":"EXIT SETUP")).join(" · "));
      }
      const signalItems=(Array.isArray(data.signals)?data.signals:[]).map(item=>({...item,id:String(item.id)+":"+String(item.setup)+":"+String(item.candleTime||data.scannedAt||Date.now()),referencePrice:Number(item.priceUsd)||null,detectedAt:data.scannedAt||new Date().toISOString()}));
-     if(signalItems.length){const saved=await fetch("https://huntx-ai-api.onrender.com/me/signals/history",{method:"POST",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({items:signalItems})});const sd=await saved.json();if(!saved.ok)throw new Error(sd.detail||"Could not save signal history")}
+     if(signalItems.length){
+       const saved=await fetch("https://huntx-ai-api.onrender.com/me/signals/history",{method:"POST",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({items:signalItems})});
+       const sd=await saved.json();if(!saved.ok)throw new Error(sd.detail||"Could not save signal history");
+       if(fresh.length&&Number(sd.notifications?.accepted||0)===0){
+         await sendLocalAlert("HUNTX · "+fresh.length+" new signal(s)",fresh.slice(0,3).map(item=>(item.symbol||"Token")+" "+(item.setup==="LONG_SETUP"?"LONG SETUP":"EXIT SETUP")).join(" · "));
+       }
+     }
      await loadSignalHistory(authToken);
      setSignalStatus("LIVE "+signalTimeframe.toUpperCase()+" SCAN · "+Number(data.scannedCandidates||0)+" CANDIDATES · "+Number(data.count||0)+" SETUPS · AUTO-REFRESH 5 MIN");
    }catch(error){setLiveSignals([]);setSignalStatus(String(error.message||"Signal scan unavailable"))}
