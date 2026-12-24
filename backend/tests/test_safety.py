@@ -6,6 +6,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 import app.main as m
+from fastapi.routing import iter_route_contexts
 from app.ratelimit import RateLimiter
 
 
@@ -19,7 +20,7 @@ class EmergencyStopTests(unittest.TestCase):
 
     def test_emergency_stop_blocks_buys_even_within_user_limits(self):
         with Session(self.engine) as db:
-            db.add(m.RiskPolicy(user_id="u1", max_trade_usd=50, max_open_positions=5, daily_loss_limit_usd=100, daily_profit_target_usd=500))
+            db.add(m.RiskPolicy(user_configured=True, user_id="u1", max_trade_usd=50, max_open_positions=5, daily_loss_limit_usd=100, daily_profit_target_usd=500))
             db.commit()
             _, ok = m._risk_guard(db, "u1", 10)
             self.assertTrue(ok["allowed"])
@@ -77,7 +78,7 @@ class RateLimiterTests(unittest.TestCase):
         self.assertTrue(rl.allow("b", 1, now=2.0))
 
     def test_new_routes_are_registered(self):
-        routes = {(meth, r.path) for r in m.app.routes for meth in (getattr(r, "methods", None) or set())}
+        routes = {(meth, r.path) for r in iter_route_contexts(m.app.routes) for meth in (getattr(r, "methods", None) or set())}
         for expected in [("GET", "/me/trading/emergency-stop"), ("POST", "/me/trading/emergency-stop"), ("GET", "/me/audit-log")]:
             self.assertIn(expected, routes)
 

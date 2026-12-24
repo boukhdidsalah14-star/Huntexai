@@ -101,12 +101,13 @@ class MarketCrawlerStateTests(unittest.TestCase):
         self.assertTrue(second["cacheHit"])
         self.assertEqual(second["dataState"], "CACHED")
 
-    def test_market_scope_is_exactly_ethereum_and_solana(self):
-        self.assertEqual(crawler._discover_networks(), (["solana", "eth"], 2))
+    def test_market_scope_is_exactly_ethereum_solana_and_bsc(self):
+        self.assertEqual(crawler._discover_networks(), (["solana", "eth", "bsc"], 3))
         self.assertTrue(crawler._is_supported_chain("solana"))
         self.assertTrue(crawler._is_supported_chain("ethereum"))
         self.assertTrue(crawler._is_supported_chain("eth"))
-        for unsupported in ("base", "bsc", "arbitrum", "polygon", "optimism", "avalanche", "ton", "sui"):
+        self.assertTrue(crawler._is_supported_chain("bsc"))
+        for unsupported in ("base", "arbitrum", "polygon", "optimism", "avalanche", "ton", "sui"):
             self.assertFalse(crawler._is_supported_chain(unsupported))
 
     def test_scan_filters_profiles_and_search_pairs_to_supported_chains(self):
@@ -119,6 +120,7 @@ class MarketCrawlerStateTests(unittest.TestCase):
             "chainId": "ethereum", "tokenAddress": "EthMint",
             "name": "Ethereum Token", "symbol": "ETHX",
         })
+        feeds["latest_profiles"].append({"chainId": "bsc", "tokenAddress": "BscMint", "name": "BNB Token", "symbol": "BNBX"})
         feeds["meme_search"] = {"pairs": [{
             "chainId": "arbitrum", "pairAddress": "ArbPool",
             "baseToken": {"address": "ArbMint", "name": "Arbitrum Token", "symbol": "ARB"},
@@ -129,11 +131,11 @@ class MarketCrawlerStateTests(unittest.TestCase):
             result = crawler.scan(limit=80, chain="all", q="")
         chains = {item["chainId"] for item in result["tokens"]}
         addresses = {item["tokenAddress"] for item in result["tokens"]}
-        self.assertEqual(chains, {"solana", "ethereum"})
+        self.assertEqual(chains, {"solana", "ethereum", "bsc"})
         self.assertIn("EthMint", addresses)
         self.assertNotIn("BaseOnlyMint", addresses)
         self.assertNotIn("ArbMint", addresses)
-        self.assertEqual(result["networkCoverage"]["supportedChains"], ["ethereum", "solana"])
+        self.assertEqual(result["networkCoverage"]["supportedChains"], ["ethereum", "solana", "bsc"])
 
     def test_unsupported_chain_filter_and_chart_are_rejected(self):
         from fastapi import HTTPException
@@ -144,7 +146,7 @@ class MarketCrawlerStateTests(unittest.TestCase):
             crawler.historical_chart("base", "PoolAddress", "1h", 100)
         self.assertEqual(chart_error.exception.status_code, 400)
 
-    def test_real_chart_provider_network_aliases_for_both_supported_chains(self):
+    def test_real_chart_provider_network_aliases_for_every_supported_chain(self):
         urls = []
         def fake_get(url):
             urls.append(url)
@@ -152,6 +154,9 @@ class MarketCrawlerStateTests(unittest.TestCase):
         with patch.object(crawler, "_get_url", side_effect=fake_get):
             eth = crawler.historical_chart("ethereum", "EthPool", "1m", 20)
             sol = crawler.historical_chart("solana", "SolPool", "1d", 20)
+            bnb = crawler.historical_chart("bsc", "BscPool", "4h", 20)
+        self.assertEqual(bnb["count"], 1)
+        self.assertIn("/networks/bsc/pools/BscPool/ohlcv/hour?aggregate=4", urls[2])
         self.assertEqual(eth["count"], 1)
         self.assertEqual(sol["count"], 1)
         self.assertIn("/networks/eth/pools/EthPool/ohlcv/minute?aggregate=1", urls[0])

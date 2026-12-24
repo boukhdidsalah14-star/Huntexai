@@ -1,4 +1,5 @@
 """Paper trading and trading-authorisation routes. Import app.main first (see ext_routes)."""
+import math
 import os
 import re
 from datetime import datetime, timedelta, timezone
@@ -65,7 +66,10 @@ CFG_FIELDS = {"max_trade_usd": float, "daily_spend_limit_usd": float, "max_open_
 
 
 def _auto_enabled():
-    return os.getenv("AUTO_TRADING_ENABLED", "false").lower() == "true"
+    # Fail closed: this repository has no production delegated-signer adapter
+    # or monitored real-execution worker. An environment flag alone must never
+    # enable unattended real-money trading.
+    return False
 
 
 def _cfg(auth):
@@ -200,10 +204,10 @@ def auto_config(payload: dict = Body(...), identity: dict = Depends(current_user
         if k in payload and payload[k] is not None:
             try:
                 v = cast(payload[k])
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 raise HTTPException(400, f"Invalid {k}.")
-            if v <= 0:
-                raise HTTPException(400, f"{k} must be positive.")
+            if not math.isfinite(v) or v <= 0 or v > 1_000_000_000_000:
+                raise HTTPException(400, f"{k} must be a positive finite number.")
             updates[k] = v
     mode = payload.get("mode")
     if mode is not None and mode not in ("EARLY_LAUNCH", "CONFIRMED_OPPORTUNITY"):

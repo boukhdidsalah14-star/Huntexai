@@ -19,8 +19,14 @@ def parse_intent(text):
     low = t.lower()
     if not t:
         return {"intent": "empty"}
+    web = re.match(r"(?:search (?:the )?web(?: for)?|web search(?: for)?|cherche sur le web|ابحث في الويب عن)\s*:?\s+(.{2,200})", t, re.I)
+    if web:
+        return {"intent": "web_search", "query": web.group(1).strip()}
     if re.search(r"\b(buy|sell|swap|purchase|ape|long|short)\b", low):
         return {"intent": "refuse_trade"}
+    evm = re.search(r"\b0x[0-9a-fA-F]{40}\b", t)
+    if evm:
+        return {"intent": "evm_wallet", "address": evm.group(0), "chain": "bsc" if re.search(r"\b(bsc|bnb)\b", low) else "ethereum"}
     addr = re.search(ADDR, t)
     if (re.search(r"\b(pause|stop|halt)\b.*\b(trad|auto|bot)", low) or re.search(r"\bemergency stop\b", low)
             or any(x in low for x in ("arrête le trading", "arrete le trading", "أوقف التداول", "إيقاف التداول"))):

@@ -3,7 +3,8 @@ finalized transaction that credits the merchant wallet with at least the invoice
 """
 import os
 import secrets
-from decimal import Decimal
+import re
+from decimal import Decimal, InvalidOperation
 
 B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 USDC_MINT_MAINNET = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
@@ -25,14 +26,20 @@ def config():
     price = os.getenv("PLAN_PRICE_USDC", "").strip()
     if not wallet or not price:
         return None
+    mint = os.getenv("PAYMENT_MINT", USDC_MINT_MAINNET).strip()
     try:
         amount = Decimal(price)
         days = int(os.getenv("PLAN_DAYS", "30"))
-    except Exception:
+    except (InvalidOperation, TypeError, ValueError):
         return None
-    if amount <= 0 or days <= 0:
+    # Solana public addresses must be valid base58 strings; reject malformed
+    # merchant destinations and token mints before creating payment invoices.
+    address_pattern = r"[1-9A-HJ-NP-Za-km-z]{32,44}"
+    if (not amount.is_finite() or amount <= 0 or days <= 0
+            or not re.fullmatch(address_pattern, wallet)
+            or not re.fullmatch(address_pattern, mint)):
         return None
-    return {"wallet": wallet, "amount": amount, "days": days, "mint": os.getenv("PAYMENT_MINT", USDC_MINT_MAINNET)}
+    return {"wallet": wallet, "amount": amount, "days": days, "mint": mint}
 
 
 def _ui(balance):
@@ -60,3 +67,26 @@ def verify_payment(tx, merchant, mint, min_amount, reference):
     if received < Decimal(str(min_amount)):
         return False, f"Received {received} but the invoice requires {min_amount}.", received
     return True, "ok", received
+
+
+def owner_delta(tx, owner, mint):
+    """Change in one wallet's holdings of a mint across a parsed transaction."""
+    meta = (tx or {}).get("meta") or {}
+
+    def total(rows):
+        return sum((_ui(b) for b in rows or [] if b.get("owner") == owner and b.get("mint") == mint), Decimal(0))
+    return total(meta.get("postTokenBalances")) - total(meta.get("preTokenBalances"))
+
+
+def paying_wallet(tx, mint):
+    """The wallet whose balance of the payment mint fell the most."""
+    meta = (tx or {}).get("meta") or {}
+    owners = {b.get("owner") for b in meta.get("preTokenBalances") or [] if b.get("mint") == mint and b.get("owner")}
+    worst = min(owners, key=lambda o: owner_delta(tx, o, mint), default=None)
+    return worst if worst and owner_delta(tx, worst, mint) < 0 else None
+
+
+def payer_of(db, reference):
+    from app.ext_routes import PaymentPayer
+    row = db.get(PaymentPayer, reference)
+    return row.wallet if row else None

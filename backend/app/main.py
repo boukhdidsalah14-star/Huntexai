@@ -4,7 +4,9 @@ from fastapi import FastAPI, HTTPException, Header, Depends, Body, Query
 from fastapi.middleware.cors import CORSMiddleware
 from app.crawler import router as crawler_router
 from app.wallet import router as wallet_router
-from sqlalchemy import create_engine, String, DateTime, Boolean, Integer, Float, UniqueConstraint
+from sqlalchemy import create_engine, String, DateTime, Boolean, Integer, Float, Numeric, UniqueConstraint, and_, or_
+from sqlalchemy.exc import IntegrityError
+from app.fee_ledger import calculate_execution_fee
 from sqlalchemy.orm import DeclarativeBase, mapped_column, Session
 import os
 import jwt
@@ -29,11 +31,21 @@ class User(Base):
 class RiskPolicy(Base):
     __tablename__="risk_policies"
     user_id=mapped_column(String,primary_key=True)
-    max_trade_usd=mapped_column(Float,nullable=False,default=2.0)
-    max_open_positions=mapped_column(Integer,nullable=False,default=3)
-    daily_loss_limit_usd=mapped_column(Float,nullable=False,default=10.0)
-    daily_profit_target_usd=mapped_column(Float,nullable=False,default=20.0)
+    max_trade_usd=mapped_column(Float,nullable=False)
+    max_open_positions=mapped_column(Integer,nullable=False)
+    daily_loss_limit_usd=mapped_column(Float,nullable=False)
+    daily_profit_target_usd=mapped_column(Float,nullable=False)
+    # True only once the user saved these values; older auto-created default rows are ignored.
+    user_configured=mapped_column(Boolean,nullable=True,default=False)
     updated_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),onupdate=lambda:datetime.now(timezone.utc))
+class ChainRiskSetting(Base):
+    """Optional per-chain limits. No row, or an empty value, means only the global limits apply."""
+    __tablename__="chain_risk_settings"
+    user_id=mapped_column(String,primary_key=True)
+    chain=mapped_column(String,primary_key=True)
+    enabled=mapped_column(Boolean,nullable=False,default=True)
+    max_trade_usd=mapped_column(Float,nullable=True)
+    max_slippage_bps=mapped_column(Integer,nullable=True)
 class TradeIntent(Base):
     __tablename__="trade_intents"
     id=mapped_column(Integer,primary_key=True,autoincrement=True)
@@ -51,6 +63,7 @@ class TradeIntent(Base):
     logo=mapped_column(String,nullable=True)
     pool_address=mapped_column(String,nullable=True)
     status=mapped_column(String,nullable=False,default="ORDERED")
+    execution_signature=mapped_column(String,nullable=True,unique=True)
     expires_at=mapped_column(DateTime(timezone=True),nullable=False)
     created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
 
@@ -106,6 +119,55 @@ class TradeRecord(Base):
     opened_at=mapped_column(DateTime(timezone=True),nullable=True)
     closed_at=mapped_column(DateTime(timezone=True),nullable=True)
     created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class TradeFeeLedger(Base):
+    """One idempotent 1% fee accrual per verified successful trade.
+
+    ACCRUED_NOT_COLLECTED is intentionally explicit: this ledger is not proof
+    that a fee transfer occurred. Collection requires a separately verified,
+    user-visible on-chain fee-transfer flow.
+    """
+    __tablename__="trade_fee_ledger"
+    __table_args__=(UniqueConstraint("trade_external_id",name="uq_trade_fee_external_id"),
+                    UniqueConstraint("tx_signature",name="uq_trade_fee_tx_signature"))
+    id=mapped_column(Integer,primary_key=True,autoincrement=True)
+    user_id=mapped_column(String,index=True,nullable=False)
+    trade_external_id=mapped_column(String,nullable=False)
+    tx_signature=mapped_column(String,nullable=False)
+    chain_id=mapped_column(String,nullable=False,default="solana")
+    side=mapped_column(String,nullable=False)
+    fee_rate_bps=mapped_column(Integer,nullable=False,default=100)
+    fee_base_usd=mapped_column(Numeric(20,8),nullable=False)
+    fee_amount_usd=mapped_column(Numeric(20,8),nullable=False)
+    status=mapped_column(String,nullable=False,default="ACCRUED_NOT_COLLECTED")
+    native_asset=mapped_column(String,nullable=True)
+    fee_amount_atomic=mapped_column(String,nullable=True)
+    fee_basis_atomic=mapped_column(String,nullable=True)
+    network_fee_atomic=mapped_column(String,nullable=True)
+    fee_recipient=mapped_column(String,nullable=True)
+    finality=mapped_column(String,nullable=True)
+    collected_at=mapped_column(DateTime(timezone=True),nullable=True)
+    created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+
+class WatchlistItem(Base):
+    """Account-scoped persistent watchlist entries; never store private wallet material."""
+    __tablename__="watchlist_items"
+    __table_args__=(UniqueConstraint("user_id","chain_id","token_address",name="uq_watchlist_user_chain_token"),)
+    id=mapped_column(Integer,primary_key=True,autoincrement=True)
+    user_id=mapped_column(String,index=True,nullable=False)
+    chain_id=mapped_column(String,nullable=False)
+    token_address=mapped_column(String,nullable=False)
+    symbol=mapped_column(String,nullable=True)
+    name=mapped_column(String,nullable=True)
+    logo=mapped_column(String,nullable=True)
+    created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+
+class TradeSignalLink(Base):
+    """Which saved signal the user acted on. A trade exists only once TradeRecord confirms it."""
+    __tablename__="trade_signal_links"
+    request_id=mapped_column(String,primary_key=True)
+    user_id=mapped_column(String,index=True,nullable=False)
+    signal_id=mapped_column(String,index=True,nullable=False)
+
 class EmergencyStop(Base):
     __tablename__="emergency_stops"
     user_id=mapped_column(String,primary_key=True)
@@ -134,20 +196,59 @@ def _audit(user_id,event,detail=None):
             db.commit()
     except Exception:
         pass
+def _verify_signal(db,user_id,signal_id,chain,token):
+    """A trade may only be linked to this user's own saved signal for the same chain and token."""
+    row=db.query(SignalHistory).filter_by(user_id=user_id,signal_id=str(signal_id)).first()
+    same=lambda a,b:a==b if chain=="solana" else str(a).lower()==str(b).lower()
+    if not row or str(row.chain_id).lower()!=chain or not same(row.token_address,token):
+        raise HTTPException(400,"That signal does not match this chain and token.")
+def _notify_failure(user_id,text):
+    try:
+        from app.ext_routes import notify_user
+        notify_user(user_id,"trade_failures","HUNTX trade not completed",text,{"event":"trade_failure"})
+    except Exception:
+        pass
 def _emergency_stop_active(db,user_id):
     row=db.get(EmergencyStop,user_id)
     return bool(row and row.active)
+def _migrate_fee_ledger():
+    """Additive only: adds native-asset collection columns; existing rows are untouched."""
+    columns={"native_asset":"VARCHAR(12)","fee_amount_atomic":"VARCHAR(80)","fee_basis_atomic":"VARCHAR(80)",
+             "network_fee_atomic":"VARCHAR(80)","fee_recipient":"VARCHAR(80)","finality":"VARCHAR(20)","collected_at":"TIMESTAMP"}
+    with engine.begin() as conn:
+        if engine.dialect.name=="postgresql":
+            columns["collected_at"]="TIMESTAMPTZ"
+            for name,kind in columns.items():
+                conn.exec_driver_sql("ALTER TABLE trade_fee_ledger ADD COLUMN IF NOT EXISTS "+name+" "+kind)
+        elif engine.dialect.name=="sqlite":
+            existing={row[1] for row in conn.exec_driver_sql("PRAGMA table_info(trade_fee_ledger)").fetchall()}
+            for name,kind in columns.items():
+                if name not in existing: conn.exec_driver_sql("ALTER TABLE trade_fee_ledger ADD COLUMN "+name+" "+kind)
+def _migrate_risk_policy():
+    with engine.begin() as conn:
+        if engine.dialect.name=="postgresql":
+            conn.exec_driver_sql("ALTER TABLE risk_policies ADD COLUMN IF NOT EXISTS user_configured BOOLEAN")
+        elif engine.dialect.name=="sqlite":
+            existing={row[1] for row in conn.exec_driver_sql("PRAGMA table_info(risk_policies)").fetchall()}
+            if "user_configured" not in existing: conn.exec_driver_sql("ALTER TABLE risk_policies ADD COLUMN user_configured BOOLEAN")
 def _migrate_signal_history_outcomes():
     columns={"current_price":"FLOAT","return_percent":"FLOAT","outcome_status":"VARCHAR(40)"}
     with engine.begin() as conn:
         if engine.dialect.name=="postgresql":
             for name,kind in columns.items():
                 conn.exec_driver_sql("ALTER TABLE signal_history ADD COLUMN IF NOT EXISTS "+name+" "+kind)
+            conn.exec_driver_sql("ALTER TABLE trade_intents ADD COLUMN IF NOT EXISTS execution_signature VARCHAR(100)")
+            conn.exec_driver_sql("CREATE UNIQUE INDEX IF NOT EXISTS uq_trade_intents_execution_signature ON trade_intents (execution_signature) WHERE execution_signature IS NOT NULL")
         elif engine.dialect.name=="sqlite":
             existing={row[1] for row in conn.exec_driver_sql("PRAGMA table_info(signal_history)").fetchall()}
             for name,kind in columns.items():
                 if name not in existing: conn.exec_driver_sql("ALTER TABLE signal_history ADD COLUMN "+name+" "+kind)
+            intent_columns={row[1] for row in conn.exec_driver_sql("PRAGMA table_info(trade_intents)").fetchall()}
+            if "execution_signature" not in intent_columns: conn.exec_driver_sql("ALTER TABLE trade_intents ADD COLUMN execution_signature VARCHAR(100)")
+            conn.exec_driver_sql("CREATE UNIQUE INDEX IF NOT EXISTS uq_trade_intents_execution_signature ON trade_intents (execution_signature) WHERE execution_signature IS NOT NULL")
 _migrate_signal_history_outcomes()
+_migrate_fee_ledger()
+_migrate_risk_policy()
 NEON_AUTH_BASE_URL=os.getenv("NEON_AUTH_BASE_URL","").rstrip("/")
 NEON_AUTH_JWKS_URL=os.getenv("NEON_AUTH_JWKS_URL","")
 _jwks=PyJWKClient(NEON_AUTH_JWKS_URL,cache_keys=True) if NEON_AUTH_JWKS_URL else None
@@ -247,13 +348,18 @@ def _high_priority_trial_signals(payload):
             continue
         if item.get("riskFlags"):
             continue
-        token_key=str(item.get("chainId") or "")+":"+str(item.get("tokenAddress") or item.get("id") or item.get("symbol") or "")
+        token_key=_trial_token_key(item)
         if token_key in seen_tokens:
             continue
         seen_tokens.add(token_key)
         eligible.append(item)
     eligible.sort(key=lambda x:(float(x.get("liquidityUsd") or 0),float(x.get("volume24h") or 0)),reverse=True)
-    return eligible[:2]
+    return eligible
+
+TRIAL_REPEAT_WINDOW_DAYS=3
+
+def _trial_token_key(item):
+    return str(item.get("chainId") or "")+":"+str(item.get("tokenAddress") or item.get("id") or item.get("symbol") or "")
 
 @app.get("/me/trial/recommendations")
 def my_trial_recommendations(timezone_name:str=Query("UTC",alias="timezone",max_length=80),identity:dict=Depends(current_user)):
@@ -277,15 +383,18 @@ def my_trial_recommendations(timezone_name:str=Query("UTC",alias="timezone",max_
         if any(slot not in existing_by_slot for slot in due):
             from app.crawler import live_technical_signals
             scanned=live_technical_signals(limit=30,timeframe="1h",min_liquidity_usd=50000,min_volume_24h=50000,premium_user="trial")
-            picks=_high_priority_trial_signals(scanned)
-        for slot_index,slot in enumerate(due):
+            since=(local_now.date()-timedelta(days=TRIAL_REPEAT_WINDOW_DAYS-1)).isoformat()
+            recent=db.query(TrialSignalDelivery).filter(TrialSignalDelivery.user_id==identity["id"],TrialSignalDelivery.local_date>=since).all()
+            already={_trial_token_key(json.loads(row.signal_json)) for row in recent}
+            picks=[item for item in _high_priority_trial_signals(scanned) if _trial_token_key(item) not in already]
+        for slot in due:
             existing=existing_by_slot.get(slot)
             if existing:
                 delivered.append({"slot":slot,"timezone":timezone_name,"signal":json.loads(existing.signal_json),"already_delivered":True})
                 continue
-            if slot_index>=len(picks):
+            if not picks:
                 continue
-            signal=picks[slot_index]
+            signal=picks.pop(0)
             delivery=TrialSignalDelivery(user_id=identity["id"],local_date=local_now.date().isoformat(),slot=slot,timezone_name=timezone_name,signal_json=json.dumps(signal))
             db.add(delivery)
             try:
@@ -314,22 +423,23 @@ def _premium_user(db, user_id):
         raise HTTPException(403,"An active premium subscription is required for trading controls.")
     return user
 
-def _get_or_create_risk(db,user_id):
-    policy=db.query(RiskPolicy).filter_by(user_id=user_id).with_for_update().first()
-    if not policy:
-        policy=RiskPolicy(user_id=user_id)
-        db.add(policy)
-        db.commit()
-        db.refresh(policy)
-    return policy
+# Sanity bounds that reject typos and overflow; they are not product trade caps.
+MAX_RISK_USD=1_000_000_000_000
+MAX_OPEN_POSITIONS_LIMIT=1000
+
+def _configured_risk(db,user_id,lock=False):
+    query=db.query(RiskPolicy).filter_by(user_id=user_id)
+    if lock: query=query.with_for_update()
+    policy=query.first()
+    return policy if policy and policy.user_configured else None
 
 @app.get("/me/risk-settings")
 def get_my_risk_settings(identity:dict=Depends(current_user)):
     with Session(engine) as db:
         _premium_user(db,identity["id"])
-        policy=db.get(RiskPolicy,identity["id"])
+        policy=_configured_risk(db,identity["id"])
         if not policy:
-            return {"ok":True,"configured":False,"settings":{"max_trade_usd":2.0,"max_open_positions":3,"daily_loss_limit_usd":10.0,"daily_profit_target_usd":20.0}}
+            return {"ok":True,"configured":False,"settings":None}
         return {"ok":True,"configured":True,"settings":_risk_payload(policy)}
 
 @app.put("/me/risk-settings")
@@ -341,11 +451,15 @@ def update_my_risk_settings(payload:dict=Body(...),identity:dict=Depends(current
         profit_target=float(payload.get("daily_profit_target_usd"))
     except (TypeError,ValueError,OverflowError):
         raise HTTPException(400,"All four risk settings must be valid positive numbers.")
-    if not all(math.isfinite(x) and x>0 for x in (max_trade,loss_limit,profit_target)) or max_positions<1 or str(payload.get("max_open_positions")) not in (str(max_positions),str(max_positions)+".0"):
+    if not all(math.isfinite(x) and 0<x<=MAX_RISK_USD for x in (max_trade,loss_limit,profit_target)) or not 1<=max_positions<=MAX_OPEN_POSITIONS_LIMIT or str(payload.get("max_open_positions")) not in (str(max_positions),str(max_positions)+".0"):
         raise HTTPException(400,"Risk settings must be finite positive values and open positions must be a positive integer.")
     with Session(engine) as db:
         _premium_user(db,identity["id"])
-        policy=_get_or_create_risk(db,identity["id"])
+        policy=db.query(RiskPolicy).filter_by(user_id=identity["id"]).with_for_update().first()
+        if not policy:
+            policy=RiskPolicy(user_id=identity["id"])
+            db.add(policy)
+        policy.user_configured=True
         policy.max_trade_usd=max_trade
         policy.max_open_positions=max_positions
         policy.daily_loss_limit_usd=loss_limit
@@ -355,13 +469,66 @@ def update_my_risk_settings(payload:dict=Body(...),identity:dict=Depends(current
         db.refresh(policy)
         return {"ok":True,"settings":_risk_payload(policy)}
 
+TRADING_CHAINS=("solana","ethereum","bsc")
+DEFAULT_SLIPPAGE_BPS=100
+MIN_SLIPPAGE_BPS,MAX_SLIPPAGE_BPS=1,5000
+
+def _chain_payload(chain,row):
+    return {"chain":chain,"enabled":row.enabled if row else True,"max_trade_usd":row.max_trade_usd if row else None,
+            "max_slippage_bps":row.max_slippage_bps if row else None,"default_slippage_bps":DEFAULT_SLIPPAGE_BPS}
+
+def _chain_slippage_bps(db,user_id,chain):
+    row=db.get(ChainRiskSetting,(user_id,chain))
+    return row.max_slippage_bps if row and row.max_slippage_bps else DEFAULT_SLIPPAGE_BPS
+
+@app.get("/me/risk-settings/chains")
+def get_chain_settings(identity:dict=Depends(current_user)):
+    with Session(engine) as db:
+        _premium_user(db,identity["id"])
+        return {"ok":True,"chains":[_chain_payload(c,db.get(ChainRiskSetting,(identity["id"],c))) for c in TRADING_CHAINS]}
+
+@app.put("/me/risk-settings/chains/{chain}")
+def update_chain_settings(chain:str,payload:dict=Body(...),identity:dict=Depends(current_user)):
+    """Replaces this chain's settings. A missing or empty limit clears it."""
+    if chain not in TRADING_CHAINS:
+        raise HTTPException(400,"Chain must be solana, ethereum or bsc.")
+    enabled=payload.get("enabled",True)
+    if not isinstance(enabled,bool):
+        raise HTTPException(400,"'enabled' must be true or false.")
+    max_trade,slippage=payload.get("max_trade_usd"),payload.get("max_slippage_bps")
+    try:
+        if max_trade not in (None,""):
+            max_trade=float(max_trade)
+            if not math.isfinite(max_trade) or not 0<max_trade<=MAX_RISK_USD: raise ValueError
+        else: max_trade=None
+        if slippage not in (None,""):
+            number=float(slippage)
+            if not number.is_integer() or not MIN_SLIPPAGE_BPS<=number<=MAX_SLIPPAGE_BPS: raise ValueError
+            slippage=int(number)
+        else: slippage=None
+    except (TypeError,ValueError,OverflowError):
+        raise HTTPException(400,f"Use a positive USD maximum and whole slippage basis points from {MIN_SLIPPAGE_BPS} to {MAX_SLIPPAGE_BPS}.")
+    with Session(engine) as db:
+        _premium_user(db,identity["id"])
+        row=db.get(ChainRiskSetting,(identity["id"],chain))
+        if not row:
+            row=ChainRiskSetting(user_id=identity["id"],chain=chain)
+            db.add(row)
+        row.enabled,row.max_trade_usd,row.max_slippage_bps=enabled,max_trade,slippage
+        db.commit()
+        result=_chain_payload(chain,row)
+    _audit(identity["id"],"CHAIN_SETTINGS_UPDATED",result)
+    return {"ok":True,"settings":result}
+
 @app.get("/me/trading/check")
 def check_trade_risk(amount_usd:float=0,identity:dict=Depends(current_user)):
     if not math.isfinite(amount_usd) or amount_usd<=0:
         raise HTTPException(400,"Trade amount must be a positive finite USD value.")
     with Session(engine) as db:
         _premium_user(db,identity["id"])
-        policy=_get_or_create_risk(db,identity["id"])
+        policy=_configured_risk(db,identity["id"])
+        if not policy:
+            return {"ok":True,"allowed":False,"reasons":["RISK_LIMITS_NOT_CONFIGURED"],"amount_usd":amount_usd}
         open_count=db.query(TradeRecord).filter(TradeRecord.user_id==identity["id"],TradeRecord.status=="OPEN").count()
         today=datetime.now(timezone.utc).date()
         closed=db.query(TradeRecord).filter(TradeRecord.user_id==identity["id"],TradeRecord.status!="OPEN",TradeRecord.closed_at.is_not(None)).all()
@@ -411,11 +578,15 @@ def _sol_usd_price():
     if not math.isfinite(price) or price<=0: raise RuntimeError("Could not verify live SOL/USD price.")
     return price
 
-def _risk_guard(db,user_id,amount_usd,exclude_request_id=None):
-    policy=_get_or_create_risk(db,user_id)
+def _risk_guard(db,user_id,amount_usd,exclude_request_id=None,chain=None):
+    policy=_configured_risk(db,user_id,lock=True)
+    if not policy:
+        reasons=["RISK_LIMITS_NOT_CONFIGURED"]+(["EMERGENCY_STOP_ACTIVE"] if _emergency_stop_active(db,user_id) else [])
+        return None,{"allowed":False,"reasons":reasons}
     now=datetime.now(timezone.utc)
     open_count=db.query(TradeRecord).filter(TradeRecord.user_id==user_id,TradeRecord.status=="OPEN").count()
-    pending_query=db.query(TradeIntent).filter(TradeIntent.user_id==user_id,TradeIntent.side=="BUY",TradeIntent.status=="ORDERED",TradeIntent.expires_at>now)
+    pending_query=db.query(TradeIntent).filter(TradeIntent.user_id==user_id,TradeIntent.side=="BUY",
+        or_(TradeIntent.status=="SUBMITTED",and_(TradeIntent.status=="ORDERED",TradeIntent.expires_at>now)))
     if exclude_request_id:
         pending_query=pending_query.filter(TradeIntent.request_id!=exclude_request_id)
     pending=pending_query.count()
@@ -428,6 +599,9 @@ def _risk_guard(db,user_id,amount_usd,exclude_request_id=None):
     reasons=[]
     if _emergency_stop_active(db,user_id): reasons.append("EMERGENCY_STOP_ACTIVE")
     if amount_usd>policy.max_trade_usd: reasons.append("TRADE_AMOUNT_EXCEEDS_USER_LIMIT")
+    setting=db.get(ChainRiskSetting,(user_id,chain)) if chain else None
+    if setting and not setting.enabled: reasons.append("CHAIN_TRADING_DISABLED")
+    if setting and setting.max_trade_usd and amount_usd>setting.max_trade_usd: reasons.append("TRADE_AMOUNT_EXCEEDS_CHAIN_LIMIT")
     if open_count+pending>=policy.max_open_positions: reasons.append("MAX_OPEN_POSITIONS_REACHED")
     if realised<=-policy.daily_loss_limit_usd: reasons.append("DAILY_LOSS_LIMIT_REACHED")
     if realised>=policy.daily_profit_target_usd: reasons.append("DAILY_PROFIT_TARGET_REACHED")
@@ -467,259 +641,24 @@ def my_audit_log(limit:int=Query(50,ge=1,le=200),identity:dict=Depends(current_u
         rows=db.query(AuditLog).filter_by(user_id=identity["id"]).order_by(AuditLog.id.desc()).limit(limit).all()
         return {"items":[{"id":r.id,"event":r.event,"detail":r.detail,"created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]}
 
-@app.get("/me/trading/status")
-def trading_status(identity:dict=Depends(current_user)):
+def _explorer_url(chain,tx):
+    base={"solana":"https://solscan.io/tx/","ethereum":"https://etherscan.io/tx/","bsc":"https://bscscan.com/tx/"}.get(str(chain))
+    return base+tx if base and tx else None
+
+@app.get("/me/trading/fees")
+def my_trading_fees(limit:int=Query(100,ge=1,le=200),identity:dict=Depends(current_user)):
     with Session(engine) as db:
         _premium_user(db,identity["id"])
-        return {"ok":True,"chain":"solana-mainnet","router":"Jupiter Swap API v2","wallet_signing":"USER_APPROVAL_REQUIRED",
-            "automatic_background_execution":False,"execution_ready":True,
-            "notice":"HUNTX never stores wallet recovery phrases or private keys. Each swap must be approved and signed by the user's wallet. Unattended background trading is not enabled."}
-
-@app.post("/me/trading/order")
-def create_trading_order(payload:dict=Body(...),identity:dict=Depends(current_user)):
-    wallet=str(payload.get("wallet_address") or "")
-    mint=str(payload.get("token_mint") or "")
-    side=str(payload.get("side") or "BUY").upper()
-    if not re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{32,44}",wallet) or not re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{32,44}",mint):
-        raise HTTPException(400,"Enter a valid Solana wallet address and token mint.")
-    if mint==SOL_MINT: raise HTTPException(400,"Choose a token mint other than wrapped SOL.")
-    if side not in ("BUY","SELL"): raise HTTPException(400,"Side must be BUY or SELL.")
-    try:
-        supply=_solana_rpc("getTokenSupply",[mint,{"commitment":"confirmed"}])
-        decimals=int(supply["value"]["decimals"])
-        if decimals<0 or decimals>18: raise ValueError("unsupported decimals")
-        sol_price=_sol_usd_price()
-    except Exception as exc:
-        raise HTTPException(502,"Could not verify current SOL/USD market data: "+str(exc)[:160])
-    try:
-        pair=_dex_pair(mint)
-    except Exception:
-        pair=None
-    symbol=((pair or {}).get("baseToken") or {}).get("symbol") or "TOKEN"
-    name=((pair or {}).get("baseToken") or {}).get("name") or symbol
-    logo=((pair or {}).get("info") or {}).get("imageUrl")
-    pool=(pair or {}).get("pairAddress")
-    if side=="BUY":
-        try: amount=Decimal(str(payload.get("amount_usd")))
-        except (InvalidOperation,TypeError): raise HTTPException(400,"Enter a valid USD buy amount.")
-        if not amount.is_finite() or amount<=0: raise HTTPException(400,"Buy amount must be positive.")
-        with Session(engine) as db:
-            _premium_user(db,identity["id"])
-            _,guard=_risk_guard(db,identity["id"],float(amount))
-            if not guard["allowed"]: raise HTTPException(409,{"message":"Trade blocked by your risk settings.","risk":guard})
-        lamports=int((amount/Decimal(str(sol_price))*Decimal(1000000000)).to_integral_value(rounding=ROUND_DOWN))
-        if lamports<10000: raise HTTPException(400,"Buy amount is below the minimum transaction size.")
-        input_mint,output_mint,atomic=SOL_MINT,mint,str(lamports)
-        amount_usd=float(amount)
-    else:
-        try: token_amount=Decimal(str(payload.get("token_amount")))
-        except (InvalidOperation,TypeError): raise HTTPException(400,"Enter a valid token amount to sell.")
-        if not token_amount.is_finite() or token_amount<=0: raise HTTPException(400,"Token amount must be positive.")
-        atomic=str(int((token_amount*(Decimal(10)**decimals)).to_integral_value(rounding=ROUND_DOWN)))
-        if int(atomic)<=0: raise HTTPException(400,"Sell amount is below token precision.")
-        try:
-            accounts=_solana_rpc("getTokenAccountsByOwner",[wallet,{"mint":mint},{"encoding":"jsonParsed","commitment":"confirmed"}])
-            owned=sum(Decimal(str(x["account"]["data"]["parsed"]["info"]["tokenAmount"].get("amount") or "0")) for x in accounts.get("value",[]))
-        except Exception as exc:
-            raise HTTPException(502,"Could not verify wallet token balance: "+str(exc)[:120])
-        if Decimal(atomic)>owned: raise HTTPException(400,"The connected wallet does not hold enough of this token.")
-        input_mint,output_mint=mint,SOL_MINT
-        amount_usd=0.0
-    params={"inputMint":input_mint,"outputMint":output_mint,"amount":atomic,"taker":wallet}
-    headers={}
-    if os.getenv("JUPITER_API_KEY"): headers["x-api-key"]=os.getenv("JUPITER_API_KEY")
-    try:
-        order=_json_request(JUPITER_SWAP_V2+"/order?"+urlencode(params),headers=headers,timeout=25)
-    except Exception as exc:
-        raise HTTPException(502,"Jupiter could not prepare this swap: "+str(exc)[:180])
-    if not order.get("transaction") or not order.get("requestId"):
-        raise HTTPException(409,"No executable Jupiter route is available for this token right now. This can happen with tokens still on an unsupported launch curve.")
-    expires=datetime.now(timezone.utc)+timedelta(minutes=3)
-    with Session(engine) as db:
-        _premium_user(db,identity["id"])
-        if side=="BUY":
-            _,guard=_risk_guard(db,identity["id"],amount_usd)
-            if not guard["allowed"]: raise HTTPException(409,{"message":"Trade blocked by your risk settings.","risk":guard})
-        intent=TradeIntent(user_id=identity["id"],request_id=str(order["requestId"]),wallet_address=wallet,token_mint=mint,side=side,
-            amount_usd=amount_usd,amount_atomic=atomic,token_decimals=decimals,sol_price_usd=sol_price,symbol=symbol,name=name,logo=logo,pool_address=pool,
-            status="ORDERED",expires_at=expires)
-        db.add(intent)
-        try: db.commit()
-        except Exception:
-            db.rollback()
-            raise HTTPException(409,"This Jupiter order has already been used. Request a fresh order.")
-    _audit(identity["id"],"ORDER_PREPARED",{"request_id":str(order["requestId"]),"side":side,"token_mint":mint,"amount_usd":amount_usd,"mode":"MANUAL_APPROVAL"})
-    return {"ok":True,"request_id":order["requestId"],"transaction":order["transaction"],"router":order.get("router"),
-        "input_mint":input_mint,"output_mint":output_mint,"input_amount":order.get("inAmount"),"output_amount":order.get("outAmount"),
-        "fee_bps":order.get("feeBps"),"token_symbol":symbol,"token_name":name,"token_logo":logo,"token_mint":mint,
-        "side":side,"expires_at":expires.isoformat(),"signing":"Sign this transaction in your own wallet. HUNTX never receives your private key."}
-
-
-
-@app.post("/me/trading/cancel")
-def cancel_trading_order(payload:dict=Body(...),identity:dict=Depends(current_user)):
-    request_id=str(payload.get("request_id") or "")
-    if not request_id: raise HTTPException(400,"Order ID is required.")
-    with Session(engine) as db:
-        _premium_user(db,identity["id"])
-        intent=db.query(TradeIntent).filter_by(user_id=identity["id"],request_id=request_id).with_for_update().first()
-        if not intent: raise HTTPException(404,"Trading order not found.")
-        if intent.status=="ORDERED":
-            intent.status="CANCELLED"
-            db.commit()
-        return {"ok":True,"status":intent.status}
-
-@app.post("/me/trading/execute")
-def execute_trading_order(payload:dict=Body(...),identity:dict=Depends(current_user)):
-    request_id=str(payload.get("request_id") or "")
-    signed_transaction=str(payload.get("signed_transaction") or "")
-    if not request_id or len(signed_transaction)<80 or len(signed_transaction)>20000:
-        raise HTTPException(400,"A valid order ID and signed transaction are required.")
-    with Session(engine) as db:
-        _premium_user(db,identity["id"])
-        intent=db.query(TradeIntent).filter_by(user_id=identity["id"],request_id=request_id).first()
-        if not intent: raise HTTPException(404,"Trading order not found for this account.")
-        if intent.status!="ORDERED" or intent.expires_at<datetime.now(timezone.utc):
-            raise HTTPException(410,"This order has expired or was already processed.")
-        if intent.side=="BUY":
-            _,guard=_risk_guard(db,identity["id"],float(intent.amount_usd),exclude_request_id=request_id)
-            if not guard["allowed"]:
-                raise HTTPException(409,{"message":"Trade blocked by your current risk settings. No order was submitted.","risk":guard})
-    headers={}
-    if os.getenv("JUPITER_API_KEY"): headers["x-api-key"]=os.getenv("JUPITER_API_KEY")
-    try:
-        result=_json_request(JUPITER_SWAP_V2+"/execute","POST",{"signedTransaction":signed_transaction,"requestId":request_id},headers=headers,timeout=35)
-    except Exception as exc:
-        raise HTTPException(502,"Jupiter execution service could not be reached: "+str(exc)[:160])
-    if str(result.get("status") or "").lower()!="success" or not result.get("signature"):
-        with Session(engine) as db:
-            intent=db.query(TradeIntent).filter_by(user_id=identity["id"],request_id=request_id).first()
-            if intent and intent.status=="ORDERED": intent.status="FAILED";db.commit()
-        _audit(identity["id"],"EXECUTION_FAILED",{"request_id":request_id,"jupiter_status":str(result.get("status"))})
-        raise HTTPException(409,{"message":"Jupiter did not confirm a successful swap. No trade was recorded.","execution":result})
-    _audit(identity["id"],"EXECUTION_SUBMITTED",{"request_id":request_id,"signature":result.get("signature")})
-    recorded=confirm_trading_order({"request_id":request_id,"signature":result["signature"]},identity)
-    return {"ok":True,"execution":result,"record":recorded}
-
-@app.post("/me/trading/confirm")
-def confirm_trading_order(payload:dict=Body(...),identity:dict=Depends(current_user)):
-    request_id=str(payload.get("request_id") or "")
-    signature=str(payload.get("signature") or "")
-    if not request_id or not re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{64,90}",signature):
-        raise HTTPException(400,"A valid Jupiter request ID and Solana transaction signature are required.")
-    with Session(engine) as db:
-        _premium_user(db,identity["id"])
-        intent=db.query(TradeIntent).filter_by(user_id=identity["id"],request_id=request_id).first()
-        if not intent: raise HTTPException(404,"Trading order not found for this account.")
-        existing=db.query(TradeRecord).filter_by(external_id=request_id).first()
-        if existing: return {"ok":True,"already_recorded":True,"trade_id":existing.id,"status":existing.status}
-        if intent.status!="ORDERED" or intent.expires_at<datetime.now(timezone.utc):
-            raise HTTPException(410,"This order has expired or was already processed.")
-        wallet=intent.wallet_address
-        mint=intent.token_mint
-        side=intent.side
-    tx=None
-    last_rpc_error=None
-    for attempt in range(6):
-        try:
-            tx=_solana_rpc("getTransaction",[signature,{"encoding":"jsonParsed","commitment":"confirmed","maxSupportedTransactionVersion":0}])
-            if tx: break
-        except Exception as exc:
-            last_rpc_error=exc
-        if attempt<5: time.sleep(1)
-    if not tx:
-        if last_rpc_error: raise HTTPException(502,"Could not verify the on-chain transaction: "+str(last_rpc_error)[:140])
-        raise HTTPException(409,"Jupiter completed the swap, but the Solana RPC has not indexed it yet. Retry verification shortly.")
-    meta=tx.get("meta") or {}
-    if meta.get("err") is not None:
-        raise HTTPException(409,"The Solana transaction failed on-chain; no trade was recorded.")
-    transaction=tx.get("transaction") or {}
-    if signature not in (transaction.get("signatures") or []):
-        raise HTTPException(400,"The supplied signature does not match the fetched transaction.")
-    message=transaction.get("message") or {}
-    keys=message.get("accountKeys") or []
-    key_strings=[k.get("pubkey") if isinstance(k,dict) else str(k) for k in keys]
-    if wallet not in key_strings: raise HTTPException(403,"The confirmed transaction does not involve the wallet used for this order.")
-    wallet_index=key_strings.index(wallet)
-    if isinstance(keys[wallet_index],dict) and not keys[wallet_index].get("signer"):
-        raise HTTPException(403,"The connected wallet did not sign this transaction.")
-    pre=meta.get("preBalances") or []
-    post=meta.get("postBalances") or []
-    if wallet_index>=len(pre) or wallet_index>=len(post): raise HTTPException(409,"Transaction balance data is incomplete.")
-    sol_delta=int(post[wallet_index])-int(pre[wallet_index])
-    def token_balance(rows):
-        total=Decimal(0)
-        for row in rows or []:
-            if row.get("mint")==mint and row.get("owner")==wallet:
-                amount=(row.get("uiTokenAmount") or {}).get("amount")
-                if amount is not None: total+=Decimal(str(amount))
-        return total
-    token_delta=token_balance(meta.get("postTokenBalances"))-token_balance(meta.get("preTokenBalances"))
-    if side=="BUY" and not (token_delta>0 and sol_delta<0):
-        raise HTTPException(409,"The confirmed transaction does not match the expected token purchase.")
-    if side=="SELL" and not (token_delta<0 and sol_delta>0):
-        raise HTTPException(409,"The confirmed transaction does not match the expected token sale.")
-    with Session(engine) as db:
-        intent=db.query(TradeIntent).filter_by(user_id=identity["id"],request_id=request_id).with_for_update().first()
-        if not intent: raise HTTPException(404,"Trading order not found.")
-        existing=db.query(TradeRecord).filter_by(external_id=request_id).first()
-        if existing: return {"ok":True,"already_recorded":True,"trade_id":existing.id,"status":existing.status}
-        if intent.status!="ORDERED": raise HTTPException(409,"Order intent was already processed.")
-        qty=float(abs(token_delta)/(Decimal(10)**int(intent.token_decimals)))
-        if not math.isfinite(qty) or qty<=0: raise HTTPException(409,"Could not verify the executed token quantity.")
-        fee=int(meta.get("fee") or 0)
-        sol_amount=abs(sol_delta)/1_000_000_000
-        if side=="SELL": sol_amount=max(0.0,(sol_delta+fee)/1_000_000_000)
-        usd_value=sol_amount*float(intent.sol_price_usd)
-        if usd_value<=0: raise HTTPException(409,"Could not verify the executed SOL value.")
-        price=usd_value/qty
-        now=datetime.now(timezone.utc)
-        if side=="BUY":
-            record=TradeRecord(user_id=identity["id"],external_id=request_id,symbol=intent.symbol or "TOKEN",name=intent.name,logo=intent.logo,
-                chain_id="solana",token_address=mint,pool_address=intent.pool_address,side="BUY",status="OPEN",entry_price=price,
-                quantity=qty,pnl_usd=None,tx_signature=signature,opened_at=now)
-        else:
-            buys=db.query(TradeRecord).filter(TradeRecord.user_id==identity["id"],TradeRecord.token_address==mint,
-                TradeRecord.side=="BUY",TradeRecord.status=="OPEN",TradeRecord.quantity>0).order_by(TradeRecord.opened_at.asc()).with_for_update().all()
-            remaining=qty
-            cost=0.0
-            matched=0.0
-            for buy in buys:
-                available=float(buy.quantity or 0)
-                take=min(remaining,available)
-                if take<=0: continue
-                cost+=take*float(buy.entry_price or 0)
-                matched+=take
-                remaining-=take
-                buy.quantity=max(0.0,available-take)
-                if buy.quantity<=1e-12:
-                    buy.quantity=0.0
-                    buy.status="CLOSED"
-                    buy.closed_at=now
-                if remaining<=1e-12: break
-            pnl=(usd_value-cost*(qty/matched)) if matched>0 and remaining<=1e-12 else None
-            record=TradeRecord(user_id=identity["id"],external_id=request_id,symbol=intent.symbol or "TOKEN",name=intent.name,logo=intent.logo,
-                chain_id="solana",token_address=mint,pool_address=intent.pool_address,side="SELL",status="CLOSED",
-                entry_price=(cost/matched if matched>0 else None),exit_price=price,quantity=qty,pnl_usd=pnl,
-                tx_signature=signature,opened_at=now,closed_at=now)
-        db.add(record)
-        intent.status="CONFIRMED"
-        db.commit()
-        db.refresh(record)
-        try:
-            from app.ext_routes import notify_user
-            notify_user(identity["id"], "trade_execution", "HUNTX trade confirmed",
-                        f"{side} {record.symbol} · confirmed on Solana",
-                        {"event": "trade_execution", "trade_id": record.id, "chain": "solana"})
-            if side == "SELL" and record.pnl_usd is not None:
-                notify_user(identity["id"], "portfolio_pnl", "HUNTX realized P/L",
-                            f"{record.symbol}: {record.pnl_usd:+.2f} USD realized",
-                            {"event": "portfolio_pnl", "trade_id": record.id, "chain": "solana"})
-        except Exception:
-            pass
-        return {"ok":True,"trade_id":record.id,"side":side,"status":record.status,"quantity":qty,
-            "entry_price":record.entry_price,"exit_price":record.exit_price,"pnl_usd":record.pnl_usd,
-            "tx_signature":signature,"explorer_url":"https://solscan.io/tx/"+signature}
+        rows=db.query(TradeFeeLedger).filter_by(user_id=identity["id"]).order_by(TradeFeeLedger.created_at.desc()).limit(limit).all()
+        items=[{"id":r.id,"trade_external_id":r.trade_external_id,"tx_signature":r.tx_signature,
+                "chain_id":r.chain_id,"side":r.side,"fee_rate_percent":float(r.fee_rate_bps)/100,
+                "fee_base_usd":str(r.fee_base_usd),"fee_amount_usd":str(r.fee_amount_usd),
+                "asset":r.native_asset,"fee_amount_atomic":r.fee_amount_atomic,"recipient":r.fee_recipient,"finality":r.finality,
+                "network_fee_atomic":r.network_fee_atomic,
+                "explorer_url":_explorer_url(r.chain_id,r.tx_signature),
+                "status":r.status,"created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]
+        return {"ok":True,"count":len(items),"items":items,
+                "notice":"COLLECTED means the native-asset transfer was verified in a finalized transaction. Older ACCRUED_NOT_COLLECTED rows were never transferred."}
 
 @app.get("/me/signals/history")
 def my_signal_history(limit:int=100, identity:dict=Depends(current_user)):
@@ -728,6 +667,9 @@ def my_signal_history(limit:int=100, identity:dict=Depends(current_user)):
         user=db.get(User,identity["id"])
         if not user or not entitlement(user)["premium_access"]: raise HTTPException(403,"Signal history requires an active premium subscription.")
         rows=db.query(SignalHistory).filter(SignalHistory.user_id==identity["id"]).order_by(SignalHistory.created_at.desc()).limit(limit).all()
+        linked={}
+        for link,record in db.query(TradeSignalLink,TradeRecord).join(TradeRecord,TradeRecord.external_id==TradeSignalLink.request_id).filter(TradeSignalLink.user_id==identity["id"],TradeRecord.user_id==identity["id"]).all():
+            linked.setdefault(link.signal_id,[]).append({"trade_id":record.id,"side":record.side,"status":record.status,"pnl_usd":record.pnl_usd,"tx_signature":record.tx_signature,"explorer_url":_explorer_url(record.chain_id,record.tx_signature)})
         groups={}
         for row in rows:
             if row.token_address and row.chain_id:
@@ -764,7 +706,7 @@ def my_signal_history(limit:int=100, identity:dict=Depends(current_user)):
                 row.outcome_status="PRICE UNAVAILABLE" if not market else "TRACKING"
             changed=True
         if changed: db.commit()
-        return {"ok":True,"count":len(rows),"items":[{"id":r.id,"signal_id":r.signal_id,"symbol":r.symbol,"chain_id":r.chain_id,"token_address":r.token_address,"pool_address":r.pool_address,"setup":r.setup,"timeframe":r.timeframe,"strategy":r.strategy,"reference_price":r.reference_price,"current_price":r.current_price,"return_percent":r.return_percent,"outcome_status":r.outcome_status,"logo":r.logo,"detected_at":r.detected_at.isoformat() if r.detected_at else None,"created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]}
+        return {"ok":True,"count":len(rows),"items":[{"id":r.id,"signal_id":r.signal_id,"symbol":r.symbol,"chain_id":r.chain_id,"token_address":r.token_address,"pool_address":r.pool_address,"setup":r.setup,"timeframe":r.timeframe,"strategy":r.strategy,"reference_price":r.reference_price,"current_price":r.current_price,"return_percent":r.return_percent,"outcome_status":r.outcome_status,"logo":r.logo,"trades":linked.get(r.signal_id,[]),"detected_at":r.detected_at.isoformat() if r.detected_at else None,"created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]}
 
 @app.post("/me/signals/history")
 def save_signal_history(payload:dict=Body(...), identity:dict=Depends(current_user)):
@@ -810,6 +752,8 @@ def my_trade_history(limit:int=100, identity:dict=Depends(current_user)):
     with Session(engine) as db:
         user=db.get(User,identity["id"])
         if not user or not entitlement(user)["premium_access"]: raise HTTPException(403,"Trade history requires an active premium subscription.")
+        reconcile_submitted(identity["id"])
+        reconcile_evm(identity["id"])
         rows=db.query(TradeRecord).filter(TradeRecord.user_id==identity["id"]).order_by(TradeRecord.created_at.desc()).limit(limit).all()
         # Mark open positions to market using the highest-liquidity live DexScreener pair.
         # If market data is unavailable, return null values rather than inventing a price or P/L.
@@ -822,6 +766,7 @@ def my_trade_history(limit:int=100, identity:dict=Depends(current_user)):
                     live_prices[mint]={"price":price,"liquidity_usd":float((pair.get("liquidity") or {}).get("usd") or 0)}
             except Exception:
                 pass
+        links={l.request_id:l.signal_id for l in db.query(TradeSignalLink).filter_by(user_id=identity["id"]).all()}
         items=[]
         for r in rows:
             current_price=None
@@ -836,15 +781,66 @@ def my_trade_history(limit:int=100, identity:dict=Depends(current_user)):
                     unrealised_pnl=(current_price-float(r.entry_price))*float(r.quantity)
                     unrealised_pct=((current_price-float(r.entry_price))/float(r.entry_price))*100
                     market_status="LIVE"
-            items.append({"id":r.id,"external_id":r.external_id,"symbol":r.symbol,"name":r.name,"logo":r.logo,
+            items.append({"id":r.id,"external_id":r.external_id,"signal_id":links.get(r.external_id),"symbol":r.symbol,"name":r.name,"logo":r.logo,
                 "chain_id":r.chain_id,"token_address":r.token_address,"pool_address":r.pool_address,"side":r.side,
                 "status":r.status,"entry_price":r.entry_price,"exit_price":r.exit_price,"quantity":r.quantity,
                 "pnl_usd":r.pnl_usd,"current_price":current_price,"unrealized_pnl_usd":unrealised_pnl,
                 "unrealized_pnl_percent":unrealised_pct,"market_data_status":market_status,
-                "tx_signature":r.tx_signature,"opened_at":r.opened_at.isoformat() if r.opened_at else None,
+                "tx_signature":r.tx_signature,"explorer_url":_explorer_url(r.chain_id,r.tx_signature),"opened_at":r.opened_at.isoformat() if r.opened_at else None,
                 "closed_at":r.closed_at.isoformat() if r.closed_at else None,
                 "created_at":r.created_at.isoformat() if r.created_at else None})
         return {"ok":True,"count":len(items),"items":items}
+
+
+@app.get("/me/watchlist")
+def get_my_watchlist(identity:dict=Depends(require_standard_access)):
+    with Session(engine) as db:
+        rows=(db.query(WatchlistItem).filter_by(user_id=identity["id"])
+              .order_by(WatchlistItem.created_at.desc()).limit(100).all())
+        return {"ok":True,"count":len(rows),"items":[
+            {"id":r.id,"chain_id":r.chain_id,"token_address":r.token_address,
+             "symbol":r.symbol,"name":r.name,"logo":r.logo,
+             "created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]}
+
+@app.post("/me/watchlist")
+def add_my_watchlist_item(payload:dict=Body(...),identity:dict=Depends(require_standard_access)):
+    chain=str(payload.get("chain_id") or "").strip().lower()
+    token=str(payload.get("token_address") or "").strip()
+    if chain not in {"solana","ethereum","bsc"}:
+        raise HTTPException(400,"chain_id must be solana, ethereum or bsc.")
+    if chain=="solana":
+        if not re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{32,44}",token):
+            raise HTTPException(400,"Enter a valid Solana token address.")
+    elif not re.fullmatch(r"0x[a-fA-F0-9]{40}",token):
+        raise HTTPException(400,"Enter a valid EVM token address.")
+    symbol=str(payload.get("symbol") or "").strip()[:32] or None
+    name=str(payload.get("name") or "").strip()[:100] or None
+    logo=str(payload.get("logo") or "").strip()[:1000] or None
+    if logo and not logo.startswith(("https://","http://")):
+        raise HTTPException(400,"logo must be an HTTP(S) URL.")
+    with Session(engine) as db:
+        existing=db.query(WatchlistItem).filter_by(user_id=identity["id"],chain_id=chain,token_address=token).first()
+        if existing:
+            return {"ok":True,"created":False,"item":{"id":existing.id,"chain_id":existing.chain_id,"token_address":existing.token_address,"symbol":existing.symbol,"name":existing.name,"logo":existing.logo}}
+        count=db.query(WatchlistItem).filter_by(user_id=identity["id"]).count()
+        if count>=100: raise HTTPException(409,"Watchlist limit is 100 tokens.")
+        row=WatchlistItem(user_id=identity["id"],chain_id=chain,token_address=token,symbol=symbol,name=name,logo=logo)
+        db.add(row)
+        try: db.commit()
+        except IntegrityError:
+            db.rollback()
+            row=db.query(WatchlistItem).filter_by(user_id=identity["id"],chain_id=chain,token_address=token).first()
+            if not row: raise HTTPException(409,"Could not save this watchlist item.")
+        else: db.refresh(row)
+        return {"ok":True,"created":True,"item":{"id":row.id,"chain_id":row.chain_id,"token_address":row.token_address,"symbol":row.symbol,"name":row.name,"logo":row.logo}}
+
+@app.delete("/me/watchlist/{item_id}")
+def remove_my_watchlist_item(item_id:int,identity:dict=Depends(require_standard_access)):
+    with Session(engine) as db:
+        row=db.query(WatchlistItem).filter_by(id=item_id,user_id=identity["id"]).first()
+        if not row: raise HTTPException(404,"Watchlist item not found.")
+        db.delete(row); db.commit()
+    return {"ok":True,"deleted":True,"id":item_id}
 
 @app.get("/users/{user_id}/entitlements")
 def get_entitlements(user_id:str, identity: dict = Depends(current_user)):
@@ -869,6 +865,20 @@ from app.ext_routes import router as ext_router
 app.include_router(ext_router)
 from app.trading_routes import router as trading_router
 app.include_router(trading_router)
+from app.solana_routes import router as solana_router, reconcile_submitted
+app.include_router(solana_router)
+from app.evm_routes import router as evm_router, reconcile_evm
+app.include_router(evm_router)
+from app.signing_routes import router as signing_router
+app.include_router(signing_router)
+from app.billing_routes import router as billing_router
+app.include_router(billing_router)
+from app.alerts import router as alerts_router
+app.include_router(alerts_router)
+from app.web_search import router as web_search_router
+app.include_router(web_search_router, dependencies=[Depends(require_standard_access)])
 from app.assistant_routes import router as assistant_router
 app.include_router(assistant_router)
+from app.ai_chat import router as ai_chat_router
+app.include_router(ai_chat_router)
 Base.metadata.create_all(engine)

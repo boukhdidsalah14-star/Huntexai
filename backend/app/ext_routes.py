@@ -37,6 +37,13 @@ class PaymentInvoice(Base):
     paid_at = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class PaymentPayer(Base):
+    """Public address that paid an invoice, so a refund can be sent back to it."""
+    __tablename__ = "payment_payers"
+    reference = mapped_column(String, primary_key=True)
+    wallet = mapped_column(String, nullable=False)
+
+
 class PushToken(Base):
     __tablename__ = "push_tokens"
     __table_args__ = (UniqueConstraint("token", name="uq_push_token"),)
@@ -211,6 +218,29 @@ def token_intelligence(mint: str, mode: str = Query("CONFIRMED_OPPORTUNITY"), id
 
 
 # ---------- payments ----------
+def settle_invoice(db, inv, signature, tx):
+    """Activate or extend premium from a finalized payment, at most once per invoice and signature."""
+    if inv.status in ("PAID", "REFUNDED") or db.query(PaymentInvoice).filter_by(tx_signature=signature).first():
+        return False
+    ok, _, _ = payments.verify_payment(tx, inv.wallet, inv.mint, inv.amount, inv.reference)
+    if not ok:
+        return False
+    user = db.query(User).filter_by(id=inv.user_id).with_for_update().first()
+    now = datetime.now(timezone.utc)
+    paid_until = user.paid_until
+    if paid_until and paid_until.tzinfo is None:
+        paid_until = paid_until.replace(tzinfo=timezone.utc)
+    user.paid_until = (paid_until if paid_until and paid_until > now else now) + timedelta(days=inv.days)
+    inv.status, inv.tx_signature, inv.paid_at = "PAID", signature, now
+    payer = payments.paying_wallet(tx, inv.mint)
+    if payer and not db.get(PaymentPayer, inv.reference):
+        db.add(PaymentPayer(reference=inv.reference, wallet=payer))
+    reference, user_id = inv.reference, inv.user_id
+    db.commit()
+    _audit(user_id, "PAYMENT_VERIFIED", {"reference": reference, "signature": signature})
+    return True
+
+
 @router.get("/billing/plan", tags=["billing"])
 def billing_plan(identity: dict = Depends(current_user)):
     cfg = payments.config()
@@ -226,10 +256,15 @@ def billing_invoice(identity: dict = Depends(current_user)):
         raise HTTPException(503, "Payments are not configured yet.")
     ref = payments.new_reference()
     with Session(engine) as db:
+        from app.billing_routes import SubscriptionState
+        state = db.get(SubscriptionState, identity["id"])
+        if state:
+            state.cancelled_at = None
         db.add(PaymentInvoice(user_id=identity["id"], reference=ref, amount=str(cfg["amount"]), mint=cfg["mint"], wallet=cfg["wallet"], days=cfg["days"]))
         db.commit()
     _audit(identity["id"], "INVOICE_CREATED", {"reference": ref, "amount": str(cfg["amount"])})
-    return {"reference": ref, "pay_to": cfg["wallet"], "amount": str(cfg["amount"]), "mint": cfg["mint"],
+    return {"reference": ref, "pay_to": cfg["wallet"], "days": cfg["days"],
+            "payment_url": f'solana:{cfg["wallet"]}?amount={cfg["amount"]}&spl-token={cfg["mint"]}&reference={ref}&label=HUNTX%20Premium', "amount": str(cfg["amount"]), "mint": cfg["mint"],
             "instructions": "Send exactly this amount of USDC to the address and include the reference as a read-only account (Solana Pay). Then call /billing/verify."}
 
 
@@ -240,8 +275,8 @@ def billing_verify(payload: dict = Body(...), identity: dict = Depends(current_u
         inv = db.query(PaymentInvoice).filter_by(reference=ref, user_id=identity["id"]).with_for_update().first()
         if not inv:
             raise HTTPException(404, "Invoice not found for this account.")
-        if inv.status == "PAID":
-            return {"ok": True, "status": "PAID", "already_processed": True}
+        if inv.status in ("PAID", "REFUNDED"):
+            return {"ok": True, "status": inv.status, "already_processed": True}
         try:
             sigs = _solana_rpc("getSignaturesForAddress", [ref, {"commitment": "finalized", "limit": 5}]) or []
         except Exception as exc:
@@ -255,17 +290,8 @@ def billing_verify(payload: dict = Body(...), identity: dict = Depends(current_u
                 tx = _solana_rpc("getTransaction", [s["signature"], {"encoding": "jsonParsed", "commitment": "finalized", "maxSupportedTransactionVersion": 0}])
             except Exception:
                 continue
-            ok, reason, _ = payments.verify_payment(tx, inv.wallet, inv.mint, inv.amount, ref)
-            if ok:
+            if settle_invoice(db, inv, s["signature"], tx):
                 user = db.get(User, identity["id"])
-                now = datetime.now(timezone.utc)
-                base = user.paid_until if user.paid_until and user.paid_until > now else now
-                if base.tzinfo is None:
-                    base = base.replace(tzinfo=timezone.utc)
-                user.paid_until = base + timedelta(days=inv.days)
-                inv.status, inv.tx_signature, inv.paid_at = "PAID", s["signature"], now
-                db.commit()
-                _audit(identity["id"], "PAYMENT_VERIFIED", {"reference": ref, "signature": s["signature"]})
                 return {"ok": True, "status": "PAID", "paid_until": user.paid_until.isoformat()}
         return {"ok": False, "status": "PENDING", "message": "No finalized payment matching this invoice was found yet."}
 
@@ -367,7 +393,7 @@ def delete_prefs(identity: dict = Depends(current_user)):
 # ---------- account portfolio sync ----------
 PORTFOLIO_SOLANA_ADDRESS = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
 PORTFOLIO_EVM_ADDRESS = re.compile(r"^0x[a-fA-F0-9]{40}$")
-PORTFOLIO_CHAINS = {"solana", "ethereum"}
+PORTFOLIO_CHAINS = {"solana", "ethereum", "bsc"}
 
 
 def _portfolio_item(row):
@@ -408,7 +434,7 @@ def replace_portfolio(payload: dict = Body(...), identity: dict = Depends(requir
         change = mp._num(item.get("change24h")) if item.get("change24h") is not None else None
         valid_address = PORTFOLIO_SOLANA_ADDRESS.fullmatch(address) if chain == "solana" else PORTFOLIO_EVM_ADDRESS.fullmatch(address)
         if chain not in PORTFOLIO_CHAINS or not valid_address:
-            raise HTTPException(400, "Each holding needs a supported Ethereum/Solana chain and a valid public token address.")
+            raise HTTPException(400, "Each holding needs a supported Ethereum, Solana or BNB Smart Chain and a valid public token address.")
         if amount is None or amount <= 0 or (price is not None and price < 0):
             raise HTTPException(400, "Holding quantities must be positive and prices must be non-negative finite numbers.")
         key = (chain, address.lower())

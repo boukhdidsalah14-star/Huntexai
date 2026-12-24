@@ -9,3 +9,39 @@ services:
     envVars:
       - key: DATABASE_URL
         sync: false
+      - key: SOLANA_RPC_URL
+        sync: false
+      - key: JUPITER_API_KEY
+        sync: false
+      - key: HUNTX_OWNER_USER_IDS
+        sync: false
+      - key: ZEROX_API_KEY
+        sync: false
+      - key: ETHEREUM_RPC_URL
+        sync: false
+      - key: BSC_RPC_URL
+        sync: false
+      - key: X_BEARER_TOKEN
+        sync: false
+      - key: BRAVE_SEARCH_API_KEY
+        sync: false
+      - key: SEARXNG_URL
+        sync: false
+      - key: PAYMENT_WALLET_ADDRESS
+        sync: false
+      - key: PLAN_PRICE_USDC
+        sync: false
+      - key: PLAN_DAYS
+        sync: false
+      - key: PAYMENT_WEBHOOK_SECRET
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        sync: false
+      - key: CRON_SECRET
+        sync: false
+      - key: NEON_AUTH_BASE_URL
+        sync: false
+      - key: NEON_AUTH_JWKS_URL
+        sync: false

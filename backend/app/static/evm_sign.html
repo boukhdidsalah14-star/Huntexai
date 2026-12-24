@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HUNTX · Sign trade</title>
+<style>
+:root{color-scheme:dark}body{margin:0;padding:18px;background:#030711;color:#eaf8ff;font:15px/1.45 system-ui,sans-serif}
+h1{font-size:18px;letter-spacing:1px}dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;background:#071827;border:1px solid #29415a;border-radius:12px;padding:14px}
+dt{color:#82a9bf}dd{margin:0;overflow-wrap:anywhere}button{width:100%;padding:15px;margin-top:10px;border:0;border-radius:12px;background:#9b72ff;color:#06101b;font-weight:800;font-size:15px}
+button:disabled{opacity:.45}#status{margin-top:14px;white-space:pre-wrap;overflow-wrap:anywhere}small{color:#82a9bf;display:block;margin-top:16px}
+</style></head><body>
+<h1>HUNTX · SIGN IN YOUR WALLET</h1>
+<dl id="details"></dl>
+<button id="connect" disabled>Connect wallet</button>
+<button id="send" disabled hidden></button>
+<div id="status" role="status">Loading…</div>
+<small>Your wallet signs and sends the transaction. HUNTX never asks for a recovery phrase or private key. Network gas is separate from the 1% HUNTX fee.</small>
+<script src="/evm-sign.js"></script>
+</body></html>

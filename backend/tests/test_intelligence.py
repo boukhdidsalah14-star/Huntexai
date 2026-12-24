@@ -1,12 +1,13 @@
 import unittest
 
+from fastapi.routing import iter_route_contexts
 from app.intelligence import configured_smart_wallet_labels, match_smart_wallets, risk_summary
 from app.main import app
 
 
 class TokenDangerRouteTests(unittest.TestCase):
     def test_token_intelligence_endpoint_is_registered(self):
-        route = next((r for r in app.routes if getattr(r, "path", None) == "/intelligence/token/{mint}"), None)
+        route = next((r for r in iter_route_contexts(app.routes) if getattr(r, "path", None) == "/intelligence/token/{mint}"), None)
         self.assertIsNotNone(route)
         self.assertIn("GET", route.methods)
 

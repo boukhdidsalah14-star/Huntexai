@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - name: Install backend dependencies
@@ -33,3 +33,37 @@ jobs:
         run: python -m compileall -q app
       - name: Run crawler and API smoke tests
         run: python -m unittest discover -s tests -v
+
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: huntx_migration_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: postgresql+psycopg://postgres:ci-only@localhost:5432/huntx_migration_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install backend dependencies
+        run: pip install -r requirements.txt
+      - name: Upgrade a legacy schema on PostgreSQL
+        run: PYTHONPATH=. python scripts/check_postgres_migrations.py
+      - name: Run tests with PostgreSQL configured
+        run: python -m unittest discover -s tests
+      - name: Audit dependencies for known vulnerabilities
+        run: pip install pip-audit && pip-audit -r requirements.txt
+
