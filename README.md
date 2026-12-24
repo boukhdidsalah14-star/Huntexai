@@ -1,63 +1,67 @@
 # HUNTX AI
 
-HUNTX AI is a Solana, Ethereum and BNB Smart Chain Android/iOS memecoin research app built with Expo React Native and a FastAPI backend.
+HUNTX AI is a cross-platform memecoin research and market-intelligence app for Solana, Ethereum and BNB Smart Chain, built with Expo React Native and a FastAPI backend.
 
-## Current app scope
+## Product scope
 
 - Dark interface with purple and light-blue accents.
-- Original spider crawler in `web/spider-crawler.html`; keep this implementation as the source of truth rather than redesigning it.
-- Ethereum, Solana and BNB Smart Chain token discovery and market research, Solana SPL + Token-2022 wallet analysis, on-chain token inspection, account-synced portfolio tracking, global search, and X search.
-- Market charts and token research tools for Solana, Ethereum and BNB Smart Chain where provider data is available. Other chains and Ethereum L2s are excluded. The token danger scan supports Solana only.
-- Signals screen with selectable 15m, 1h, 4h, and 1d timeframes, scan refresh, and signal history.
-- Auto Trader area with trade history and user-configurable risk settings.
-- Local notifications for supported in-app events; authenticated Expo push-token registration and event dispatch for newly saved premium signals and verified wallet swaps are wired; actual remote delivery still requires EAS project configuration and FCM/APNs credentials.
-- Optional device biometric app lock (Face ID / fingerprint / secure device authentication) backed by the operating system; no face images or biometric templates are collected or stored.
-- Separate HUNTX Command Center with selectable HUNTX Neural, JARVIS-inspired, and Overlord-inspired personas; animated orb or abstract face; text commands; native speech recognition; spoken replies; and English/French/Arabic command-intent recognition.
-- Command Center market briefings read the shared Ethereum, Solana and BNB crawler, while token risk evaluation and wallet overview currently support Solana addresses.
-- Trial and paid features. USDC-on-Solana billing is coded but needs merchant settings and a live test.
-- Stage 3 connects live Solana RPC wallet/token data and account-synced portfolio snapshots; see `docs/SOLANA_DATA_STAGE3.md`.
-- Step 6 adds an explainable Solana token danger scan, evidence coverage, top-holder owner resolution where RPC supports it, and explicitly labelled smart-wallet matches; see `docs/STEP6_TOKEN_DANGER_SMART_WALLET.md`.
-- The approved commercial model is hybrid subscription plus a 1.00% HUNTX fee on every successfully executed buy and sell; failed/reverted transactions are not charged. Fee collection is implemented but has never run with live funds; see `docs/TRADING_AND_FEES.md`. The multi-chain feature-parity target is Solana, Ethereum, and BNB Smart Chain; see `docs/REVENUE_MODEL_AND_MULTICHAIN_ROADMAP.md`.
+- Original spider crawler in `web/spider-crawler.html`, bundled into the mobile app. Preserve this implementation; do not replace it with a redesign.
+- Public token discovery and market research using DEX Screener and GeckoTerminal endpoints.
+- Solana, Ethereum and BNB Smart Chain token search, wallet research, portfolio tools and market views where source data is available.
+- Signals, signal history, configurable risk settings and trade-history screens. Signal quality and availability depend on live data and configured services.
+- HUNTX Command Center with selectable HUNTX Neural, JARVIS-inspired and Overlord-inspired presentation, orb/abstract-face display, text commands, native speech recognition and spoken replies. Hosted free-form AI chat requires a buyer-provided OpenAI API key; native voice features require a rebuilt app and real-device testing.
+- Local notifications for supported in-app events. Remote push dispatch is wired for selected events but requires the buyer's EAS project and valid FCM/APNs setup and real-device delivery tests.
+- Trial and premium entitlement logic, plus a USDC-on-Solana invoice, payment-verification, subscription-status and payment-history flow. Billing is not commercially live until the buyer configures their merchant wallet and plan, deploys the correct backend, and completes end-to-end payment tests.
+- Solana wallet/token research and Step 6 token-risk evidence features. These are research tools, not a guarantee of contract safety.
+- User-configurable trading risk settings. Wallet signing remains user-approved/manual. Unattended automated trading is deliberately not enabled and is not included as a production-ready claim.
 
-- Current status, remaining work and owner actions: `docs/HANDOVER_2026-12-22.md`.
+## Original crawler and live-data demonstration
 
-## Command Center
+The mobile app embeds the original spider crawler from the repository; the crawler view is fed with backend discovery results. The backend has public endpoints:
 
-- Open the **AI** tab to use the separate Command Center page. The existing crawler and its visual implementation are not modified by this feature.
-- The user can choose HUNTX Neural, JARVIS-inspired, or Overlord-inspired presentation, an orb or abstract face, voice input language (English/French/Arabic), and spoken replies.
-- Market briefings use the same live Ethereum + Solana crawler as Market Intelligence. New-launch, token-risk, wallet and position commands use their existing backend data services.
-- Assistant replies are composed from verified backend results and disclose unavailable data. Free-form chat uses the OpenAI Responses API when the server has `OPENAI_API_KEY` (see `docs/AI_ASSISTANT.md`); otherwise a built-in command router answers and is labelled as not AI.
-- Voice/text commands cannot buy, sell, swap, or resume trading. Emergency-stop requests only enable the server-side stop; disabling it remains an explicit action in Auto Trader.
-- Native speech recognition needs a rebuilt Android/iOS app with microphone/speech permission. Expo Go does not contain the native speech module. Spoken replies use the device's standard system voice; no actor or copyrighted character voice is imitated.
-- Current command intents include market briefings, new launches, Solana token evaluation, public Solana wallet overview, positions, and emergency stop. English/French/Arabic command phrases are supported for these common intents; spoken responses are currently English.
+- `GET /crawler/status` — reports the crawler mode and declared public source families; it is not proof of a successful scan.
+- `GET /crawler/scan?limit=60` — performs an on-demand public-source scan and returns token data, scan timestamp, source count, per-source errors and `dataState`.
+- `GET /crawler/search?q=pepe` — searches supported public DEX indexes for a query.
+- `GET /integrations/status` — reports configured-variable presence only. It never exposes secret values and does not validate credentials or provider reachability.
 
-## Risk settings
+A scan should be described as live only when its response reports `dataState: "LIVE"` and contains current token records with a recent `scannedAt` timestamp. If it returns `UNAVAILABLE`, empty results, or source errors, show that honestly. Cached responses are labelled `CACHED`. Public provider endpoints can be rate-limited or change without notice.
 
-The user chooses their own maximum trade amount, maximum open positions, daily loss limit, and daily profit target. The app must not silently impose a fixed $6 maximum or another hard-coded user-facing trade cap.
+## Buyer-owned provider setup
 
-## Build status
+The product is designed so a purchaser can connect their own accounts after transfer. Do not place provider secrets in Git, the mobile bundle, screenshots, or chat. Set them only in the buyer's hosting secret manager.
 
-- The Ethereum + Solana Market Intelligence stage passed backend tests and Android APK CI on its December 20, 2026 commit. The Command Center stage is under separate CI verification.
-- iOS simulator build is being run separately. A simulator build is not an App Store release.
-- Backend health endpoint is deployed at https://huntx-ai-api.onrender.com/health.
-- Preview: https://huntx-ai-visual-preview.onrender.com
+- Public DEX Screener and GeckoTerminal endpoints are used for market discovery without private API keys in the crawler path.
+- Official X search requires the buyer's `X_BEARER_TOKEN` and suitable X API access.
+- Hosted OpenAI chat requires the buyer's `OPENAI_API_KEY`.
+- Broader web search can use the buyer's Brave key or configured SearXNG instance.
+- Production blockchain reads and transaction verification should use a dedicated buyer-owned Solana RPC endpoint.
+- Jupiter key is optional for the limited/keyless access path; the buyer should confirm current quotas and endpoint requirements.
+- Remote push requires the buyer's Expo/EAS project and FCM/APNs credentials.
+- Billing requires the buyer's merchant wallet and plan configuration.
+- Optional market enrichment can use a buyer-owned Birdeye key.
 
-## Not enabled / remaining before production
+See [docs/BUYER_API_HANDOVER.md](docs/BUYER_API_HANDOVER.md), [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md), and [docs/BUYER_DEMO_CHECKLIST.md](docs/BUYER_DEMO_CHECKLIST.md).
 
-- **Payments and subscription activation:** not integrated. Trial/premium UI is not proof of payment or entitlement.
-- **Live unattended trading:** deliberately deferred. Current Phantom swap signing remains user-approved/manual; do not enable unattended execution until the user explicitly chooses a secure separate trading-wallet custody model, risk enforcement, audit logging, and tests.
-- **Remote push notifications:** authenticated token registration and dispatch for newly saved premium signals and verified wallet swaps are implemented. Actual background delivery still needs an EAS project ID and FCM/APNs credentials. Stop-loss/take-profit and periodic portfolio P/L event generation are not yet implemented.
-- **iOS distribution:** App Store/TestFlight release requires Apple signing and distribution setup.
-- **Production hardening:** verify authentication and authorization, persistent database configuration, provider availability, rate limits, monitoring, and end-to-end device testing before public production launch.
+## Risk and data integrity
 
-## Data integrity and safety
+- Never fabricate token, social, signal, wallet, market or execution data.
+- Show unavailable/stale status when providers do not return reliable data.
+- Scores are heuristic research aids, not forecasts, guarantees, personalised recommendations or contract audits.
+- Never request or store a user's main wallet recovery phrase or private key.
+- Never represent a submitted or simulated action as a confirmed on-chain trade. Confirm execution only after transaction verification.
+- Do not enable unattended real-money trading without a separately designed delegated-signer model, security review, risk enforcement, audit logging, extensive tests and explicit owner approval.
+- User-defined maximum trade amount and other risk limits must not be replaced with a hard-coded $6 cap.
 
-- Do not fabricate token, social, signal, wallet, or execution data. Show unavailable/stale status when providers do not return reliable data.
-- Signal scores and backtests are research aids, not guarantees or validated trading advice.
-- Never request or store the user's main Phantom recovery phrase or private key.
-- Never represent a submitted or simulated action as a confirmed on-chain trade. Only show an execution as confirmed after verifying its transaction.
-- Keep real automatic trading disabled until separately authorized and fully tested.
+## Release and commercial readiness
+
+- Android release APK and iOS simulator builds are checked through GitHub Actions. A simulator build is not an App Store/TestFlight release; iOS distribution requires Apple signing and distribution setup.
+- The Android build requires a successful workflow run and verified APK artifact before it can be presented as a tested release.
+- Backend CI success does not prove that third-party providers are reachable or that the deployed service is running the same branch.
+- The Render production API currently tracks `main`; buyer-readiness branch changes must not be described as deployed until an explicitly approved deployment has completed.
+- Production launch still requires buyer-owned provider credentials, deployment configuration, end-to-end device/provider tests, monitoring and security review.
+
+Preview: https://huntx-ai-visual-preview.onrender.com
 
 ## Trading fees
 
-See `docs/TRADING_AND_FEES.md` for fee collection, required server settings and what is not yet live.
+The codebase includes a hybrid-subscription/fee-ledger design. A ledger entry marked `ACCRUED_NOT_COLLECTED` is not proof of an on-chain fee transfer. Review [docs/TRADING_AND_FEES.md](docs/TRADING_AND_FEES.md) and complete a buyer-owned live test before claiming fee collection is active.
