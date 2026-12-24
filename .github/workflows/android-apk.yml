@@ -56,45 +56,7 @@ jobs:
       - name: Add resilient Maven Central mirror for generated Android project
         working-directory: mobile/android
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-
-          mirror = 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }'
-          path = Path("build.gradle")
-          source = path.read_text()
-
-          if mirror not in source:
-              all_projects = source.find("allprojects")
-              if all_projects < 0:
-                  raise SystemExit("Generated root build.gradle has no allprojects block")
-              repo_start = source.find("repositories", all_projects)
-              if repo_start < 0:
-                  raise SystemExit("Generated root build.gradle has no allprojects repositories block")
-              brace = source.find("{", repo_start)
-              if brace < 0:
-                  raise SystemExit("Could not locate allprojects repositories block")
-              depth = 0
-              close = None
-              for index in range(brace, len(source)):
-                  if source[index] == "{":
-                      depth += 1
-                  elif source[index] == "}":
-                      depth -= 1
-                      if depth == 0:
-                          close = index
-                          break
-              if close is None:
-                  raise SystemExit("Unmatched allprojects repositories block")
-
-              # Insert real line breaks; a literal backslash-n makes Gradle fail to parse.
-              source = source[:close] + "\n            " + mirror + "\n" + source[close:]
-              path.write_text(source)
-
-          check = path.read_text()
-          if "\\n" in check:
-              raise SystemExit("Unexpected literal \\n found in generated build.gradle")
-          print("Google-hosted Maven Central mirror configured in root allprojects repositories.")
-          PY
+          python3 ../scripts/add-maven-mirror.py
       - name: Decode release keystore (only when the owner has added the signing secrets)
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
