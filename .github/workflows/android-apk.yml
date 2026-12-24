@@ -38,6 +38,9 @@ jobs:
       - name: Verify JSX has no bare text outside Text components
         working-directory: mobile
         run: npm run check:jsx
+      - name: Verify Spider Wallet local custody and signing safeguards
+        working-directory: mobile
+        run: npm run check:spider-wallet
       - name: Generate Android project
         working-directory: mobile
         env:
