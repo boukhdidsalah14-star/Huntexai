@@ -126,6 +126,24 @@ class LifecycleTests(DbCase):
         self.assertEqual(result["signals_sent"], 1)
         self.assertEqual(push.call_count, 1)
 
+    def test_cron_sends_premium_signal_pushes_without_app_polling(self):
+        with Session(self.engine) as db:
+            user=db.get(m.User, "u1")
+            user.trial_started_at = datetime.now(timezone.utc) - timedelta(days=20)
+            user.paid_until = datetime.now(timezone.utc) + timedelta(days=5)
+            db.commit()
+        signal = {"id": "solana:Mint333", "chainId": "solana", "tokenAddress": "Mint333",
+                  "symbol": "PREM", "setup": "LONG_SETUP", "timeframe": "1h",
+                  "priceUsd": 0.001, "liquidityUsd": 100000, "volume24h": 200000}
+        with mock.patch.dict(os.environ, {"CRON_SECRET": SECRET}), \
+             mock.patch("app.crawler.live_technical_signals", return_value={"signals": [signal], "scannedAt": "2026-12-24T10:00:00+00:00"}), \
+             mock.patch.object(ext, "notify_user", return_value={"attempted": 1, "accepted": 1, "errors": [], "invalid_tokens": []}) as push:
+            result = m.run_trial_signal_scheduler(SECRET)
+        self.assertEqual(result["premium_users_checked"], 1)
+        self.assertEqual(result["premium_signals_saved"], 1)
+        self.assertEqual(result["premium_push_accepted"], 1)
+        self.assertEqual(push.call_count, 1)
+
     def test_stop_loss_alert_fires_once_and_never_trades(self):
         with Session(self.engine) as db:
             db.add(tr.TradingAuthorization(user_id="u1", stop_loss_pct=10.0))
