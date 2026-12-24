@@ -26,6 +26,15 @@ jobs:
         env:
           npm_config_cache: ${{ runner.temp }}/npm-cache-${{ github.run_id }}-${{ github.run_attempt }}
         run: npm install --no-audit --no-fund
+      - name: Verify original crawler is embedded and parses
+        working-directory: mobile
+        run: npm run check:crawler
+      - name: Verify JSX has no bare text outside Text components
+        working-directory: mobile
+        run: npm run check:jsx
+      - name: Verify Spider Wallet local custody and signing safeguards
+        working-directory: mobile
+        run: npm run check:spider-wallet
       - name: Select compatible Xcode toolchain
         run: |
           XCODE_APP="/Applications/Xcode_16.4.app"
