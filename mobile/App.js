@@ -391,7 +391,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
      setTrialRecommendations(items);
      const seenRaw=await AsyncStorage.getItem("huntx_trial_signal_alerts_v1");
      const seen=new Set(seenRaw?JSON.parse(seenRaw):[]);
-     const fresh=items.filter(item=>item.signal&&!item.already_delivered&&!seen.has(data.local_date+":"+item.slot));
+     const fresh=items.filter(item=>item.signal&&!seen.has(data.local_date+":"+item.slot));
      for(const item of fresh){
        const signal=item.signal;
        // Prefer the server-confirmed remote push; fall back to a local alert if no device accepted it.
