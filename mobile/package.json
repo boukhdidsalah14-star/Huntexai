@@ -9,7 +9,8 @@
     "ios": "expo run:ios",
     "sync:crawler": "node scripts/sync-crawler.js",
     "check:crawler": "node scripts/sync-crawler.js --check",
-    "check:jsx": "node scripts/check-jsx.js"
+    "check:jsx": "node scripts/check-jsx.js",
+    "check:spider-wallet": "node scripts/check-spider-wallet.js"
   },
   "dependencies": {
     "expo": "~52.0.0",
