@@ -391,10 +391,13 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
      setTrialRecommendations(items);
      const seenRaw=await AsyncStorage.getItem("huntx_trial_signal_alerts_v1");
      const seen=new Set(seenRaw?JSON.parse(seenRaw):[]);
-     const fresh=items.filter(item=>item.signal&&!seen.has(data.local_date+":"+item.slot));
+     const fresh=items.filter(item=>item.signal&&!item.already_delivered&&!seen.has(data.local_date+":"+item.slot));
      for(const item of fresh){
        const signal=item.signal;
-       await sendLocalAlert("HUNTX · "+item.slot+" trial signal",String(signal.symbol||"Token")+" · "+String(signal.setup||"LONG_SETUP").replace("_"," ")+" · "+String(signal.timeframe||"1h"));
+       // Prefer the server-confirmed remote push; fall back to a local alert if no device accepted it.
+       if(Number(item.notification?.accepted||0)===0){
+         await sendLocalAlert("HUNTX · "+item.slot+" trial signal",String(signal.symbol||"Token")+" · "+String(signal.setup||"LONG_SETUP").replace("_"," ")+" · "+String(signal.timeframe||"1h"));
+       }
        seen.add(data.local_date+":"+item.slot);
      }
      await AsyncStorage.setItem("huntx_trial_signal_alerts_v1",JSON.stringify(Array.from(seen).slice(-40)));
