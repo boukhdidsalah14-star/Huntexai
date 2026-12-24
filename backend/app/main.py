@@ -436,7 +436,9 @@ def _trial_recommendations_for_user(user_id, timezone_name, scanned=None, now=No
         for slot in due:
             existing=existing_by_slot.get(slot)
             if existing:
-                delivered.append({"slot":slot,"timezone":timezone_name,"signal":json.loads(existing.signal_json),"already_delivered":True})
+                stored=json.loads(existing.signal_json)
+                prior_notification=stored.pop("_notification",None)
+                delivered.append({"slot":slot,"timezone":timezone_name,"signal":stored,"already_delivered":True,"notification":prior_notification})
                 continue
             if not picks:
                 continue
@@ -450,7 +452,9 @@ def _trial_recommendations_for_user(user_id, timezone_name, scanned=None, now=No
                 delivery=db.query(TrialSignalDelivery).filter_by(user_id=user_id,local_date=local_now.date().isoformat(),slot=slot).first()
                 if not delivery:
                     raise
-                delivered.append({"slot":slot,"timezone":timezone_name,"signal":json.loads(delivery.signal_json),"already_delivered":True})
+                stored=json.loads(delivery.signal_json)
+                prior_notification=stored.pop("_notification",None)
+                delivered.append({"slot":slot,"timezone":timezone_name,"signal":stored,"already_delivered":True,"notification":prior_notification})
                 continue
             notification={"attempted":0,"accepted":0,"errors":["not_attempted"],"invalid_tokens":[]}
             try:
@@ -460,6 +464,11 @@ def _trial_recommendations_for_user(user_id, timezone_name, scanned=None, now=No
                     {"event":"trial_signal","slot":slot,"local_date":local_now.date().isoformat()})
             except Exception as exc:
                 notification={"attempted":0,"accepted":0,"errors":[str(exc)[:120]],"invalid_tokens":[]}
+            try:
+                delivery.signal_json=json.dumps({**signal,"_notification":{"attempted":int(notification.get("attempted") or 0),"accepted":int(notification.get("accepted") or 0)}})
+                db.commit()
+            except Exception:
+                db.rollback()
             delivered.append({"slot":slot,"timezone":timezone_name,"signal":signal,"already_delivered":False,"notification":notification})
         return {"ok":True,"local_date":local_now.date().isoformat(),"timezone":timezone_name,"due_slots":due,"recommendations":delivered,"count":len(delivered),
                 "notice":"Only verified live LONG technical crossovers meeting the liquidity, volume and risk-flag filters are included. If no setup qualifies in the local-time window, no signal is fabricated."}
