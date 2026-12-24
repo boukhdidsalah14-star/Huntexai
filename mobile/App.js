@@ -15,6 +15,8 @@ import {ExpoSpeechRecognitionModule,useSpeechRecognitionEvent} from "expo-speech
 import { Alert, AppState, Platform } from "react-native";
 import { WebView } from "react-native-webview";
 import CRAWLER_HTML from "./crawlerHtml";
+import SPIDER_HERO_HTML from "./spiderHeroHtml";
+import CandleChart from "./CandleChart";
 import {trialReminderTimes,TRIAL_REMINDER_PREFIX} from "./trialReminders";
 
 Notifications.setNotificationHandler({handleNotification:async()=>({shouldShowAlert:true,shouldPlaySound:true,shouldSetBadge:false})});
@@ -38,37 +40,9 @@ function TokenLogo({uri,style,fallback=null}){
 function BrandLogo(){return <View style={s.brandRow}><Image source={require("./assets/huntx-icon.png")} style={s.appMark} resizeMode="contain"/><Text style={s.logo}>HUNTX <Text style={{color:"#b8d8ff"}}>AI</Text></Text></View>;}
 
 function Spider3D(){
-  const gait=useRef(new Animated.Value(0)).current;
-  useEffect(()=>{
-    const walk=Animated.loop(Animated.sequence([
-      Animated.timing(gait,{toValue:1,duration:360,easing:Easing.linear,useNativeDriver:true}),
-      Animated.timing(gait,{toValue:0,duration:360,easing:Easing.linear,useNativeDriver:true})
-    ]));
-    walk.start();
-    return()=>walk.stop();
-  },[gait]);
-
-  const legAngles=[-154,-116,-66,-26,26,66,116,154];
-  return <Animated.View style={spider.container}>
-    {legAngles.map((angle,i)=>{
-      const reverse=i%2===0;
-      const swing=gait.interpolate({inputRange:[0,.5,1],outputRange:reverse?["-13deg","13deg","-13deg"]:["13deg","-13deg","13deg"]});
-      const knee=gait.interpolate({inputRange:[0,.5,1],outputRange:reverse?["24deg","43deg","24deg"]:["43deg","24deg","43deg"]});
-      return <Animated.View key={i} style={[spider.legAssembly,{transform:[{rotate:angle+"deg"},{rotate:swing}]}]}>
-        <View style={spider.upperLeg}/>
-        <View style={spider.kneeJoint}/>
-        <Animated.View style={[spider.lowerLeg,{transform:[{rotate:knee}]}]}/>
-        <View style={spider.foot}/>
-      </Animated.View>;
-    })}
-    <Animated.View style={[spider.body,{transform:[{translateY:gait.interpolate({inputRange:[0,.5,1],outputRange:[0,-2,0]})},{rotate:gait.interpolate({inputRange:[0,.5,1],outputRange:["-3deg","3deg","-3deg"]})}]}]}>
-      <View style={spider.abdomenOuter}><View style={spider.abdomenInner}/><View style={spider.hourglassTop}/><View style={spider.hourglassBottom}/><View style={spider.abdomenGlint}/></View>
-      <View style={spider.waist}/>
-      <View style={spider.head}><View style={spider.headShine}/><View style={spider.eyeRow}><View style={spider.eye}/><View style={spider.eye}/></View></View>
-      <View style={spider.cheliceraLeft}/><View style={spider.cheliceraRight}/>
-    </Animated.View>
-    <View style={spider.shadow}/>
-  </Animated.View>;
+ return <View style={{height:230,width:"100%",overflow:"hidden",borderRadius:18,backgroundColor:"#0c0815"}}>
+  <WebView source={{html:SPIDER_HERO_HTML,baseUrl:"about:blank"}} style={{backgroundColor:"#0c0815"}} scrollEnabled={false} bounces={false} originWhitelist={["about:*","data:*"]} onShouldStartLoadWithRequest={req=>req.url==="about:blank"||req.url.startsWith("data:")}/>
+ </View>;
 }
 
 function SpiderRadar({tokens=[],records=null,mode="token",height=300,status="",busy=false}){
@@ -81,9 +55,10 @@ function SpiderRadar({tokens=[],records=null,mode="token",height=300,status="",b
  const isError=/error|unavailable|failed|timed out|not configured|ended|required/i.test(status||"");
  const label=busy?"SEARCHING LIVE SOURCES…":(status||"");
  const sendFeed=()=>webRef.current?.injectJavaScript(`if(window.huntxSetStatus){window.huntxSetStatus(${JSON.stringify(label)},${isError&&!busy});}if(window.huntxSetDiscoveries){window.huntxSetDiscoveries(${payload},${JSON.stringify(mode)});}true;`);
+ const latestFeed=useRef(sendFeed);latestFeed.current=sendFeed;
  useEffect(()=>{if(loaded)sendFeed()},[loaded,records,tokens,mode,status,busy]);
  return <View style={{height,width:"100%",overflow:"hidden",borderRadius:14,backgroundColor:"#000",borderWidth:1,borderColor:"#33264f"}}>
-  <WebView ref={webRef} source={{html:CRAWLER_HTML,baseUrl:"about:blank"}} style={{backgroundColor:"#000"}} javaScriptEnabled domStorageEnabled={false} scrollEnabled={false} bounces={false} originWhitelist={["about:*","data:*"]} onShouldStartLoadWithRequest={req=>req.url==="about:blank"||req.url.startsWith("data:")} onLoadEnd={()=>{setLoaded(true);setTimeout(sendFeed,120)}} />
+  <WebView ref={webRef} source={{html:CRAWLER_HTML,baseUrl:"about:blank"}} style={{backgroundColor:"#000"}} javaScriptEnabled domStorageEnabled={false} scrollEnabled={false} bounces={false} originWhitelist={["about:*","data:*"]} onShouldStartLoadWithRequest={req=>req.url==="about:blank"||req.url.startsWith("data:")} onLoadEnd={()=>{setLoaded(true);setTimeout(()=>latestFeed.current(),120)}} />
  </View>;
 }
 
@@ -91,9 +66,9 @@ function CommandOrb({identity,avatar,listening,busy,speaking}){
  const pulse=useRef(new Animated.Value(0)).current;
  const palette=identity==="OVERLORD"?["#ef4444","#7f1d1d"]:identity==="JARVIS"?["#67e8f9","#0e7490"]:["#22d3ee","#8b5cf6"];
  useEffect(()=>{
-  const loop=Animated.loop(Animated.sequence([Animated.timing(pulse,{toValue:1,duration:1400,useNativeDriver:true}),Animated.timing(pulse,{toValue:0,duration:1400,useNativeDriver:true})]));
+  const loop=Animated.loop(Animated.sequence([Animated.timing(pulse,{toValue:1,duration:listening||speaking?420:1400,useNativeDriver:true}),Animated.timing(pulse,{toValue:0,duration:listening||speaking?420:1400,useNativeDriver:true})]));
   loop.start();return()=>loop.stop();
- },[pulse]);
+ },[pulse,listening,speaking]);
  const scale=pulse.interpolate({inputRange:[0,1],outputRange:[1,1.055]});
  return <View style={{alignItems:"center",justifyContent:"center",paddingVertical:18}}>
   <Animated.View style={{width:174,height:174,borderRadius:90,alignItems:"center",justifyContent:"center",transform:[{scale}],borderWidth:1.5,borderColor:palette[0],backgroundColor:"#071326",shadowColor:palette[0],shadowOpacity:.8,shadowRadius:24,elevation:12}}>
@@ -106,7 +81,10 @@ function CommandOrb({identity,avatar,listening,busy,speaking}){
     <View style={{width:63,height:63,borderRadius:34,borderWidth:1.5,borderColor:"#d9fbff",backgroundColor:"#071326",alignItems:"center",justifyContent:"center"}}><View style={{width:30,height:30,borderRadius:16,borderWidth:2,borderColor:palette[0],backgroundColor:palette[1],opacity:.9}}/></View>
    </View>}
   </Animated.View>
-  <Text style={{color:palette[0],fontSize:10,fontWeight:"900",letterSpacing:3,marginTop:15}}>{speaking?"SPEAKING":busy?"PROCESSING":listening?"LISTENING":"STANDING BY"}</Text>
+  <View style={{flexDirection:"row",alignItems:"center",gap:4,height:30,marginTop:12}}>
+   {[10,18,26,16,28,20,12].map((h,i)=><Animated.View key={i} style={{width:4,borderRadius:2,height:listening||speaking||busy?h:4,backgroundColor:palette[i%2],transform:[{scaleY:pulse.interpolate({inputRange:[0,1],outputRange:i%2?[1,.4]:[.4,1]})}]}}/>)}
+  </View>
+  <Text style={{color:palette[0],fontSize:10,fontWeight:"900",letterSpacing:3,marginTop:6}}>{speaking?"SPEAKING":busy?"PROCESSING":listening?"LISTENING":"STANDING BY"}</Text>
  </View>;
 }
 
@@ -171,17 +149,17 @@ function TradingControls({authToken,paid,biometricEnabled,onConfirmIdentity}){
   <Pressable disabled={stopped===null} onPress={()=>setStop(!stopped)} style={[s.button,{opacity:stopped===null?0.45:1,backgroundColor:stopped?"#6d263e":"#9b72ff"}]}><Text style={[s.btnText,stopped&&{color:"#ffe4ea"}]}>{stopped===null?"CHECKING…":stopped?"BUYING STOPPED · TAP TO ENABLE":"BUYING ENABLED · TAP TO STOP"}</Text></Pressable>
   {paid&&Object.keys(chains).map(name=><View key={name} style={[s.statusPanel,{marginTop:10}]}>
    <Pressable onPress={()=>edit(name,{enabled:!chains[name].enabled})}><Text style={s.feature}>{CHAIN_LABELS[name]} · {chains[name].enabled?"ON":"OFF"} (tap to change)</Text></Pressable>
-   <TextInput value={chains[name].max} onChangeText={v=>edit(name,{max:v})} keyboardType="decimal-pad" placeholder="Max USD per trade (empty = global limit)" placeholderTextColor="#68839a" style={s.input}/>
-   <TextInput value={chains[name].slip} onChangeText={v=>edit(name,{slip:v})} keyboardType="decimal-pad" placeholder="Slippage % (empty = 1%)" placeholderTextColor="#68839a" style={s.input}/>
+   <TextInput value={chains[name].max} onChangeText={v=>edit(name,{max:v})} keyboardType="decimal-pad" placeholder="Max USD per trade (empty = global limit)" placeholderTextColor="#776e90" style={s.input}/>
+   <TextInput value={chains[name].slip} onChangeText={v=>edit(name,{slip:v})} keyboardType="decimal-pad" placeholder="Slippage % (empty = 1%)" placeholderTextColor="#776e90" style={s.input}/>
    <Pressable style={s.button} onPress={()=>saveChain(name)}><Text style={s.btnText}>SAVE {CHAIN_LABELS[name]}</Text></Pressable>
   </View>)}
   {paid&&<View style={[s.statusPanel,{marginTop:10}]}>
    <Text style={s.statusEyebrow}>ETHEREUM + BNB · SIGN IN YOUR OWN WALLET</Text>
-   <View style={{flexDirection:"row",gap:8,marginTop:8}}>{["ethereum","bsc"].map(name=><Pressable key={name} onPress={()=>setChain(name)} style={{paddingVertical:8,paddingHorizontal:12,borderRadius:8,borderWidth:1,borderColor:chain===name?"#8b5cf6":"#29415a"}}><Text style={s.feature}>{CHAIN_LABELS[name]}</Text></Pressable>)}</View>
-   <TextInput value={token} onChangeText={setToken} autoCapitalize="none" autoCorrect={false} placeholder="Token contract address (0x…)" placeholderTextColor="#68839a" style={s.input}/>
-   <TextInput value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="BUY: ETH/BNB to spend · SELL: token quantity" placeholderTextColor="#68839a" style={s.input}/>
+   <View style={{flexDirection:"row",gap:8,marginTop:8}}>{["ethereum","bsc"].map(name=><Pressable key={name} onPress={()=>setChain(name)} style={{paddingVertical:8,paddingHorizontal:12,borderRadius:8,borderWidth:1,borderColor:chain===name?"#8b5cf6":"#3a2a57"}}><Text style={s.feature}>{CHAIN_LABELS[name]}</Text></Pressable>)}</View>
+   <TextInput value={token} onChangeText={setToken} autoCapitalize="none" autoCorrect={false} placeholder="Token contract address (0x…)" placeholderTextColor="#776e90" style={s.input}/>
+   <TextInput value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="BUY: ETH/BNB to spend · SELL: token quantity" placeholderTextColor="#776e90" style={s.input}/>
    <Pressable disabled={busy} style={s.button} onPress={()=>openSigningPage("BUY")}><Text style={s.btnText}>CREATE BUY LINK</Text></Pressable>
-   <Pressable disabled={busy} style={[s.button,{marginTop:6,backgroundColor:"#18344a"}]} onPress={()=>openSigningPage("SELL")}><Text style={[s.btnText,{color:"#d9f7ff"}]}>CREATE SELL LINK</Text></Pressable>
+   <Pressable disabled={busy} style={[s.button,{marginTop:6,backgroundColor:"#241a38"}]} onPress={()=>openSigningPage("SELL")}><Text style={[s.btnText,{color:"#d9f7ff"}]}>CREATE SELL LINK</Text></Pressable>
   </View>}
   <Text style={s.scanStatus}>{status}</Text>
  </View>;
@@ -214,7 +192,7 @@ function AlertLevels({authToken,paid,trade}){
  if(!authToken||!paid)return null;
  return <View style={[s.statusPanel,{marginTop:10}]}>
   <Text style={s.statusEyebrow}>{trade?"ALERTS FOR THIS POSITION ONLY":"PRICE ALERTS"}</Text>
-  {fields.map(name=><TextInput key={name} value={draft[name]||""} onChangeText={value=>setDraft(all=>({...all,[name]:value}))} keyboardType="decimal-pad" placeholder={labels[name]} placeholderTextColor="#68839a" style={s.input}/>)}
+  {fields.map(name=><TextInput key={name} value={draft[name]||""} onChangeText={value=>setDraft(all=>({...all,[name]:value}))} keyboardType="decimal-pad" placeholder={labels[name]} placeholderTextColor="#776e90" style={s.input}/>)}
   <Pressable style={s.button} onPress={save}><Text style={s.btnText}>SAVE ALERT LEVELS</Text></Pressable>
   <Text style={s.scanStatus}>{status}</Text>
  </View>;
@@ -269,11 +247,11 @@ function SubscriptionControls({authToken,paid}){
    <Text selectable style={s.mutedSmall}>Reference: {invoice.reference}</Text>
    <Text style={s.mutedSmall}>Send exactly the invoice amount using Solana Pay and include the reference. Premium is activated only after finalized on-chain verification.</Text>
    <Pressable disabled={busy} style={[s.button,{marginTop:8}]} onPress={openWallet}><Text style={s.btnText}>OPEN WALLET PAYMENT</Text></Pressable>
-   <Pressable disabled={busy} style={[s.button,{marginTop:6,backgroundColor:"#18344a"}]} onPress={verifyPayment}><Text style={[s.btnText,{color:"#d9f7ff"}]}>{busy?"CHECKING…":"I PAID · VERIFY PAYMENT"}</Text></Pressable>
+   <Pressable disabled={busy} style={[s.button,{marginTop:6,backgroundColor:"#241a38"}]} onPress={verifyPayment}><Text style={[s.btnText,{color:"#d9f7ff"}]}>{busy?"CHECKING…":"I PAID · VERIFY PAYMENT"}</Text></Pressable>
   </View>:<Pressable disabled={busy||plan?.configured!==true} style={[s.button,{marginTop:10,opacity:busy||plan?.configured!==true?0.45:1}]} onPress={createInvoice}><Text style={s.btnText}>{busy?"PLEASE WAIT…":subscription?.active?"CREATE RENEWAL INVOICE":"GET PREMIUM · CREATE INVOICE"}</Text></Pressable>}
   <Pressable disabled={busy} onPress={refresh} style={{alignSelf:"flex-start",paddingVertical:9}}><Text style={{color:"#b8d8ff",fontSize:10,fontWeight:"900"}}>REFRESH BILLING STATUS</Text></Pressable>
   <Text style={s.scanStatus}>{status}</Text>
-  {!!history.length&&<View style={{marginTop:8}}><Text style={s.statusEyebrow}>PAYMENT HISTORY</Text>{history.slice(0,5).map((item,i)=><View key={item.reference||i} style={{paddingVertical:6,borderTopWidth:1,borderTopColor:"#26354d"}}><Text style={s.feature}>{item.amount} USDC · {item.status}</Text><Text selectable style={s.mutedSmall}>{item.reference}</Text></View>)}</View>}
+  {!!history.length&&<View style={{marginTop:8}}><Text style={s.statusEyebrow}>PAYMENT HISTORY</Text>{history.slice(0,5).map((item,i)=><View key={item.reference||i} style={{paddingVertical:6,borderTopWidth:1,borderTopColor:"#2c2145"}}><Text style={s.feature}>{item.amount} USDC · {item.status}</Text><Text selectable style={s.mutedSmall}>{item.reference}</Text></View>)}</View>}
   <Text style={s.mutedSmall}>Never send a seed phrase or private key. HUNTX does not charge automatically. Do not pay an invoice twice; verify its status first.</Text>
  </View>;
 }
@@ -318,7 +296,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
 
  const [backtestResults,setBacktestResults]=useState({});
  const [liveSignals,setLiveSignals]=useState([]);
- const [signalHistory,setSignalHistory]=useState([]),[signalHistoryStatus,setSignalHistoryStatus]=useState("SIGN IN TO SYNC SIGNAL HISTORY");
+ const [signalHistory,setSignalHistory]=useState([]),[signalHistoryStatus,setSignalHistoryStatus]=useState("SIGNAL HISTORY SYNCS WITH PREMIUM ACCESS");
  const [tradeHistory,setTradeHistory]=useState([]),[tradeHistoryStatus,setTradeHistoryStatus]=useState("PREMIUM ACCOUNT REQUIRED");
  const [selectedTrade,setSelectedTrade]=useState(null),[tradeTimeframe,setTradeTimeframe]=useState("15m"),[tradeCandles,setTradeCandles]=useState([]),[tradeChartStatus,setTradeChartStatus]=useState("");
  const [signalStatus,setSignalStatus]=useState("PREMIUM ACCESS REQUIRED");
@@ -1113,48 +1091,47 @@ async function refreshSpiderWallet(){
  },[selectedToken,selectedTrade,activeTab]);
  return <SafeAreaView style={s.root}><View style={{flex:1,minHeight:0}}><ScrollView key={activeTab} horizontal={false} directionalLockEnabled={true} nestedScrollEnabled={true} showsHorizontalScrollIndicator={false} contentContainerStyle={[s.pad,{width:"100%",alignSelf:"stretch"}]}>
  <View style={s.brandHeader}><View style={{flex:1}}><BrandLogo/><Text style={s.sub}>MULTI-CHAIN INTELLIGENCE · MOBILE</Text></View><Pressable onPress={()=>setActiveTab("command")} style={s.aiHeaderButton}><Text style={s.aiHeaderGlyph}>✦</Text><Text style={s.aiHeaderLabel}>SPIDER AI</Text></Pressable></View>
- <View style={s.pageHeader}>
+ {activeTab!=="home"&&<View style={s.pageHeader}>
   <View style={{flex:1,minWidth:0}}>
    <Text style={s.pageKicker}>{({home:"HOME",market:"MARKET RADAR",wallet:"WALLET SEARCH",twitter:"X INTELLIGENCE",global:"GLOBAL SEARCH",signals:"PREMIUM SIGNALS",auto:"AUTOMATION",command:"FUTURE INTELLIGENCE",account:"YOUR HUNTX ACCOUNT"})[activeTab]}</Text>
    <Text style={s.screenTitle}>{({home:"Command deck",market:"Market radar",wallet:"Wallet intelligence",twitter:"Social intelligence",global:"Search everything",signals:"Signal center",auto:"Trade workspace",command:"Spider intelligence",account:"Your command profile"})[activeTab]}</Text>
    <Text style={s.screenSubtitle}>{({home:"Discover early. Verify evidence. Move with clarity.",market:"Live token movement across supported markets.",wallet:"Trace public wallet activity and token exposure.",twitter:"Follow public conversation and on-chain references.",global:"One search across tokens, wallets and public posts.",signals:"Evidence-led technical setups. No fabricated calls.",auto:"Your wallet. Your limits. Your approval.",command:"A conversational interface for your research.",account:"Security, access and subscription controls."})[activeTab]}</Text>
   </View>
   <View style={s.liveBadge}><View style={s.liveDot}/><Text style={s.liveBadgeText}>HUNTX</Text></View>
- </View>
+ </View>}
 {activeTab==="home"&&<><View style={s.homeWelcome}>
-  <View style={s.homeWelcomeTop}>
-   <View style={s.spiderStage}><Spider3D/></View>
-   <View style={{flex:1,minWidth:0}}>
-    <Text style={s.homeHeroEyebrow}>HUNTX NEURAL NETWORK</Text>
-    <Text style={s.homeHeroTitle}>Hunt the signal.</Text>
-    <Text style={s.homeHeroCopy}>Scan the chain. Trace the evidence. Find the move before the noise.</Text>
-   </View>
+  <Spider3D/>
+  <Text style={[s.homeHeroEyebrow,{marginTop:12}]}>HUNTX NEURAL NETWORK</Text>
+  <Text style={s.homeHeroTitle}>Hunt the signal.</Text>
+  <Text style={s.homeHeroCopy}>Scan the chain. Trace the evidence. Find the move before the noise.</Text>
+  <View style={{flexDirection:"row",flexWrap:"wrap",gap:8,marginTop:13}}>
+   {[["market","◉","MARKET RADAR"],["command","✦","SPIDER AI"],["wallet","◈","WALLET"],["signals","⌁","SIGNALS"]].map(([key,glyph,label])=><Pressable key={key} onPress={()=>setActiveTab(key)} style={s.quickTile}><Text style={s.quickGlyph}>{glyph}</Text><Text style={s.quickLabel}>{label}</Text></Pressable>)}
   </View>
   <View style={s.homeMetricRow}>
    <View style={s.homeMetric}><Text style={s.homeMetricValue}>{crawlerTokens.length}</Text><Text style={s.homeMetricLabel}>DISCOVERED</Text></View>
    <View style={s.homeMetric}><Text style={s.homeMetricValue}>03</Text><Text style={s.homeMetricLabel}>CHAINS</Text></View>
    <View style={s.homeMetric}><Text style={s.homeMetricValue}>{crawlerBusy?"SCAN":crawlerTokens.length?"READY":"IDLE"}</Text><Text style={s.homeMetricLabel}>ENGINE</Text></View>
   </View>
-  <Pressable onPress={()=>setActiveTab("market")} style={s.homeOpenButton}><Text style={s.homeOpenButtonText}>OPEN MARKET RADAR  ›</Text></Pressable>
- </View><View style={s.hero}><Text style={s.h1}>Your on-chain radar.</Text><Text style={s.muted}>Your original HUNTX crawler traces real discovery records from live public sources. No demo activity or fabricated findings.</Text><SpiderRadar tokens={crawlerTokens} height={420} status={crawlerStatus} busy={crawlerBusy}/><Text style={s.scanStatus}>{crawlerStatus}</Text><Text style={s.h2}>AI Spider Search Engine</Text><Text style={s.muted}>Search new launches and indexed memecoins across supported chains. The crawler follows returned records and highlights evidence from public market feeds.</Text><View style={s.searchRow}><TextInput value={spiderQuery} onChangeText={setSpiderQuery} placeholder="Search ticker, token or contract" placeholderTextColor="#68839a" style={[s.input,{flex:1,minWidth:0,marginBottom:0}]}/><Pressable style={[s.scanButton,crawlerBusy&&{opacity:.55}]} disabled={crawlerBusy} onPress={()=>scanSpider()}><Text style={s.btnText}>{crawlerBusy?"…":"SCAN"}</Text></Pressable></View><Text style={s.scanStatus}>{crawlerStatus}</Text>{crawlerTokens.slice(0,12).map((t,i)=>{const key=String(t.chainId)+":"+String(t.pairAddress||"");const result=backtestResults[key];return <View key={(t.chainId||"")+":"+(t.tokenAddress||i)}><Pressable style={s.tokenRow} onPress={()=>t.url&&Linking.openURL(t.url)}><View style={s.tokenLogo}>{t.logo?<Image source={{uri:t.logo}} style={{width:34,height:34,borderRadius:17}}/>:<Text style={s.check}>✦</Text>}</View><View style={{flex:1}}><Text style={s.feature}>{t.symbol||t.name||"Unknown token"}</Text><Text style={s.mutedSmall}>{t.chainId||"Chain"} · {t.ageMinutes==null?"Age unknown":t.ageMinutes+"m old"} · {t.marketRiskLevel||"unrated"} · score {t.opportunityScore??"—"}/100</Text></View><View style={{alignItems:"flex-end"}}><Text style={{color:t.change24h==null?"#7894aa":Number(t.change24h)>=0?"#00e6a0":"#ff6680",fontWeight:"800"}}>{t.isNew===true?"NEW":t.change24h==null?"—":(Number(t.change24h)>=0?"+":"")+Number(t.change24h).toFixed(1)+"%"}</Text><Text style={s.mutedSmall}>Liq {t.liquidityUsd?("$"+Number(t.liquidityUsd).toLocaleString()):"—"}</Text></View></Pressable><Pressable onPress={()=>runTokenBacktest(t)} style={{alignSelf:"flex-end",paddingVertical:6,paddingHorizontal:10}}><Text style={{color:"#b8d8ff",fontSize:10,fontWeight:"900"}}>{backtestBusy[key]?"TESTING…":"RUN HISTORICAL BACKTEST"}</Text></Pressable>{result&&<View style={{padding:10,backgroundColor:"#06101d",borderRadius:10,marginBottom:8}}>{typeof result==="string"?<Text style={s.mutedSmall}>{result}</Text>:<><Text style={s.feature}>Historical {result.timeframe} · {result.strategy}</Text><Text style={s.mutedSmall}>Trades {result.trades} · Wins {result.wins} · Losses {result.losses}</Text><Text style={s.mutedSmall}>Win rate {result.winRatePct}% · Loss rate {result.lossRatePct}%</Text><Text style={s.mutedSmall}>Net {result.netReturnPct}% · Max drawdown {result.maxDrawdownPct}% · Profit factor {result.profitFactor}</Text><Text style={s.mutedSmall}>{result.disclaimer}</Text></>}</View>}</View>})}{!crawlerTokens.length&&!crawlerBusy&&<Text style={s.mutedSmall}>No tokens returned yet. Retry the scan.</Text>}<Text style={s.mutedSmall}>Public discovery feed only. Token listings are not safety certification or investment advice.</Text></View>
+ </View><View style={s.hero}><Text style={s.h1}>Your on-chain radar.</Text><Text style={s.muted}>Your original HUNTX crawler traces real discovery records from live public sources. No demo activity or fabricated findings.</Text><SpiderRadar tokens={crawlerTokens} height={420} status={crawlerStatus} busy={crawlerBusy}/><Text style={s.scanStatus}>{crawlerStatus}</Text><Text style={s.h2}>AI Spider Search Engine</Text><Text style={s.muted}>Search new launches and indexed memecoins across supported chains. The crawler follows returned records and highlights evidence from public market feeds.</Text><View style={s.searchRow}><TextInput value={spiderQuery} onChangeText={setSpiderQuery} placeholder="Search ticker, token or contract" placeholderTextColor="#776e90" style={[s.input,{flex:1,minWidth:0,marginBottom:0}]}/><Pressable style={[s.scanButton,crawlerBusy&&{opacity:.55}]} disabled={crawlerBusy} onPress={()=>scanSpider()}><Text style={s.btnText}>{crawlerBusy?"…":"SCAN"}</Text></Pressable></View><Text style={s.scanStatus}>{crawlerStatus}</Text>{crawlerTokens.slice(0,12).map((t,i)=>{const key=String(t.chainId)+":"+String(t.pairAddress||"");const result=backtestResults[key];return <View key={(t.chainId||"")+":"+(t.tokenAddress||i)}><Pressable style={s.tokenRow} onPress={()=>t.url&&Linking.openURL(t.url)}><View style={s.tokenLogo}>{t.logo?<Image source={{uri:t.logo}} style={{width:34,height:34,borderRadius:17}}/>:<Text style={s.check}>✦</Text>}</View><View style={{flex:1}}><Text style={s.feature}>{t.symbol||t.name||"Unknown token"}</Text><Text style={s.mutedSmall}>{t.chainId||"Chain"} · {t.ageMinutes==null?"Age unknown":t.ageMinutes+"m old"} · {t.marketRiskLevel||"unrated"} · score {t.opportunityScore??"—"}/100</Text></View><View style={{alignItems:"flex-end"}}><Text style={{color:t.change24h==null?"#8f86a8":Number(t.change24h)>=0?"#00e6a0":"#ff6680",fontWeight:"800"}}>{t.isNew===true?"NEW":t.change24h==null?"—":(Number(t.change24h)>=0?"+":"")+Number(t.change24h).toFixed(1)+"%"}</Text><Text style={s.mutedSmall}>Liq {t.liquidityUsd?("$"+Number(t.liquidityUsd).toLocaleString()):"—"}</Text></View></Pressable><Pressable onPress={()=>runTokenBacktest(t)} style={{alignSelf:"flex-end",paddingVertical:6,paddingHorizontal:10}}><Text style={{color:"#b8d8ff",fontSize:10,fontWeight:"900"}}>{backtestBusy[key]?"TESTING…":"RUN HISTORICAL BACKTEST"}</Text></Pressable>{result&&<View style={{padding:10,backgroundColor:"#0d0916",borderRadius:10,marginBottom:8}}>{typeof result==="string"?<Text style={s.mutedSmall}>{result}</Text>:<><Text style={s.feature}>Historical {result.timeframe} · {result.strategy}</Text><Text style={s.mutedSmall}>Trades {result.trades} · Wins {result.wins} · Losses {result.losses}</Text><Text style={s.mutedSmall}>Win rate {result.winRatePct}% · Loss rate {result.lossRatePct}%</Text><Text style={s.mutedSmall}>Net {result.netReturnPct}% · Max drawdown {result.maxDrawdownPct}% · Profit factor {result.profitFactor}</Text><Text style={s.mutedSmall}>{result.disclaimer}</Text></>}</View>}</View>})}{!crawlerTokens.length&&!crawlerBusy&&<Text style={s.mutedSmall}>No tokens returned yet. Retry the scan.</Text>}<Text style={s.mutedSmall}>Public discovery feed only. Token listings are not safety certification or investment advice.</Text></View>
 
 </>}
 {activeTab==="market"&&<><View style={s.hero}>
   <Text style={s.h2}>LIVE TOKEN MARKET</Text>
   <Text style={s.muted}>Live multi-chain memecoin bubbles from public DEX discovery feeds. Tap any coin to inspect its market data and real historical candles.</Text>
-  <SpiderRadar tokens={crawlerTokens} mode="token" status={crawlerStatus} busy={crawlerBusy}/>
-  <View style={s.searchRow}><TextInput value={spiderQuery} onChangeText={setSpiderQuery} placeholder="Search token / contract" placeholderTextColor="#68839a" style={[s.input,{flex:1,minWidth:0,marginBottom:0,marginTop:10}]}/><Pressable style={[s.scanButton,crawlerBusy&&{opacity:.55}]} disabled={crawlerBusy} onPress={()=>scanSpider()}><Text style={s.btnText}>{crawlerBusy?"…":"SCAN"}</Text></Pressable></View>
+  <SpiderRadar tokens={crawlerTokens} mode="token" height={420} status={crawlerStatus} busy={crawlerBusy}/>
+  <View style={s.searchRow}><TextInput value={spiderQuery} onChangeText={setSpiderQuery} placeholder="Search token / contract" placeholderTextColor="#776e90" style={[s.input,{flex:1,minWidth:0,marginBottom:0,marginTop:10}]}/><Pressable style={[s.scanButton,crawlerBusy&&{opacity:.55}]} disabled={crawlerBusy} onPress={()=>scanSpider()}><Text style={s.btnText}>{crawlerBusy?"…":"SCAN"}</Text></Pressable></View>
   <View style={{flexDirection:"row",gap:7,marginVertical:12}}>
-   {[["gain","GAINERS"],["loss","LOSERS"],["new","NEW"],["trending","TRENDING"],["discover","DISCOVERY"]].map(([mode,label])=><Pressable key={mode} onPress={()=>{setMarketMode(mode);setSelectedToken(null);scanSpider(mode)}} style={{flex:1,minWidth:0,paddingVertical:10,paddingHorizontal:3,borderRadius:13,borderWidth:1,borderColor:marketMode===mode?"#9b72ff":"#1b354a",backgroundColor:marketMode===mode?"#9b72ff":"#071827",alignItems:"center",justifyContent:"center",shadowColor:marketMode===mode?"#9b72ff":"#000",shadowOpacity:marketMode===mode?.35:0,shadowRadius:8,elevation:marketMode===mode?2:0}}><Text numberOfLines={1} adjustsFontSizeToFit style={{fontSize:9,fontWeight:"900",color:marketMode===mode?"#04101f":"#9bb5c8"}}>{label}</Text></Pressable>)}
+   {[["gain","GAINERS"],["loss","LOSERS"],["new","NEW"],["trending","TRENDING"],["discover","DISCOVERY"]].map(([mode,label])=><Pressable key={mode} onPress={()=>{setMarketMode(mode);setSelectedToken(null);scanSpider(mode)}} style={{flex:1,minWidth:0,paddingVertical:10,paddingHorizontal:3,borderRadius:13,borderWidth:1,borderColor:marketMode===mode?"#9b72ff":"#3a2a57",backgroundColor:marketMode===mode?"#9b72ff":"#140f22",alignItems:"center",justifyContent:"center",shadowColor:marketMode===mode?"#9b72ff":"#000",shadowOpacity:marketMode===mode?.35:0,shadowRadius:8,elevation:marketMode===mode?2:0}}><Text numberOfLines={1} adjustsFontSizeToFit style={{fontSize:9,fontWeight:"900",color:marketMode===mode?"#04101f":"#b0a6c8"}}>{label}</Text></Pressable>)}
   </View>
-  <View style={{flexDirection:"row",flexWrap:"wrap",justifyContent:"center",gap:9,minHeight:95}}>
+  <View style={{flexDirection:"row",flexWrap:"wrap",justifyContent:"center",alignItems:"center",gap:7,minHeight:95}}>
    {marketRows.map((t,i)=>{
     const selected=selectedToken&&selectedToken.chainId===t.chainId&&selectedToken.tokenAddress===t.tokenAddress;
     const hasChange=t.change24h!=null&&Number.isFinite(Number(t.change24h));
     const positive=hasChange&&Number(t.change24h)>=0;
-    const changeColor=!hasChange?"#7894aa":positive?"#00e6a0":"#ff6680";
+    const changeColor=!hasChange?"#8f86a8":positive?"#00e6a0":"#ff6680";
     const tone=marketMode==="loss"?"#ff5575":marketMode==="new"?"#55dfff":"#00e6a0";
-    return <Pressable key={String(t.chainId)+":"+String(t.tokenAddress||i)} onPress={()=>{setSelectedToken(t);setTokenOnchainInfo(null);setTokenOnchainStatus("");setDangerScan(null);setDangerScanStatus("DANGER SCAN NOT RUN");setSelectedTimeframe("1h")}} style={{width:68,height:68,borderRadius:34,borderWidth:selected?2.5:1.5,borderColor:selected?"#ffffff":tone,backgroundColor:"#07101f",alignItems:"center",justifyContent:"center",padding:4,shadowColor:tone,shadowOpacity:.72,shadowRadius:11,elevation:5}}>
+    const peak=Math.max(...marketRows.map(r=>Number(r.volume24h)||0),1),size=Math.round(58+34*Math.sqrt((Number(t.volume24h)||0)/peak));
+    return <Pressable key={String(t.chainId)+":"+String(t.tokenAddress||i)} onPress={()=>{setSelectedToken(t);setTokenOnchainInfo(null);setTokenOnchainStatus("");setDangerScan(null);setDangerScanStatus("DANGER SCAN NOT RUN");setSelectedTimeframe("1h")}} style={{width:size,height:size,borderRadius:size/2,borderWidth:selected?2.5:1.5,borderColor:selected?"#ffffff":tone,backgroundColor:"#07101f",alignItems:"center",justifyContent:"center",padding:4,shadowColor:tone,shadowOpacity:.72,shadowRadius:11,elevation:5}}>
      <TokenLogo uri={t.logo} style={{width:25,height:25,borderRadius:13,marginBottom:2}} fallback={<Text style={{color:"#b8d8ff",fontSize:18}}>✦</Text>}/>
      <Text numberOfLines={1} style={{color:"#e9faff",fontSize:10,fontWeight:"900",maxWidth:60}}>{t.symbol||t.name||"TOKEN"}</Text>
      <Text style={{color:t.isNew&&marketMode==="new"?"#55dfff":changeColor,fontSize:9,fontWeight:"900"}}>{marketMode==="new"&&t.isNew?"NEW":hasChange?(positive?"+":"")+Number(t.change24h).toFixed(1)+"%":"—"}</Text>
@@ -1163,7 +1140,7 @@ async function refreshSpiderWallet(){
    {!marketRows.length&&<Text style={s.mutedSmall}>{crawlerTokens.length?"No verified tokens match this market section yet. Try another section or refresh the scan.":"Waiting for the first live market scan. Use SCAN above to retry."}</Text>}
    
   </View>
-  {selectedToken&&<View style={{marginTop:16,padding:12,borderRadius:13,borderWidth:1,borderColor:"#49377a",backgroundColor:"#040d18"}}>
+  {selectedToken&&<View style={{marginTop:16,padding:12,borderRadius:13,borderWidth:1,borderColor:"#49377a",backgroundColor:"#0d0916"}}>
    <View style={{flexDirection:"row",alignItems:"center",gap:9}}>
     <TokenLogo uri={selectedToken.logo} style={{width:38,height:38,borderRadius:19}} fallback={null}/>
     <View style={{flex:1}}><Text style={s.feature}>{selectedToken.symbol||selectedToken.name}</Text><Text style={s.mutedSmall}>{selectedToken.chainId} · {selectedToken.name||"Token"}</Text></View>
@@ -1172,15 +1149,13 @@ async function refreshSpiderWallet(){
    <Text style={[s.mutedSmall,{marginTop:8}]}>Price {selectedToken.priceUsd?"$"+Number(selectedToken.priceUsd).toPrecision(7):"Not indexed"} · 24h {selectedToken.change24h==null?"—":Number(selectedToken.change24h).toFixed(2)+"%"} · Liquidity {selectedToken.liquidityUsd?"$"+Number(selectedToken.liquidityUsd).toLocaleString():"—"} · Volume {selectedToken.volume24h?"$"+Number(selectedToken.volume24h).toLocaleString():"—"} · Market cap {selectedToken.marketCap?"$"+Number(selectedToken.marketCap).toLocaleString():"—"}</Text>
    <Text style={s.mutedSmall}>Sources: {(selectedToken.sources||[selectedToken.source]).filter(Boolean).join(", ")||"Public market feed"} · Scanned: {selectedToken.scannedAt||"timestamp unavailable"}</Text>
    <View style={{flexDirection:"row",flexWrap:"wrap",gap:5,marginTop:12}}>
-    {["1m","5m","15m","30m","1h","4h","12h","1d"].map(frame=><Pressable key={frame} onPress={()=>setSelectedTimeframe(frame)} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:7,borderWidth:1,borderColor:selectedTimeframe===frame?"#9b72ff":"#24435a",backgroundColor:selectedTimeframe===frame?"#33245a":"#071827"}}><Text style={{color:"#d9f6ff",fontSize:10,fontWeight:"900"}}>{frame}</Text></Pressable>)}
+    {["1m","5m","15m","30m","1h","4h","12h","1d"].map(frame=><Pressable key={frame} onPress={()=>setSelectedTimeframe(frame)} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:7,borderWidth:1,borderColor:selectedTimeframe===frame?"#9b72ff":"#3a2a57",backgroundColor:selectedTimeframe===frame?"#33245a":"#140f22"}}><Text style={{color:"#d9f6ff",fontSize:10,fontWeight:"900"}}>{frame}</Text></Pressable>)}
    </View>
    <Text style={[s.scanStatus,{marginTop:8}]}>{chartStatus}</Text>
-   <View style={{width:"100%",minWidth:0,minHeight:116,marginTop:8,borderRadius:12,backgroundColor:"#100d24",borderWidth:1,borderColor:"#49377a",padding:7,overflow:"hidden"}}>{chartCandles.length===0?<View style={{height:100,alignItems:"center",justifyContent:"center",paddingHorizontal:12}}><Text style={{color:"#b8d8ff",fontSize:11,fontWeight:"800",textAlign:"center"}}>{chartStatus||"Select a token to load its real chart"}</Text><Text style={{color:"#7894aa",fontSize:9,textAlign:"center",marginTop:7}}>Candles appear here when the selected pool has historical OHLCV data.</Text></View>:<View style={{height:116,flexDirection:"row",alignItems:"stretch",justifyContent:"space-between",overflow:"hidden",borderRadius:8,backgroundColor:"#100d24",paddingHorizontal:5}}>
-    {chartCandles.slice(-48).map((c,i,visible)=>{const high=Math.max(...visible.map(x=>Number(x.high))),low=Math.min(...visible.map(x=>Number(x.low))),span=high-low||Math.max(Math.abs(high)*.01,1e-12),y=v=>108-((Number(v)-low)/span)*100,top=Math.min(y(c.open),y(c.close)),body=Math.max(2,Math.abs(y(c.open)-y(c.close))),color=Number(c.close)>=Number(c.open)?"#00e6a0":"#ff5575";return <View key={String(c.time||i)} style={{flex:1,position:"relative",height:110}}><View style={{position:"absolute",left:"48%",top:y(c.high),height:Math.max(1,y(c.low)-y(c.high)),width:1.3,backgroundColor:color}}/><View style={{position:"absolute",left:"20%",top,height:body,width:"60%",backgroundColor:color,borderRadius:1}}/></View>})}
-   </View>}</View>
+   <CandleChart candles={chartCandles} emptyText={chartStatus||"Select a token to load its real chart"}/>
    <Text style={s.mutedSmall}>Real OHLCV data from the public market-data provider. Missing history is shown as unavailable; no candles are fabricated.</Text>
    <Text style={s.mutedSmall}>Pool: {String(selectedToken.pool||selectedToken.pairAddress||"Not supplied")}</Text>
-   {String(selectedToken.chainId).toLowerCase()==="solana"&&<Pressable onPress={()=>loadSolanaTokenDetails(selectedToken)} style={{marginTop:10,padding:11,borderRadius:9,backgroundColor:"#10263c",borderWidth:1,borderColor:"#22d3ee"}}><Text style={{color:"#b8eaff",fontSize:10,fontWeight:"900",textAlign:"center"}}>LOAD LIVE SOLANA TOKEN DETAILS</Text></Pressable>}
+   {String(selectedToken.chainId).toLowerCase()==="solana"&&<Pressable onPress={()=>loadSolanaTokenDetails(selectedToken)} style={{marginTop:10,padding:11,borderRadius:9,backgroundColor:"#1c1430",borderWidth:1,borderColor:"#22d3ee"}}><Text style={{color:"#b8eaff",fontSize:10,fontWeight:"900",textAlign:"center"}}>LOAD LIVE SOLANA TOKEN DETAILS</Text></Pressable>}
    {!!tokenOnchainStatus&&<Text style={s.scanStatus}>{tokenOnchainStatus}</Text>}
    <Pressable disabled={dangerScanBusy||String(selectedToken.chainId).toLowerCase()!=="solana"} onPress={()=>runTokenDangerScan(selectedToken)} style={{marginTop:9,padding:11,borderRadius:9,backgroundColor:"#20152c",borderWidth:1,borderColor:"#a855f7",opacity:dangerScanBusy?0.6:1}}><Text style={{color:"#e9d5ff",fontSize:10,fontWeight:"900",textAlign:"center"}}>{dangerScanBusy?"SCANNING…":"RUN TOKEN DANGER + SMART-WALLET SCAN"}</Text></Pressable>
    <Text style={s.scanStatus}>{dangerScanStatus}</Text>
@@ -1190,7 +1165,7 @@ async function refreshSpiderWallet(){
     <Text style={s.mutedSmall}>Critical {dangerScan.danger?.critical_count??0} · Warnings {dangerScan.danger?.warning_count??0} · Unverified {dangerScan.danger?.unverified_count??0}</Text>
     {(dangerScan.danger?.critical||[]).map((item,i)=><Text key={"crit"+i} style={{color:"#ff7b91",fontSize:10,marginTop:4}}>⚠ {item}</Text>)}
     {(dangerScan.danger?.warnings||[]).map((item,i)=><Text key={"warn"+i} style={{color:"#ffd18a",fontSize:10,marginTop:4}}>• {item}</Text>)}
-    {(dangerScan.danger?.unverified||[]).map((item,i)=><Text key={"unv"+i} style={{color:"#9bb5c8",fontSize:10,marginTop:4}}>? {item} · UNVERIFIED</Text>)}
+    {(dangerScan.danger?.unverified||[]).map((item,i)=><Text key={"unv"+i} style={{color:"#b0a6c8",fontSize:10,marginTop:4}}>? {item} · UNVERIFIED</Text>)}
     <Text style={[s.section,{marginTop:10}]}>SMART-WALLET EVIDENCE</Text>
     <Text style={s.mutedSmall}>{dangerScan.holder_intelligence?.smart_wallet_labels_configured?"Configured tracked-wallet label source":"No verified smart-wallet label source configured"}</Text>
     {(dangerScan.holder_intelligence?.smart_wallet_matches||[]).map((item,i)=><Text key={"smart"+i} style={{color:"#9ee9ff",fontSize:10,marginTop:4}}>{item.label} · {item.wallet_address} · {item.token_percent==null?"share unavailable":Number(item.token_percent).toFixed(2)+"% of supply"}</Text>)}
@@ -1198,7 +1173,7 @@ async function refreshSpiderWallet(){
     <Text style={[s.mutedSmall,{marginTop:7}]}>{dangerScan.danger?.notice}</Text>
     <Text style={s.mutedSmall}>{dangerScan.holder_intelligence?.notice}</Text>
    </View>}
-   {tokenOnchainInfo&&tokenOnchainInfo.mint===selectedToken.tokenAddress&&<View style={{marginTop:9,padding:10,borderRadius:9,backgroundColor:"#071523",borderWidth:1,borderColor:"#29415a"}}>
+   {tokenOnchainInfo&&tokenOnchainInfo.mint===selectedToken.tokenAddress&&<View style={{marginTop:9,padding:10,borderRadius:9,backgroundColor:"#0d0916",borderWidth:1,borderColor:"#3a2a57"}}>
     <Text style={s.section}>ON-CHAIN MINT INSPECTION</Text>
     <Text style={s.mutedSmall}>Supply {tokenOnchainInfo.supply==null?"Unavailable":Number(tokenOnchainInfo.supply).toLocaleString()} · Decimals {tokenOnchainInfo.decimals}</Text>
     <Text style={s.mutedSmall}>Mint authority {tokenOnchainInfo.mintAuthorityActive==null?"UNVERIFIED":tokenOnchainInfo.mintAuthorityActive?"ACTIVE":"REVOKED"}</Text>
@@ -1252,7 +1227,7 @@ async function refreshSpiderWallet(){
 
   <View style={s.hero}>
    <Text style={s.h2}>WALLET SEARCHER</Text><Text style={s.muted}>Trace a public Solana wallet: balance, token holdings, recent transactions and linked market references. Never enter a seed phrase or private key.</Text>
-   <TextInput value={walletAddress} onChangeText={setWalletAddress} autoCapitalize="none" placeholder="Enter public wallet address…" placeholderTextColor="#68839a" style={s.input}/>
+   <TextInput value={walletAddress} onChangeText={setWalletAddress} autoCapitalize="none" placeholder="Enter public wallet address…" placeholderTextColor="#776e90" style={s.input}/>
    <Pressable style={[s.button,walletBusy&&{opacity:.55}]} disabled={walletBusy} onPress={analyzeWallet}><Text style={s.btnText}>{walletBusy?"SEARCHING WALLET…":"SEARCH WALLET"}</Text></Pressable>
    <Text style={s.scanStatus}>{walletStatus||"WALLET CRAWLER · READY FOR PUBLIC ADDRESS"}</Text>
    <SpiderRadar mode="wallet" status={walletStatus} busy={walletBusy} records={walletData?[...(walletData.tokenHoldings||[]),...(walletData.recentTransactions||[])]:[]}/>
@@ -1263,14 +1238,14 @@ async function refreshSpiderWallet(){
     <Text style={s.mutedSmall}>{walletData.notice}</Text>
    </>}
   </View>
-   <View style={s.hero}><Text style={s.h2}>Portfolio Intelligence</Text><Text style={s.muted}>Track your token quantities and estimated value using available live DEX prices. Holdings sync to your HUNTX account when signed in, with a local device cache. Phantom wallet sync imports public Solana balances; it never accesses private keys.</Text><Text style={s.section}>ESTIMATED PORTFOLIO VALUE</Text><Text style={{color:"#dffaff",fontSize:28,fontWeight:"900"}}>{"$"+portfolioValue.toLocaleString(undefined,{maximumFractionDigits:2})}</Text><TextInput value={portfolioSymbol} onChangeText={setPortfolioSymbol} autoCapitalize="none" placeholder="Token name, ticker or contract address" placeholderTextColor="#68839a" style={s.input}/><TextInput value={portfolioAmount} onChangeText={setPortfolioAmount} keyboardType="decimal-pad" placeholder="Quantity held" placeholderTextColor="#68839a" style={s.input}/><Pressable style={[s.button,portfolioBusy&&{opacity:.55}]} disabled={portfolioBusy} onPress={addPortfolioAsset}><Text style={s.btnText}>{portfolioBusy?"WORKING…":"ADD HOLDING"}</Text></Pressable><Pressable style={[s.button,{backgroundColor:"#15354b",marginTop:10}]} disabled={portfolioBusy||!portfolio.length} onPress={refreshPortfolio}><Text style={[s.btnText,{color:"#bcefff"}]}>REFRESH MARKET PRICES</Text></Pressable><Pressable style={[s.button,{backgroundColor:"#172447",marginTop:10}]} disabled={portfolioBusy} onPress={syncConnectedWalletPortfolio}><Text style={[s.btnText,{color:"#c9d7ff"}]}>{portfolioBusy?"SYNCING WALLET…":"SYNC CONNECTED PHANTOM WALLET"}</Text></Pressable><Text style={s.scanStatus}>{portfolioStatus}</Text><Text style={s.mutedSmall}>Phantom sync refreshes Solana holdings from the connected public wallet and preserves manually tracked Ethereum holdings.</Text>{portfolio.map(item=><View key={item.key} style={s.tokenRow}>{item.logo?<Image source={{uri:item.logo}} style={{width:34,height:34,borderRadius:17}}/>:<View style={s.tokenLogo}><Text style={s.check}>✦</Text></View>}<View style={{flex:1}}><Text style={s.feature}>{item.symbol}</Text><Text style={s.mutedSmall}>{item.chainId} · {Number(item.amount).toLocaleString()} units</Text></View><View style={{alignItems:"flex-end"}}><Text style={s.status}>{item.priceUsd==null?"—":"$"+(Number(item.amount)*Number(item.priceUsd)).toLocaleString(undefined,{maximumFractionDigits:2})}</Text><Pressable onPress={()=>savePortfolio(portfolio.filter(x=>x.key!==item.key))}><Text style={{color:"#ff7890",fontSize:10,marginTop:5}}>REMOVE</Text></Pressable></View></View>)}{!portfolio.length&&<Text style={s.mutedSmall}>No holdings yet. Add a token to start tracking it.</Text>}<Text style={s.mutedSmall}>Values are estimates from indexed DEX prices and may be stale, incomplete or unavailable. No cost basis or profit/loss history is calculated yet.</Text></View>
+   <View style={s.hero}><Text style={s.h2}>Portfolio Intelligence</Text><Text style={s.muted}>Track your token quantities and estimated value using available live DEX prices. Holdings sync to your HUNTX account when signed in, with a local device cache. Phantom wallet sync imports public Solana balances; it never accesses private keys.</Text><Text style={s.section}>ESTIMATED PORTFOLIO VALUE</Text><Text style={{color:"#dffaff",fontSize:28,fontWeight:"900"}}>{"$"+portfolioValue.toLocaleString(undefined,{maximumFractionDigits:2})}</Text><TextInput value={portfolioSymbol} onChangeText={setPortfolioSymbol} autoCapitalize="none" placeholder="Token name, ticker or contract address" placeholderTextColor="#776e90" style={s.input}/><TextInput value={portfolioAmount} onChangeText={setPortfolioAmount} keyboardType="decimal-pad" placeholder="Quantity held" placeholderTextColor="#776e90" style={s.input}/><Pressable style={[s.button,portfolioBusy&&{opacity:.55}]} disabled={portfolioBusy} onPress={addPortfolioAsset}><Text style={s.btnText}>{portfolioBusy?"WORKING…":"ADD HOLDING"}</Text></Pressable><Pressable style={[s.button,{backgroundColor:"#15354b",marginTop:10}]} disabled={portfolioBusy||!portfolio.length} onPress={refreshPortfolio}><Text style={[s.btnText,{color:"#bcefff"}]}>REFRESH MARKET PRICES</Text></Pressable><Pressable style={[s.button,{backgroundColor:"#172447",marginTop:10}]} disabled={portfolioBusy} onPress={syncConnectedWalletPortfolio}><Text style={[s.btnText,{color:"#c9d7ff"}]}>{portfolioBusy?"SYNCING WALLET…":"SYNC CONNECTED PHANTOM WALLET"}</Text></Pressable><Text style={s.scanStatus}>{portfolioStatus}</Text><Text style={s.mutedSmall}>Phantom sync refreshes Solana holdings from the connected public wallet and preserves manually tracked Ethereum holdings.</Text>{portfolio.map(item=><View key={item.key} style={s.tokenRow}>{item.logo?<Image source={{uri:item.logo}} style={{width:34,height:34,borderRadius:17}}/>:<View style={s.tokenLogo}><Text style={s.check}>✦</Text></View>}<View style={{flex:1}}><Text style={s.feature}>{item.symbol}</Text><Text style={s.mutedSmall}>{item.chainId} · {Number(item.amount).toLocaleString()} units</Text></View><View style={{alignItems:"flex-end"}}><Text style={s.status}>{item.priceUsd==null?"—":"$"+(Number(item.amount)*Number(item.priceUsd)).toLocaleString(undefined,{maximumFractionDigits:2})}</Text><Pressable onPress={()=>savePortfolio(portfolio.filter(x=>x.key!==item.key))}><Text style={{color:"#ff7890",fontSize:10,marginTop:5}}>REMOVE</Text></Pressable></View></View>)}{!portfolio.length&&<Text style={s.mutedSmall}>No holdings yet. Add a token to start tracking it.</Text>}<Text style={s.mutedSmall}>Values are estimates from indexed DEX prices and may be stale, incomplete or unavailable. No cost basis or profit/loss history is calculated yet.</Text></View>
   </>}
 
  </>}
  {activeTab==="twitter"&&<>
   <View style={s.hero}>
    <Text style={s.h2}>X / TWITTER SEARCHER</Text><Text style={s.muted}>Search public X posts and trace authors, timestamps, engagement and token references. The crawler uses the connected public X API feed when configured.</Text>
-   <TextInput value={xQuery} onChangeText={setXQuery} placeholder="Search ticker, wallet, project or phrase…" placeholderTextColor="#68839a" style={s.input}/>
+   <TextInput value={xQuery} onChangeText={setXQuery} placeholder="Search ticker, wallet, project or phrase…" placeholderTextColor="#776e90" style={s.input}/>
    <Pressable style={[s.button,xBusy&&{opacity:.55}]} disabled={xBusy} onPress={searchX}><Text style={s.btnText}>{xBusy?"SEARCHING X…":"SEARCH X"}</Text></Pressable>
    <Text style={s.scanStatus}>{xStatus||"X CRAWLER · READY FOR A SEARCH"}</Text>
    <SpiderRadar mode="twitter" records={xPosts} status={xStatus} busy={xBusy}/>
@@ -1281,7 +1256,7 @@ async function refreshSpiderWallet(){
  {activeTab==="global"&&<>
   <View style={s.hero}>
    <Text style={s.h2}>GLOBAL SEARCH</Text><Text style={s.muted}>One search across live token markets, public X posts and public Solana wallet data. Paste a public wallet address to inspect it directly.</Text>
-   <View style={s.searchRow}><TextInput value={globalQuery} onChangeText={setGlobalQuery} placeholder="Search tokens, wallets, posts…" placeholderTextColor="#68839a" style={[s.input,{flex:1,minWidth:0,marginBottom:0}]}/><Pressable style={[s.scanButton,globalBusy&&{opacity:.55}]} disabled={globalBusy} onPress={searchGlobal}><Text style={s.btnText}>{globalBusy?"…":"SEARCH"}</Text></Pressable></View>
+   <View style={s.searchRow}><TextInput value={globalQuery} onChangeText={setGlobalQuery} placeholder="Search tokens, wallets, posts…" placeholderTextColor="#776e90" style={[s.input,{flex:1,minWidth:0,marginBottom:0}]}/><Pressable style={[s.scanButton,globalBusy&&{opacity:.55}]} disabled={globalBusy} onPress={searchGlobal}><Text style={s.btnText}>{globalBusy?"…":"SEARCH"}</Text></Pressable></View>
    <Text style={s.scanStatus}>{globalStatus||"GLOBAL CRAWLER · READY"}</Text>
    <SpiderRadar mode="global" records={globalResults} status={globalStatus} busy={globalBusy}/>
    {globalResults.map((item,i)=><View key={String(item.id||item.address||item.tokenAddress||i)} style={s.row}><View style={{flex:1}}><Text style={s.feature}>{item.type||item.symbol||item.name||"SEARCH RESULT"}</Text><Text numberOfLines={3} style={s.mutedSmall}>{item.text||item.address||item.tokenAddress||item.name||item.source}</Text></View><Text style={s.status}>{item.source||""}</Text></View>)}
@@ -1291,10 +1266,10 @@ async function refreshSpiderWallet(){
 {activeTab==="signals"&&<View style={s.hero}>
   <Text style={s.h2}>Trading Signals</Text><Text style={s.muted}>Live technical setups from public DEX market data and real GeckoTerminal candles. The engine checks SMA 9/21 crossovers on completed public candles. Choose a timeframe; live scans refresh every five minutes while this screen is open. It does not predict returns.</Text>
   <View style={s.statusPanel}><Text style={s.statusEyebrow}>SIGNAL ENGINE</Text><Text style={s.statusTitle}>{paid?"LIVE SCAN AVAILABLE":"PREMIUM LOCKED"}</Text><Text style={s.mutedSmall}>{paid?"Only confirmed technical crossovers are listed. No setup is also a valid result.":"Signals unlock after verified premium subscription. The 10-day trial covers research features only."}</Text></View>
-  <View style={{flexDirection:"row",flexWrap:"wrap",gap:7,marginVertical:10}}>{["15m","1h","4h","1d"].map(tf=><Pressable key={tf} onPress={()=>setSignalTimeframe(tf)} style={{paddingVertical:8,paddingHorizontal:13,borderRadius:9,borderWidth:1,borderColor:signalTimeframe===tf?"#a78bfa":"#29415a",backgroundColor:signalTimeframe===tf?"#35245d":"#0b1724"}}><Text style={{color:signalTimeframe===tf?"#e9dcff":"#b8d8ff",fontSize:11,fontWeight:"900"}}>{tf.toUpperCase()}</Text></Pressable>)}</View>
+  <View style={{flexDirection:"row",flexWrap:"wrap",gap:7,marginVertical:10}}>{["15m","1h","4h","1d"].map(tf=><Pressable key={tf} onPress={()=>setSignalTimeframe(tf)} style={{paddingVertical:8,paddingHorizontal:13,borderRadius:9,borderWidth:1,borderColor:signalTimeframe===tf?"#a78bfa":"#3a2a57",backgroundColor:signalTimeframe===tf?"#35245d":"#0b1724"}}><Text style={{color:signalTimeframe===tf?"#e9dcff":"#b8d8ff",fontSize:11,fontWeight:"900"}}>{tf.toUpperCase()}</Text></Pressable>)}</View>
   <Pressable disabled={!paid||signalBusy} onPress={refreshLiveSignals} style={[s.button,(!paid||signalBusy)&&{opacity:.5}]}><Text style={s.btnText}>{signalBusy?"SCANNING…":"SCAN LIVE TECHNICAL SETUPS"}</Text></Pressable>
   <Text style={s.scanStatus}>{signalStatus}</Text>
-  {liveSignals.map(item=><View key={item.id} style={{paddingVertical:11,borderBottomWidth:1,borderBottomColor:"#172d40"}}><View style={s.row}><TokenLogo uri={item.logo} style={{width:34,height:34,borderRadius:17,marginRight:9}} fallback={null}/><View style={{flex:1}}><Text style={s.feature}>{item.symbol} · {item.setup==="LONG_SETUP"?"LONG SETUP":"EXIT SETUP"}</Text><Text style={s.mutedSmall}>{item.chainId} · {item.timeframe} · {item.strategy}</Text><Text style={s.mutedSmall}>Liquidity ${Number(item.liquidityUsd||0).toLocaleString()} · 24h volume ${Number(item.volume24h||0).toLocaleString()}</Text>{item.riskFlags?.map(flag=><Text key={flag} style={{color:"#ffb36b",fontSize:9}}>⚠ {flag}</Text>)}</View></View>{String(item.chainId).toLowerCase()==="solana"&&item.tokenAddress?<Pressable onPress={()=>{setTradeTokenMint(item.tokenAddress);setActiveTab("auto");setTradeOrderStatus("Signal token loaded. Choose your amount, then approve the swap in Phantom.");}} style={{alignSelf:"flex-start",marginTop:8,paddingVertical:8,paddingHorizontal:12,borderRadius:8,backgroundColor:"#0a3349",borderWidth:1,borderColor:"#6d54c7"}}><Text style={{color:"#b8d8ff",fontSize:10,fontWeight:"900"}}>LOAD TOKEN IN AUTO TRADER ›</Text></Pressable>:<Text style={s.mutedSmall}>Wallet swaps currently support Solana tokens only.</Text>}</View>)}
+  {liveSignals.map(item=><View key={item.id} style={{paddingVertical:11,borderBottomWidth:1,borderBottomColor:"#241a35"}}><View style={s.row}><TokenLogo uri={item.logo} style={{width:34,height:34,borderRadius:17,marginRight:9}} fallback={null}/><View style={{flex:1}}><Text style={s.feature}>{item.symbol} · {item.setup==="LONG_SETUP"?"LONG SETUP":"EXIT SETUP"}</Text><Text style={s.mutedSmall}>{item.chainId} · {item.timeframe} · {item.strategy}</Text><Text style={s.mutedSmall}>Liquidity ${Number(item.liquidityUsd||0).toLocaleString()} · 24h volume ${Number(item.volume24h||0).toLocaleString()}</Text>{item.riskFlags?.map(flag=><Text key={flag} style={{color:"#ffb36b",fontSize:9}}>⚠ {flag}</Text>)}</View></View>{String(item.chainId).toLowerCase()==="solana"&&item.tokenAddress?<Pressable onPress={()=>{setTradeTokenMint(item.tokenAddress);setActiveTab("auto");setTradeOrderStatus("Signal token loaded. Choose your amount, then approve the swap in Phantom.");}} style={{alignSelf:"flex-start",marginTop:8,paddingVertical:8,paddingHorizontal:12,borderRadius:8,backgroundColor:"#241545",borderWidth:1,borderColor:"#6d54c7"}}><Text style={{color:"#b8d8ff",fontSize:10,fontWeight:"900"}}>LOAD TOKEN IN AUTO TRADER ›</Text></Pressable>:<Text style={s.mutedSmall}>Wallet swaps currently support Solana tokens only.</Text>}</View>)}
   {paid&&!signalBusy&&!liveSignals.length&&<Text style={s.mutedSmall}>No confirmed crossover setups returned by the latest scan. No sample signals are inserted.</Text>}
   <Text style={s.section}>SIGNAL HISTORY</Text><Text style={s.scanStatus}>{signalHistoryStatus}</Text>
   {signalHistory.map(item=><View key={String(item.signal_id||item.id)} style={s.row}><TokenLogo uri={item.logo} style={{width:32,height:32,borderRadius:16,marginRight:9}} fallback={null}/><View style={{flex:1}}><Text style={s.feature}>{item.symbol||"Unknown"} · {item.setup==="LONG_SETUP"?"LONG":"EXIT"}</Text><Text style={s.mutedSmall}>{item.chain_id} · {item.timeframe} · {item.strategy||"SMA 9/21"}</Text><Text style={s.mutedSmall}>Reference {item.reference_price?"$"+Number(item.reference_price).toPrecision(7):"—"} · Current {item.current_price?"$"+Number(item.current_price).toPrecision(7):"—"}</Text><Text style={s.mutedSmall}>{item.detected_at||item.created_at||"Time unavailable"} · {item.return_percent==null?"No live return yet":(Number(item.return_percent)>=0?"+":"")+Number(item.return_percent).toFixed(2)+"% since signal"}</Text></View><Text style={[s.status,{color:item.return_percent==null?"#b8d8ff":Number(item.return_percent)>=0?"#00e6a0":"#ff6680"}]}>{item.outcome_status||"TRACKING"}</Text></View>)}
@@ -1303,45 +1278,45 @@ async function refreshSpiderWallet(){
  </View>}
 {activeTab==="auto"&&<View style={s.hero}>
   <Text style={s.h2}>Automatic Trading</Text><Text style={s.muted}>You control your own risk settings. Choose the maximum amount per trade, how many positions can be open at once, and your daily loss stop.</Text>
-  <View style={s.statusPanel}><Text style={s.statusEyebrow}>AUTOMATION ENGINE</Text><Text style={s.statusTitle}>BACKGROUND EXECUTION · DISABLED</Text><Text style={s.mutedSmall}>HUNTX will only show automatic trading as active after a secure delegated signer, a monitored execution worker, revocation, and live trade verification are in place. No unattended orders are running now.</Text></View>
-  <View style={[s.statusPanel,{borderColor:"#6845a0",backgroundColor:"#140d22"}]}><View style={{flexDirection:"row",alignItems:"center",gap:12}}><View style={{width:46,height:46,borderRadius:24,backgroundColor:"#29144b",alignItems:"center",justifyContent:"center",borderWidth:1,borderColor:"#a78bfa"}}><Text style={{fontSize:24}}>🕷️</Text></View><View style={{flex:1}}><Text style={s.statusEyebrow}>DEDICATED AUTOMATION WALLET</Text><Text style={[s.statusTitle,{color:"#e8d9ff",fontSize:16,marginBottom:2}]}>SPIDER WALLET</Text><Text style={s.mutedSmall}>{spiderWalletAddress?spiderWalletAddress:"Create or restore your separate self-custody wallet."}</Text></View></View><Text style={s.mutedSmall}>Private key stays in this device’s secure storage. Current capability: user-initiated, locally signed swaps only. Automatic background execution is not enabled.</Text><Pressable style={[s.button,{marginTop:12,backgroundColor:"#6d43a8"}]} onPress={()=>{setWalletMode("spider");setActiveTab("wallet");}}><Text style={s.btnText}>OPEN SPIDER WALLET</Text></Pressable></View>
+  <View style={s.statusPanel}><Text style={s.statusEyebrow}>AUTOMATION ENGINE</Text><Text style={[s.statusTitle,{color:"#ffc16a"}]}>BACKGROUND EXECUTION · DISABLED</Text><Text style={s.mutedSmall}>HUNTX will only show automatic trading as active after a secure delegated signer, a monitored execution worker, revocation, and live trade verification are in place. No unattended orders are running now.</Text></View>
+  <View style={[s.statusPanel,s.spiderWalletCard]}><View style={{flexDirection:"row",alignItems:"center",gap:12}}><View style={{width:46,height:46,borderRadius:24,backgroundColor:"#29144b",alignItems:"center",justifyContent:"center",borderWidth:1,borderColor:"#a78bfa"}}><Image source={require("./assets/huntx-icon.png")} style={{width:34,height:34}} resizeMode="contain"/></View><View style={{flex:1}}><Text style={s.statusEyebrow}>DEDICATED AUTOMATION WALLET</Text><Text style={[s.statusTitle,{color:"#e8d9ff",fontSize:16,marginBottom:2}]}>SPIDER WALLET</Text><Text style={s.mutedSmall}>{spiderWalletAddress?spiderWalletAddress:"Create or restore your separate self-custody wallet."}</Text></View></View><Text style={s.mutedSmall}>Private key stays in this device’s secure storage. Current capability: user-initiated, locally signed swaps only. Automatic background execution is not enabled.</Text><Pressable style={[s.button,{marginTop:12,backgroundColor:"#6d43a8"}]} onPress={()=>{setWalletMode("spider");setActiveTab("wallet");}}><Text style={s.btnText}>OPEN SPIDER WALLET</Text></Pressable></View>
   <Text style={s.section}>MANUAL TRADING WALLET · PHANTOM</Text>
   <View style={s.statusPanel}>
    <Text style={s.statusEyebrow}>SELF-CUSTODY WALLET</Text>
    <Text style={s.statusTitle}>{isLoggedIn&&walletAddress?"WALLET CONNECTED":"WALLET NOT CONNECTED"}</Text>
    <Text style={s.mutedSmall}>{isLoggedIn&&walletAddress?walletAddress:phantomSdkReady?"Connect your Phantom wallet to approve Solana swaps.":"Wallet provider is integrated, but the Phantom SDK key has not been configured."}</Text>
-   {!isLoggedIn?<Pressable style={[s.button,{marginTop:12}]} disabled={!phantomSdkReady} onPress={()=>showLoginOptions()}><Text style={s.btnText}>{phantomSdkReady?"CONNECT PHANTOM WALLET":"PHANTOM SETUP REQUIRED"}</Text></Pressable>:<Pressable style={[s.button,{marginTop:12,backgroundColor:"#152b3e"}]} onPress={async()=>{try{await logout();setWalletAddress("");setTradeOrderStatus("Wallet disconnected.")}catch(e){setTradeOrderStatus(String(e.message||"Could not disconnect wallet."))}}}><Text style={[s.btnText,{color:"#d6f5ff"}]}>DISCONNECT WALLET</Text></Pressable>}
+   {!isLoggedIn?<Pressable style={[s.button,{marginTop:12}]} disabled={!phantomSdkReady} onPress={()=>showLoginOptions()}><Text style={s.btnText}>{phantomSdkReady?"CONNECT PHANTOM WALLET":"PHANTOM SETUP REQUIRED"}</Text></Pressable>:<Pressable style={[s.button,{marginTop:12,backgroundColor:"#241a38"}]} onPress={async()=>{try{await logout();setWalletAddress("");setTradeOrderStatus("Wallet disconnected.")}catch(e){setTradeOrderStatus(String(e.message||"Could not disconnect wallet."))}}}><Text style={[s.btnText,{color:"#d6f5ff"}]}>DISCONNECT WALLET</Text></Pressable>}
   </View>
   <Text style={s.section}>WALLET-APPROVED SOLANA SWAP</Text>
   <Text style={s.mutedSmall}>Paste a Solana token mint. HUNTX requests a Jupiter route, checks your server risk limits for buys, and asks Phantom to sign. Sell orders remain available to reduce risk. Unsupported pump.fun bonding-curve tokens may not have a Jupiter route yet.</Text>
-  <TextInput value={tradeTokenMint} onChangeText={setTradeTokenMint} autoCapitalize="none" autoCorrect={false} placeholder="Solana token mint address" placeholderTextColor="#68839a" style={s.input}/>
-  <TextInput value={tradeAmountUsd} onChangeText={setTradeAmountUsd} keyboardType="decimal-pad" placeholder="BUY amount in USD" placeholderTextColor="#68839a" style={s.input}/>
+  <TextInput value={tradeTokenMint} onChangeText={setTradeTokenMint} autoCapitalize="none" autoCorrect={false} placeholder="Solana token mint address" placeholderTextColor="#776e90" style={s.input}/>
+  <TextInput value={tradeAmountUsd} onChangeText={setTradeAmountUsd} keyboardType="decimal-pad" placeholder="BUY amount in USD" placeholderTextColor="#776e90" style={s.input}/>
   <Pressable disabled={tradeOrderBusy||!isLoggedIn||!paid||!phantomSdkReady} onPress={()=>executeWalletOrder("BUY")} style={[s.button,{marginTop:6,opacity:(tradeOrderBusy||!isLoggedIn||!paid||!phantomSdkReady)?0.45:1}]}><Text style={s.btnText}>{tradeOrderBusy?"PROCESSING…":"BUY WITH PHANTOM · SOL"}</Text></Pressable>
-  <TextInput value={tradeTokenAmount} onChangeText={setTradeTokenAmount} keyboardType="decimal-pad" placeholder="SELL token quantity" placeholderTextColor="#68839a" style={s.input}/>
-  <Pressable disabled={tradeOrderBusy||!isLoggedIn||!paid||!phantomSdkReady} onPress={()=>executeWalletOrder("SELL")} style={[s.button,{marginTop:6,backgroundColor:"#18344a",opacity:(tradeOrderBusy||!isLoggedIn||!paid||!phantomSdkReady)?0.45:1}]}><Text style={[s.btnText,{color:"#d9f7ff"}]}>{tradeOrderBusy?"PROCESSING…":"SELL WITH PHANTOM · SOL"}</Text></Pressable>
+  <TextInput value={tradeTokenAmount} onChangeText={setTradeTokenAmount} keyboardType="decimal-pad" placeholder="SELL token quantity" placeholderTextColor="#776e90" style={s.input}/>
+  <Pressable disabled={tradeOrderBusy||!isLoggedIn||!paid||!phantomSdkReady} onPress={()=>executeWalletOrder("SELL")} style={[s.button,{marginTop:6,backgroundColor:"#241a38",opacity:(tradeOrderBusy||!isLoggedIn||!paid||!phantomSdkReady)?0.45:1}]}><Text style={[s.btnText,{color:"#d9f7ff"}]}>{tradeOrderBusy?"PROCESSING…":"SELL WITH PHANTOM · SOL"}</Text></Pressable>
   <Text style={s.scanStatus}>{tradeOrderStatus}</Text>
   <Text style={s.mutedSmall}>Each swap requires your wallet's approval. HUNTX never asks for or stores a recovery phrase. These wallet-approved trades work while the app is active; unattended background trading is not enabled.</Text>
   <Text style={s.section}>YOUR RISK SETTINGS</Text>
-  <View style={{padding:13,backgroundColor:"#100d24",borderWidth:1,borderColor:"#1c435a",borderRadius:13,marginBottom:12}}>
+  <View style={{padding:13,backgroundColor:"#100d24",borderWidth:1,borderColor:"#3a2a57",borderRadius:13,marginBottom:12}}>
    <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center"}}><Text style={s.feature}>MAXIMUM PER TRADE</Text><Text style={{color:"#b8d8ff",fontSize:18,fontWeight:"900"}}>{riskDraft.maxTradeUsd.trim()!==""&&Number.isFinite(Number(riskDraft.maxTradeUsd))&&Number(riskDraft.maxTradeUsd)>0?"$"+Number(riskDraft.maxTradeUsd).toFixed(2):maxTradeUsd==null?"NOT SET":"$"+maxTradeUsd.toFixed(2)}</Text></View>
    <Text style={s.mutedSmall}>Choose your own maximum USD amount for each trade. HUNTX enforces the limit you set.</Text>
-   <TextInput value={riskDraft.maxTradeUsd} onChangeText={v=>{setRiskDraft(d=>({...d,maxTradeUsd:v}));setRiskSettingsSaved(false);}} keyboardType="decimal-pad" placeholder="Enter your maximum in USD" placeholderTextColor="#68839a" style={[s.input,{marginTop:10,marginBottom:0}]}/>
+   <TextInput value={riskDraft.maxTradeUsd} onChangeText={v=>{setRiskDraft(d=>({...d,maxTradeUsd:v}));setRiskSettingsSaved(false);}} keyboardType="decimal-pad" placeholder="Enter your maximum in USD" placeholderTextColor="#776e90" style={[s.input,{marginTop:10,marginBottom:0}]}/>
    <Text style={s.mutedSmall}>Enter the positive USD amount you want as your maximum per trade. Your available wallet balance and other risk checks still apply.</Text>
   </View>
-  <View style={{padding:13,backgroundColor:"#100d24",borderWidth:1,borderColor:"#1c435a",borderRadius:13,marginBottom:12}}>
+  <View style={{padding:13,backgroundColor:"#100d24",borderWidth:1,borderColor:"#3a2a57",borderRadius:13,marginBottom:12}}>
    <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center"}}><Text style={s.feature}>MAXIMUM OPEN POSITIONS</Text><Text style={{color:"#b8d8ff",fontSize:18,fontWeight:"900"}}>{riskDraft.maxOpenPositions.trim()!==""&&Number.isSafeInteger(Number(riskDraft.maxOpenPositions))&&Number(riskDraft.maxOpenPositions)>0?Number(riskDraft.maxOpenPositions):maxOpenPositions??"NOT SET"}</Text></View>
    <Text style={s.mutedSmall}>Choose the number of simultaneous positions. No preset maximum is imposed by this setting.</Text>
-   <TextInput value={riskDraft.maxOpenPositions} onChangeText={v=>{setRiskDraft(d=>({...d,maxOpenPositions:v}));setRiskSettingsSaved(false);}} keyboardType="number-pad" placeholder="Maximum open positions" placeholderTextColor="#68839a" style={[s.input,{marginTop:10,marginBottom:0}]}/>
+   <TextInput value={riskDraft.maxOpenPositions} onChangeText={v=>{setRiskDraft(d=>({...d,maxOpenPositions:v}));setRiskSettingsSaved(false);}} keyboardType="number-pad" placeholder="Maximum open positions" placeholderTextColor="#776e90" style={[s.input,{marginTop:10,marginBottom:0}]}/>
   </View>
-  <View style={{padding:13,backgroundColor:"#100d24",borderWidth:1,borderColor:"#1c435a",borderRadius:13,marginBottom:12}}>
+  <View style={{padding:13,backgroundColor:"#100d24",borderWidth:1,borderColor:"#3a2a57",borderRadius:13,marginBottom:12}}>
    <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center"}}><Text style={s.feature}>DAILY LOSS LIMIT</Text><Text style={{color:"#ff9aab",fontSize:18,fontWeight:"900"}}>{riskDraft.dailyLossLimitUsd.trim()!==""&&Number.isFinite(Number(riskDraft.dailyLossLimitUsd))&&Number(riskDraft.dailyLossLimitUsd)>0?"$"+Number(riskDraft.dailyLossLimitUsd):dailyLossLimitUsd==null?"NOT SET":"$"+dailyLossLimitUsd}</Text></View>
    <Text style={s.mutedSmall}>Choose the daily realised-loss amount at which HUNTX should stop opening trades. No preset dollar ceiling is imposed by this setting.</Text>
-   <TextInput value={riskDraft.dailyLossLimitUsd} onChangeText={v=>{setRiskDraft(d=>({...d,dailyLossLimitUsd:v}));setRiskSettingsSaved(false);}} keyboardType="decimal-pad" placeholder="Daily loss limit in USD" placeholderTextColor="#68839a" style={[s.input,{marginTop:10,marginBottom:0}]}/>
+   <TextInput value={riskDraft.dailyLossLimitUsd} onChangeText={v=>{setRiskDraft(d=>({...d,dailyLossLimitUsd:v}));setRiskSettingsSaved(false);}} keyboardType="decimal-pad" placeholder="Daily loss limit in USD" placeholderTextColor="#776e90" style={[s.input,{marginTop:10,marginBottom:0}]}/>
   </View>
-  <View style={{padding:13,backgroundColor:"#100d24",borderWidth:1,borderColor:"#1c435a",borderRadius:13,marginBottom:12}}>
+  <View style={{padding:13,backgroundColor:"#100d24",borderWidth:1,borderColor:"#3a2a57",borderRadius:13,marginBottom:12}}>
    <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center"}}><Text style={s.feature}>DAILY PROFIT TARGET</Text><Text style={{color:"#65efb1",fontSize:18,fontWeight:"900"}}>{riskDraft.dailyProfitTargetUsd.trim()!==""&&Number.isFinite(Number(riskDraft.dailyProfitTargetUsd))&&Number(riskDraft.dailyProfitTargetUsd)>0?"$"+Number(riskDraft.dailyProfitTargetUsd):dailyProfitTargetUsd==null?"NOT SET":"$"+dailyProfitTargetUsd}</Text></View>
    <Text style={s.mutedSmall}>Choose your own daily realised-profit target. When reached, HUNTX should stop opening new trades for the day.</Text>
-   <TextInput value={riskDraft.dailyProfitTargetUsd} onChangeText={v=>{setRiskDraft(d=>({...d,dailyProfitTargetUsd:v}));setRiskSettingsSaved(false);}} keyboardType="decimal-pad" placeholder="Daily profit target in USD" placeholderTextColor="#68839a" style={[s.input,{marginTop:10,marginBottom:0}]}/>
+   <TextInput value={riskDraft.dailyProfitTargetUsd} onChangeText={v=>{setRiskDraft(d=>({...d,dailyProfitTargetUsd:v}));setRiskSettingsSaved(false);}} keyboardType="decimal-pad" placeholder="Daily profit target in USD" placeholderTextColor="#776e90" style={[s.input,{marginTop:10,marginBottom:0}]}/>
   </View>
   <Pressable style={[s.button,{marginTop:4}]} onPress={saveRiskDraft}><Text style={s.btnText}>SAVE MY RISK LIMITS</Text></Pressable>
   <Text style={s.scanStatus}>{riskSettingsSaved?"RISK PREFERENCES SAVED · "+riskSettingsScope:"Edit your limits, then save them to your account."}</Text>
@@ -1352,7 +1327,7 @@ async function refreshSpiderWallet(){
   <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center",marginBottom:8}}><Text style={s.feature}>ALL TRADE RECORDS</Text><Pressable onPress={()=>loadTradeHistory()}><Text style={{color:"#b8d8ff",fontSize:10,fontWeight:"900"}}>REFRESH</Text></Pressable></View>
   {tradeHistory.map((t,i)=><Pressable key={String(t.id||t.external_id||i)} onPress={()=>{setSelectedTrade(t);setTradeTimeframe("15m")}} style={s.tokenRow}><TokenLogo uri={t.logo} style={{width:36,height:36,borderRadius:18}} fallback={<View style={s.tokenLogo}><Text style={s.check}>◈</Text></View>}/><View style={{flex:1}}><Text style={s.feature}>{t.symbol||t.name||"Unknown coin"}</Text><Text style={s.mutedSmall}>{String(t.side||"BUY").toUpperCase()} · {String(t.status||"UNKNOWN").toUpperCase()} · {t.opened_at||t.created_at||"Time unavailable"}</Text><Text style={s.mutedSmall}>Entry {t.entry_price!=null?"$"+Number(t.entry_price).toPrecision(8):"—"} · {t.current_price!=null?"Live $"+Number(t.current_price).toPrecision(8):"Exit "+(t.exit_price!=null?"$"+Number(t.exit_price).toPrecision(8):"OPEN")}</Text></View><View style={{alignItems:"flex-end"}}><Text style={{color:Number(t.status==="OPEN"?t.unrealized_pnl_usd:t.pnl_usd||0)>=0?"#00e6a0":"#ff6680",fontWeight:"900"}}>{t.status==="OPEN"?(t.unrealized_pnl_usd==null?"—":(Number(t.unrealized_pnl_usd)>=0?"+":"")+"$"+Number(t.unrealized_pnl_usd).toFixed(2)):(t.pnl_usd==null?"—":(Number(t.pnl_usd)>=0?"+":"")+"$"+Number(t.pnl_usd).toFixed(2))}</Text><Text style={s.mutedSmall}>{t.status==="OPEN"?(t.market_data_status==="LIVE"?(Number(t.unrealized_pnl_percent)>=0?"+":"")+Number(t.unrealized_pnl_percent).toFixed(2)+"% P/L":"LIVE PRICE N/A"):"REALIZED P/L"}</Text><Text style={s.mutedSmall}>CHART ›</Text></View></Pressable>)}
   {!tradeHistory.length&&<Text style={s.mutedSmall}>No confirmed executions recorded yet. Each real executed position will appear here with its actual entry. No demo trades are shown.</Text>}
-  {selectedTrade&&<View style={{marginTop:14,padding:12,borderRadius:13,borderWidth:1,borderColor:"#49377a",backgroundColor:"#040d18"}}><View style={{flexDirection:"row",alignItems:"center"}}><View style={{flex:1}}><Text style={s.h2}>{selectedTrade.symbol||selectedTrade.name||"TRADE CHART"}</Text><Text style={s.mutedSmall}>{selectedTrade.chain_id||selectedTrade.chainId} · {String(selectedTrade.status||"").toUpperCase()}</Text></View><Pressable onPress={()=>setSelectedTrade(null)}><Text style={{color:"#b8d8ff",fontWeight:"900"}}>CLOSE ✕</Text></Pressable></View><Text style={s.mutedSmall}>Recorded entry: {selectedTrade.entry_price!=null?"$"+Number(selectedTrade.entry_price).toPrecision(9):"Not recorded"} · Quantity: {selectedTrade.quantity??"—"}</Text><View style={{flexDirection:"row",flexWrap:"wrap",gap:5,marginTop:10}}>{["1m","5m","15m","30m","1h","4h","12h","1d"].map(f=><Pressable key={f} onPress={()=>setTradeTimeframe(f)} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:7,borderWidth:1,borderColor:tradeTimeframe===f?"#9b72ff":"#24435a",backgroundColor:tradeTimeframe===f?"#33245a":"#071827"}}><Text style={{color:"#d9f6ff",fontSize:10,fontWeight:"900"}}>{f}</Text></Pressable>)}</View><Text style={s.scanStatus}>{tradeChartStatus}</Text><View style={{height:170,marginTop:8,borderRadius:10,backgroundColor:"#100d24",borderWidth:1,borderColor:"#49377a",padding:7,overflow:"hidden"}}>{tradeCandles.length?<View style={{height:154,flexDirection:"row",alignItems:"stretch",justifyContent:"space-between",overflow:"hidden"}}>{tradeCandles.slice(-65).map((c,i,visible)=>{const high=Math.max(...visible.map(x=>Number(x.high)),Number(selectedTrade.entry_price||0)),low=Math.min(...visible.map(x=>Number(x.low)),Number(selectedTrade.entry_price||Infinity)),span=high-low||Math.max(Math.abs(high)*.01,1e-12),y=v=>148-((Number(v)-low)/span)*140,top=Math.min(y(c.open),y(c.close)),body=Math.max(2,Math.abs(y(c.open)-y(c.close))),color=Number(c.close)>=Number(c.open)?"#00e6a0":"#ff5575";return <View key={String(c.time||i)} style={{flex:1,position:"relative",height:150}}><View style={{position:"absolute",left:"48%",top:y(c.high),height:Math.max(1,y(c.low)-y(c.high)),width:1.2,backgroundColor:color}}/><View style={{position:"absolute",left:"20%",top,height:body,width:"60%",backgroundColor:color}}/></View>})}</View>:<Text style={[s.mutedSmall,{textAlign:"center",marginTop:55}]}>{tradeChartStatus||"Waiting for candles…"}</Text>}{Number(selectedTrade.entry_price)>0&&tradeCandles.length>0&&(()=>{const visible=tradeCandles.slice(-65),entry=Number(selectedTrade.entry_price),hi=Math.max(...visible.map(x=>Number(x.high)),entry),lo=Math.min(...visible.map(x=>Number(x.low)),entry),top=7+(1-(entry-lo)/(hi-lo||1))*140;return <View pointerEvents="none" style={{position:"absolute",left:8,right:8,top,borderTopWidth:1,borderStyle:"dashed",borderColor:"#ffcc66"}}/>})()}</View><Text style={s.mutedSmall}>Gold dashed line marks the recorded execution entry. Exit {selectedTrade.exit_price!=null?"$"+Number(selectedTrade.exit_price).toPrecision(9):"still open"} · P/L {selectedTrade.pnl_usd!=null?"$"+Number(selectedTrade.pnl_usd).toFixed(2):"not realised"}.</Text></View>}
+  {selectedTrade&&<View style={{marginTop:14,padding:12,borderRadius:13,borderWidth:1,borderColor:"#49377a",backgroundColor:"#0d0916"}}><View style={{flexDirection:"row",alignItems:"center"}}><View style={{flex:1}}><Text style={s.h2}>{selectedTrade.symbol||selectedTrade.name||"TRADE CHART"}</Text><Text style={s.mutedSmall}>{selectedTrade.chain_id||selectedTrade.chainId} · {String(selectedTrade.status||"").toUpperCase()}</Text></View><Pressable onPress={()=>setSelectedTrade(null)}><Text style={{color:"#b8d8ff",fontWeight:"900"}}>CLOSE ✕</Text></Pressable></View><Text style={s.mutedSmall}>Recorded entry: {selectedTrade.entry_price!=null?"$"+Number(selectedTrade.entry_price).toPrecision(9):"Not recorded"} · Quantity: {selectedTrade.quantity??"—"}</Text><View style={{flexDirection:"row",flexWrap:"wrap",gap:5,marginTop:10}}>{["1m","5m","15m","30m","1h","4h","12h","1d"].map(f=><Pressable key={f} onPress={()=>setTradeTimeframe(f)} style={{paddingVertical:7,paddingHorizontal:10,borderRadius:7,borderWidth:1,borderColor:tradeTimeframe===f?"#9b72ff":"#3a2a57",backgroundColor:tradeTimeframe===f?"#33245a":"#140f22"}}><Text style={{color:"#d9f6ff",fontSize:10,fontWeight:"900"}}>{f}</Text></Pressable>)}</View><Text style={s.scanStatus}>{tradeChartStatus}</Text><CandleChart candles={tradeCandles} count={65} entryPrice={selectedTrade.entry_price} emptyText={tradeChartStatus||"Waiting for candles…"}/><Text style={s.mutedSmall}>Gold line marks the recorded execution entry. Exit {selectedTrade.exit_price!=null?"$"+Number(selectedTrade.exit_price).toPrecision(9):"still open"} · P/L {selectedTrade.pnl_usd!=null?"$"+Number(selectedTrade.pnl_usd).toFixed(2):"not realised"}.</Text></View>}
   {selectedTrade&&selectedTrade.status==="OPEN"&&selectedTrade.side==="BUY"&&<AlertLevels key={selectedTrade.id} authToken={authToken} paid={paid} trade={selectedTrade}/>}
   <Text style={s.section}>AUTOMATION SAFETY</Text>
   {["You approve every transaction before it is signed","Server checks user risk limits before each BUY order","SELL remains available to reduce exposure","Unattended background execution is disabled"].map(x=><View style={s.row} key={x}><Text style={s.check}>◈</Text><Text style={s.feature}>{x}</Text></View>)}
@@ -1364,32 +1339,33 @@ async function refreshSpiderWallet(){
   <CommandOrb identity={assistantIdentity} avatar={assistantAvatar} listening={assistantListening} busy={assistantBusy} speaking={assistantSpeaking}/>
   <Text style={s.section}>CHOOSE YOUR INTELLIGENCE</Text>
   <View style={{flexDirection:"row",flexWrap:"wrap",gap:7}}>
-   {[["HUNTX_NEURAL","HUNTX NEURAL"],["JARVIS","JARVIS-INSPIRED"],["OVERLORD","OVERLORD / ULTRON-INSPIRED"]].map(([key,label])=><Pressable key={key} onPress={()=>setAssistantPersona(key)} style={{flexGrow:1,padding:10,borderRadius:10,borderWidth:1,borderColor:assistantIdentity===key?"#8b5cf6":"#29415a",backgroundColor:assistantIdentity===key?"#2b1c4b":"#071827"}}><Text style={{color:"#eaf8ff",fontSize:9,fontWeight:"900",textAlign:"center"}}>{label}</Text></Pressable>)}
+   {[["HUNTX_NEURAL","HUNTX NEURAL"],["JARVIS","JARVIS-INSPIRED"],["OVERLORD","OVERLORD / ULTRON-INSPIRED"]].map(([key,label])=><Pressable key={key} onPress={()=>setAssistantPersona(key)} style={{flexGrow:1,padding:10,borderRadius:10,borderWidth:1,borderColor:assistantIdentity===key?"#8b5cf6":"#3a2a57",backgroundColor:assistantIdentity===key?"#2b1c4b":"#140f22"}}><Text style={{color:"#eaf8ff",fontSize:9,fontWeight:"900",textAlign:"center"}}>{label}</Text></Pressable>)}
   </View>
   <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",marginTop:14}}>
    <Text style={s.statusEyebrow}>AVATAR INTERFACE</Text><View style={{flexDirection:"row",gap:6}}>
-    {["orb","face"].map(v=><Pressable key={v} onPress={()=>{setAssistantAvatar(v);AsyncStorage.setItem("huntx_assistant_preferences_v1",JSON.stringify({identity:assistantIdentity,language:assistantLanguage,avatar:v,voiceOutput:assistantVoiceOutput})).catch(()=>{});}} style={{paddingVertical:7,paddingHorizontal:12,borderRadius:8,borderWidth:1,borderColor:assistantAvatar===v?"#22d3ee":"#29415a",backgroundColor:assistantAvatar===v?"#0b3446":"#071827"}}><Text style={{color:"#dffaff",fontSize:9,fontWeight:"900"}}>{v.toUpperCase()}</Text></Pressable>)}
+    {["orb","face"].map(v=><Pressable key={v} onPress={()=>{setAssistantAvatar(v);AsyncStorage.setItem("huntx_assistant_preferences_v1",JSON.stringify({identity:assistantIdentity,language:assistantLanguage,avatar:v,voiceOutput:assistantVoiceOutput})).catch(()=>{});}} style={{paddingVertical:7,paddingHorizontal:12,borderRadius:8,borderWidth:1,borderColor:assistantAvatar===v?"#22d3ee":"#3a2a57",backgroundColor:assistantAvatar===v?"#0b3446":"#140f22"}}><Text style={{color:"#dffaff",fontSize:9,fontWeight:"900"}}>{v.toUpperCase()}</Text></Pressable>)}
    </View>
   </View>
   <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",marginTop:14}}>
    <Text style={s.statusEyebrow}>VOICE COMMAND LANGUAGE</Text><View style={{flexDirection:"row",gap:6}}>
-    {[["en","EN"],["fr","FR"],["ar","AR"]].map(([v,label])=><Pressable key={v} onPress={()=>setAssistantLang(v)} style={{paddingVertical:7,paddingHorizontal:12,borderRadius:8,borderWidth:1,borderColor:assistantLanguage===v?"#8b5cf6":"#29415a",backgroundColor:assistantLanguage===v?"#2b1c4b":"#071827"}}><Text style={{color:"#dffaff",fontSize:9,fontWeight:"900"}}>{label}</Text></Pressable>)}
+    {[["en","EN"],["fr","FR"],["ar","AR"]].map(([v,label])=><Pressable key={v} onPress={()=>setAssistantLang(v)} style={{paddingVertical:7,paddingHorizontal:12,borderRadius:8,borderWidth:1,borderColor:assistantLanguage===v?"#8b5cf6":"#3a2a57",backgroundColor:assistantLanguage===v?"#2b1c4b":"#140f22"}}><Text style={{color:"#dffaff",fontSize:9,fontWeight:"900"}}>{label}</Text></Pressable>)}
    </View>
   </View>
-  <Pressable onPress={()=>setAssistantVoiceOutput(v=>{const next=!v;AsyncStorage.setItem("huntx_assistant_preferences_v1",JSON.stringify({identity:assistantIdentity,language:assistantLanguage,avatar:assistantAvatar,voiceOutput:next})).catch(()=>{});return next;})} style={{alignSelf:"flex-start",marginTop:12,paddingVertical:7,paddingHorizontal:10,borderRadius:8,borderWidth:1,borderColor:"#29415a"}}><Text style={{color:"#b8d8ff",fontSize:9,fontWeight:"900"}}>{assistantVoiceOutput?"VOICE REPLIES · ON":"VOICE REPLIES · OFF"}</Text></Pressable>
+  <Pressable onPress={()=>setAssistantVoiceOutput(v=>{const next=!v;AsyncStorage.setItem("huntx_assistant_preferences_v1",JSON.stringify({identity:assistantIdentity,language:assistantLanguage,avatar:assistantAvatar,voiceOutput:next})).catch(()=>{});return next;})} style={{alignSelf:"flex-start",marginTop:12,paddingVertical:7,paddingHorizontal:10,borderRadius:8,borderWidth:1,borderColor:"#3a2a57"}}><Text style={{color:"#b8d8ff",fontSize:9,fontWeight:"900"}}>{assistantVoiceOutput?"VOICE REPLIES · ON":"VOICE REPLIES · OFF"}</Text></Pressable>
   <Text style={s.scanStatus}>{assistantStatus}</Text>
   <View style={{flexDirection:"row",flexWrap:"wrap",gap:6,marginBottom:8}}>
    <Pressable disabled={assistantBusy} onPress={newChatSession} style={{padding:8,borderRadius:8,borderWidth:1,borderColor:"#8b5cf6"}}><Text style={s.feature}>+ NEW CHAT</Text></Pressable>
-   {chatSessions.slice(0,6).map(c=><Pressable key={c.id} disabled={assistantBusy} onPress={()=>openChatSession(c.id)} style={{padding:8,borderRadius:8,borderWidth:1,borderColor:chatSessionId===c.id?"#22d3ee":"#29415a",maxWidth:150}}><Text numberOfLines={1} style={s.mutedSmall}>{c.title}</Text></Pressable>)}
+   {chatSessions.slice(0,6).map(c=><Pressable key={c.id} disabled={assistantBusy} onPress={()=>openChatSession(c.id)} style={{padding:8,borderRadius:8,borderWidth:1,borderColor:chatSessionId===c.id?"#22d3ee":"#3a2a57",maxWidth:150}}><Text numberOfLines={1} style={s.mutedSmall}>{c.title}</Text></Pressable>)}
    {!!chatSessionId&&<Pressable disabled={assistantBusy} onPress={deleteChatSession} style={{padding:8}}><Text style={{color:"#fb7185",fontSize:10,fontWeight:"900"}}>DELETE CHAT</Text></Pressable>}
   </View>
-  <ScrollView nestedScrollEnabled style={{maxHeight:310,borderWidth:1,borderColor:"#263858",borderRadius:12,padding:9,backgroundColor:"#050b17"}} contentContainerStyle={{gap:10}}>
-   {assistantMessages.map((m,i)=><View key={i} style={{alignSelf:m.role==="user"?"flex-end":"stretch",maxWidth:"94%",padding:11,borderRadius:12,backgroundColor:m.role==="user"?"#252047":"#0a1c2b",borderWidth:1,borderColor:m.role==="user"?"#7255c9":"#1c5063"}}>
+  <ScrollView nestedScrollEnabled style={{maxHeight:310,borderWidth:1,borderColor:"#35264f",borderRadius:12,padding:9,backgroundColor:"#0d0916"}} contentContainerStyle={{gap:10}}>
+   {!assistantMessages.length&&<Text style={s.mutedSmall}>No messages yet. Type a command or tap VOICE.</Text>}
+   {assistantMessages.map((m,i)=><View key={i} style={{alignSelf:m.role==="user"?"flex-end":"stretch",maxWidth:"94%",padding:11,borderRadius:12,backgroundColor:m.role==="user"?"#252047":"#121024",borderWidth:1,borderColor:m.role==="user"?"#7255c9":"#3d3a6b"}}>
     <Text style={{color:m.role==="user"?"#e9ddff":"#d9f7ff",fontSize:12,lineHeight:18}}>{m.text||"…"}</Text>
     {m.role==="assistant"&&!!m.mode&&<Text style={{color:m.mode==="AI"?"#82a9bf":"#fbbf24",fontSize:10,fontWeight:"900",marginTop:6}}>{m.mode==="AI"?"AI REPLY":m.mode==="INCOMPLETE"?"INCOMPLETE AI REPLY":m.mode==="ERROR"?"ERROR MESSAGE · NOT AI":"BUILT-IN REPLY · NOT AI"}</Text>}
    </View>)}
   </ScrollView>
-  <TextInput value={assistantInput} onChangeText={setAssistantInput} placeholder="Ask for a market briefing, new launches, token risk or wallet analysis…" placeholderTextColor="#68839a" multiline style={[s.input,{minHeight:82,textAlignVertical:"top",marginTop:12}]}/>
+  <TextInput value={assistantInput} onChangeText={setAssistantInput} placeholder="Ask for a market briefing, new launches, token risk or wallet analysis…" placeholderTextColor="#776e90" multiline style={[s.input,{minHeight:82,textAlignVertical:"top",marginTop:12}]}/>
   <View style={{flexDirection:"row",gap:8}}>
    <Pressable disabled={assistantBusy} onPress={assistantListening?stopAssistantVoice:startAssistantVoice} style={{flex:1,padding:13,borderRadius:10,alignItems:"center",backgroundColor:assistantListening?"#6d263e":"#0c3b50",borderWidth:1,borderColor:assistantListening?"#fb7185":"#22d3ee"}}><Text style={{color:"#eaf8ff",fontWeight:"900",fontSize:10}}>{assistantListening?"STOP MIC":"🎙 VOICE"}</Text></Pressable>
    <Pressable disabled={assistantBusy||!assistantInput.trim()} onPress={()=>sendAssistantMessage()} style={{flex:2,padding:13,borderRadius:10,alignItems:"center",backgroundColor:assistantBusy?"#3a3150":"#9b72ff"}}><Text style={{color:"#06101b",fontWeight:"900",fontSize:10}}>{assistantBusy?"PROCESSING…":"SEND COMMAND"}</Text></Pressable>
@@ -1401,7 +1377,7 @@ async function refreshSpiderWallet(){
  <View style={s.hero}>
   <Text style={s.h2}>HUNTX ACCOUNT</Text>
   <Text style={s.muted}>{authUser?"Signed in as "+(authUser.email||"HUNTX member"):"Sign in or create an account to start your research trial and sync your access."}</Text>
-  {trial&&!paid&&<View style={[s.statusPanel,{marginTop:12,borderColor:"#7c5ce7"}]}><Text style={s.statusEyebrow}>YOUR 10-DAY TRIAL · DAILY SIGNALS</Text><Text style={s.statusTitle}>10:00 AM + 7:00 PM LOCAL TIME</Text><Text style={s.mutedSmall}>Two daily high-priority market-signal slots. HUNTX uses your device time zone and only shows real, liquid, unflagged technical setups. A slot may remain empty when no setup qualifies.</Text><Text style={s.scanStatus}>{trialSignalStatus}</Text>{trialRecommendations.map(item=><View key={item.slot} style={{paddingVertical:8,borderBottomWidth:1,borderBottomColor:"#26354d"}}><Text style={s.feature}>{item.slot} · {item.signal?.symbol||"No qualifying signal"}</Text><Text style={s.mutedSmall}>{item.signal?String(item.signal.setup||"").replace("_"," ")+" · "+String(item.signal.timeframe||"1h")+" · Liquidity $"+Number(item.signal.liquidityUsd||0).toLocaleString():"No verified high-priority setup was available at the last check."}</Text></View>)}</View>}
+  {trial&&!paid&&<View style={[s.statusPanel,{marginTop:12,borderColor:"#7c5ce7"}]}><Text style={s.statusEyebrow}>YOUR 10-DAY TRIAL · DAILY SIGNALS</Text><Text style={s.statusTitle}>10:00 AM + 7:00 PM LOCAL TIME</Text><Text style={s.mutedSmall}>Two daily high-priority market-signal slots. HUNTX uses your device time zone and only shows real, liquid, unflagged technical setups. A slot may remain empty when no setup qualifies.</Text><Text style={s.scanStatus}>{trialSignalStatus}</Text>{trialRecommendations.map(item=><View key={item.slot} style={{paddingVertical:8,borderBottomWidth:1,borderBottomColor:"#2c2145"}}><Text style={s.feature}>{item.slot} · {item.signal?.symbol||"No qualifying signal"}</Text><Text style={s.mutedSmall}>{item.signal?String(item.signal.setup||"").replace("_"," ")+" · "+String(item.signal.timeframe||"1h")+" · Liquidity $"+Number(item.signal.liquidityUsd||0).toLocaleString():"No verified high-priority setup was available at the last check."}</Text></View>)}</View>}
   <View style={s.statusPanel}><Text style={s.statusEyebrow}>ACCOUNT ACCESS</Text><Text style={s.statusTitle}>{authStatus}</Text><Text style={s.mutedSmall}>{paid?"All standard and premium features are enabled.":trial?"Your 10-day trial includes discovery, research, portfolio tools and two daily high-priority signal recommendations at 10:00 AM and 7:00 PM in your local time zone. Full signal feed and trading remain premium.":"Sign in to check your account entitlement."}</Text></View>
   <Pressable style={s.button} onPress={()=>{setAuthUrl("https://huntx-ai-visual-preview.onrender.com/auth.html");setAuthOpen(true)}}><Text style={s.btnText}>{authUser?"MANAGE ACCOUNT / SIGN OUT":"SIGN IN / CREATE ACCOUNT"}</Text></Pressable>
   <SubscriptionControls authToken={authToken} paid={paid}/>
@@ -1536,84 +1512,26 @@ export default function App() {
  );
 }
 
-const spider=StyleSheet.create({
- container:{width:100,height:94,alignItems:"center",justifyContent:"center"},
- legAssembly:{position:"absolute",left:20,top:43,width:60,height:8,justifyContent:"center"},
- upperLeg:{position:"absolute",left:29,top:2,width:20,height:3,borderRadius:3,backgroundColor:"#29203c",shadowColor:"#08050f",shadowOpacity:.75,shadowRadius:2,elevation:2},
- kneeJoint:{position:"absolute",left:46,top:0,width:7,height:7,borderRadius:4,backgroundColor:"#604b83",borderWidth:1,borderColor:"#10091c",zIndex:2},
- lowerLeg:{position:"absolute",left:49,top:2,width:20,height:2.5,borderRadius:3,backgroundColor:"#39304e",transformOrigin:"left center"},
- foot:{position:"absolute",left:66,top:0,width:5,height:5,borderRadius:3,backgroundColor:"#211833"},
- body:{position:"absolute",width:54,height:48,alignItems:"center",justifyContent:"center",zIndex:5},
- abdomenOuter:{position:"absolute",left:5,top:13,width:34,height:27,borderRadius:18,backgroundColor:"#0b0812",borderWidth:1.5,borderColor:"#58476f",shadowColor:"#000000",shadowOpacity:.9,shadowRadius:5,elevation:5,transform:[{rotate:"-18deg"}]},
- hourglassTop:{position:"absolute",left:12,top:4,width:0,height:0,borderLeftWidth:5,borderRightWidth:5,borderBottomWidth:8,borderLeftColor:"transparent",borderRightColor:"transparent",borderBottomColor:"#9b72ff"},
- hourglassBottom:{position:"absolute",left:12,top:12,width:0,height:0,borderLeftWidth:5,borderRightWidth:5,borderTopWidth:8,borderLeftColor:"transparent",borderRightColor:"transparent",borderTopColor:"#9b72ff"},
- abdomenInner:{position:"absolute",left:5,top:4,width:23,height:17,borderRadius:12,backgroundColor:"#221832",borderWidth:1,borderColor:"#6c5789"},
- abdomenGlint:{position:"absolute",left:8,top:5,width:11,height:4,borderRadius:5,backgroundColor:"#b8d8ff",opacity:.42},
- waist:{position:"absolute",left:33,top:22,width:10,height:9,borderRadius:6,backgroundColor:"#221832",borderWidth:1,borderColor:"#6c5789"},
- head:{position:"absolute",left:37,top:11,width:18,height:19,borderRadius:10,backgroundColor:"#100b1b",borderWidth:1.5,borderColor:"#604b83",shadowColor:"#000000",shadowOpacity:.85,shadowRadius:4,elevation:4},
- headShine:{position:"absolute",left:3,top:2,width:8,height:4,borderRadius:5,backgroundColor:"#c6b4e8",opacity:.45},
- eyeRow:{position:"absolute",left:3,top:8,flexDirection:"row",gap:4},
- eye:{width:3,height:3,borderRadius:2,backgroundColor:"#9aeaff",shadowColor:"#8b5cf6",shadowOpacity:1,shadowRadius:3},
- cheliceraLeft:{position:"absolute",left:39,top:28,width:3,height:7,borderRadius:3,backgroundColor:"#28203a",transform:[{rotate:"20deg"}]},
- cheliceraRight:{position:"absolute",left:49,top:28,width:3,height:7,borderRadius:3,backgroundColor:"#9aeaff",transform:[{rotate:"-20deg"}]},
- shadow:{position:"absolute",left:24,top:72,width:52,height:10,borderRadius:30,backgroundColor:"#03020a",opacity:.55}
-});
-
 const s=StyleSheet.create({
- root:{flex:1,width:"100%",backgroundColor:"#080611",overflow:"hidden"},
  pageKicker:{color:"#9AEAFF",fontSize:9,fontWeight:"900",letterSpacing:2,marginTop:8,marginBottom:10},
- bottomNav:{height:72,flexGrow:0,backgroundColor:"#100B1D",borderTopWidth:1,borderTopColor:"#38245F",paddingTop:7,paddingBottom:Platform.OS==="ios"?18:7},
- navItem:{width:68,minWidth:68,height:52,alignItems:"center",justifyContent:"center",gap:3,borderRadius:13,marginHorizontal:1},
- navItemActive:{backgroundColor:"#29184A",borderWidth:1,borderColor:"#9B72FF"},
- navGlyph:{color:"#8D83A8",fontSize:17,fontWeight:"900"},
- navLabel:{color:"#A89DBD",fontSize:8,fontWeight:"900",letterSpacing:.2},
  navTextActive:{color:"#9AEAFF"},
- statusPanel:{padding:15,marginTop:18,borderRadius:16,borderWidth:1,borderColor:"#49336F",backgroundColor:"#151024"},
- statusEyebrow:{color:"#7b9bb2",fontSize:9,fontWeight:"900",letterSpacing:1.5},
- statusTitle:{color:"#ffc16a",fontSize:18,fontWeight:"900",marginTop:7,marginBottom:7},
- pad:{padding:16,paddingBottom:40,width:"100%",alignSelf:"stretch"},
+ statusEyebrow:{color:"#9a90b4",fontSize:9,fontWeight:"900",letterSpacing:1.5},
+ statusTitle:{color:"#9aeaff",fontSize:18,fontWeight:"900",marginTop:7,marginBottom:7},
  brandRow:{flexDirection:"row",alignItems:"center",gap:12,marginBottom:4},
  appMark:{width:38,height:38,borderRadius:12},
  logo:{fontSize:24,fontWeight:"900",color:"#f4fbff",letterSpacing:2},
  sub:{color:"#7891a9",fontSize:10,letterSpacing:2,marginBottom:4},
- hero:{width:"100%",minWidth:0,alignSelf:"stretch",backgroundColor:"#151024",borderColor:"#38245F",borderWidth:1,borderRadius:22,padding:17,marginBottom:18,overflow:"hidden"},
- h1:{fontSize:27,fontWeight:"900",color:"#F8F5FF",marginBottom:9,letterSpacing:-.4},
- muted:{color:"#B5ACC9",lineHeight:21},
- radar:{height:350,backgroundColor:"#020307",borderRadius:8,marginTop:18,overflow:"hidden",position:"relative",borderWidth:1,borderColor:"#18243a"},
- sourcePage:{position:"absolute",left:5,right:5,top:5,bottom:23,opacity:.98},
- sourceLine:{color:"#9b9baa",fontSize:7,lineHeight:17,fontFamily:"monospace",borderBottomWidth:1,borderBottomColor:"#24202d66"},
- sourceHot:{color:"#ffd5fa",backgroundColor:"#852273"},
- sourceBlue:{color:"#c4e6ff",backgroundColor:"#164b88"},
- sourceViolet:{color:"#e0c6ff",backgroundColor:"#53258a"},
- sourceOrange:{color:"#ffe0c4",backgroundColor:"#8a4526"},
- webThread:{position:"absolute",height:1,transformOrigin:"left center"},
- webNode:{position:"absolute",width:4,height:4,marginLeft:-2,marginTop:-2,borderWidth:1,borderRadius:3},
- textHighlight:{position:"absolute",height:5,opacity:.38,borderWidth:1,borderColor:"#e9aaff"},
- spiderTrace:{position:"absolute",left:0,top:0,width:23,height:22,zIndex:6},
- scanBeam:{position:"absolute",left:0,top:30,width:170,height:2,backgroundColor:"#f02ad8",opacity:.9,shadowColor:"#f02ad8",shadowOpacity:1,shadowRadius:8},
  scan:{position:"absolute",bottom:9,left:0,right:0,textAlign:"center",color:"#b8d8ff",fontSize:9,letterSpacing:1.3},
- section:{color:"#9AEAFF",fontWeight:"900",letterSpacing:1.5,marginTop:20,marginBottom:11},
  row:{flexDirection:"row",alignItems:"center",paddingVertical:14,borderBottomColor:"#302449",borderBottomWidth:1},
  check:{color:"#9AEAFF",fontSize:18,width:28},
- input:{color:"#F8F5FF",backgroundColor:"#100B1D",borderColor:"#49336F",borderWidth:1,borderRadius:13,padding:13,marginTop:12,marginBottom:10},
  searchRow:{width:"100%",minWidth:0,flexDirection:"row",alignItems:"center",gap:8,marginTop:12},
- scanButton:{backgroundColor:"#8B5CF6",paddingHorizontal:17,paddingVertical:14,borderRadius:13,borderWidth:1,borderColor:"#B69AFF",shadowColor:"#8B5CF6",shadowOpacity:.28,shadowRadius:8,elevation:3},
  walletStats:{width:"100%",minWidth:0,flexDirection:"row",gap:6,marginTop:14},
- walletStat:{flex:1,backgroundColor:"#151024",borderColor:"#49336F",borderWidth:1,borderRadius:13,padding:11},
  walletStatValue:{color:"#dffaff",fontSize:18,fontWeight:"900"},
- scanStatus:{color:"#b8d8ff",fontSize:10,letterSpacing:1,marginTop:12,marginBottom:8},
- tokenRow:{flexDirection:"row",alignItems:"center",gap:10,paddingVertical:10,borderBottomColor:"#172d40",borderBottomWidth:1},
- tokenLogo:{width:38,height:38,borderRadius:19,backgroundColor:"#10283b",alignItems:"center",justifyContent:"center"},
- mutedSmall:{color:"#7894aa",fontSize:10,marginTop:3},
+ tokenLogo:{width:38,height:38,borderRadius:19,backgroundColor:"#1c1430",alignItems:"center",justifyContent:"center"},
+ mutedSmall:{color:"#8f86a8",fontSize:10,marginTop:3},
  feature:{color:"#e8f1fa",fontWeight:"600",flex:1},
  status:{color:"#6c91a9",fontSize:9,fontWeight:"800"},
- lock:{padding:16,backgroundColor:"#21141a",borderRadius:14,marginTop:12},
- h2:{color:"#fff",fontSize:19,fontWeight:"bold",marginBottom:5},
- button:{backgroundColor:"#9b72ff",padding:16,borderRadius:12,alignItems:"center",marginTop:24},
- btnText:{color:"#06101b",fontWeight:"900"},
  foot:{color:"#637b91",fontSize:11,lineHeight:17,marginTop:20},
- brandHeader:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:10,marginBottom:8},
- aiHeaderButton:{minWidth:86,paddingHorizontal:12,paddingVertical:10,borderRadius:14,backgroundColor:"#21143b",borderWidth:1,borderColor:"#8B5CF6",alignItems:"center",justifyContent:"center"},
  aiHeaderGlyph:{color:"#9AEAFF",fontSize:17,fontWeight:"900"},
  aiHeaderLabel:{color:"#E9D5FF",fontSize:8,fontWeight:"900",letterSpacing:1},
  bottomNavContent:{alignItems:"center",paddingHorizontal:8,gap:5},
@@ -1626,8 +1544,8 @@ const s=StyleSheet.create({
  liveDot:{width:6,height:6,borderRadius:4,backgroundColor:"#64e6d2"},
  liveBadgeText:{color:"#a9e9f5",fontSize:8,fontWeight:"900",letterSpacing:1},
  root:{flex:1,width:"100%",backgroundColor:"#07050d",overflow:"hidden"},
- bottomNav:{height:78,flexGrow:0,backgroundColor:"#0c0913",borderTopWidth:1,borderTopColor:"#30204b",paddingTop:8,paddingBottom:Platform.OS==="ios"?19:8},
- navItem:{width:72,minWidth:72,height:54,alignItems:"center",justifyContent:"center",gap:4,borderRadius:15,marginHorizontal:1},
+ bottomNav:{height:70,flexGrow:0,backgroundColor:"#0c0913",borderTopWidth:1,borderTopColor:"#30204b",paddingTop:8,paddingBottom:Platform.OS==="ios"?19:8},
+ navItem:{width:64,minWidth:64,height:50,alignItems:"center",justifyContent:"center",gap:4,borderRadius:15,marginHorizontal:1},
  navItemActive:{backgroundColor:"#24163c",borderWidth:1,borderColor:"#9b72ff"},
  navGlyph:{color:"#746d87",fontSize:18,fontWeight:"900"},
  navLabel:{color:"#8f879f",fontSize:8,fontWeight:"900",letterSpacing:.25},
@@ -1648,9 +1566,11 @@ const s=StyleSheet.create({
  walletStat:{flex:1,backgroundColor:"#120d1d",borderColor:"#3b2855",borderWidth:1,borderRadius:14,padding:12},
  scanStatus:{color:"#a9d9ef",fontSize:10,letterSpacing:1,marginTop:12,marginBottom:8},
  lock:{padding:16,backgroundColor:"#21141a",borderRadius:16,marginTop:12,borderWidth:1,borderColor:"#5b3047"},
+ quickTile:{flexGrow:1,flexBasis:"45%",flexDirection:"row",alignItems:"center",gap:9,paddingVertical:13,paddingHorizontal:12,borderRadius:13,backgroundColor:"#1b1230",borderWidth:1,borderColor:"#7752bb"},
+ quickGlyph:{color:"#9aeaff",fontSize:17,fontWeight:"900"},
+ quickLabel:{color:"#f1ebff",fontSize:10,fontWeight:"900",letterSpacing:.8},
+ spiderWalletCard:{borderColor:"#a78bfa",borderWidth:1.5,backgroundColor:"#1a0f33",shadowColor:"#8b5cf6",shadowOpacity:.5,shadowRadius:14,elevation:6},
  homeWelcome:{width:"100%",padding:17,marginBottom:17,borderRadius:24,backgroundColor:"#130d20",borderWidth:1,borderColor:"#56377d",overflow:"hidden"},
- homeWelcomeTop:{flexDirection:"row",alignItems:"center",gap:12,minHeight:116},
- spiderStage:{width:112,height:112,borderRadius:58,alignItems:"center",justifyContent:"center",backgroundColor:"#1d1232",borderWidth:1,borderColor:"#7652ad",shadowColor:"#8b5cf6",shadowOpacity:.35,shadowRadius:18,elevation:5},
  homeHeroEyebrow:{color:"#9aeaff",fontSize:8,fontWeight:"900",letterSpacing:1.3},
  homeHeroTitle:{color:"#fbf8ff",fontSize:25,fontWeight:"900",letterSpacing:-.7,marginTop:7},
  homeHeroCopy:{color:"#a89bbd",fontSize:11,lineHeight:16,marginTop:5},
@@ -1658,7 +1578,5 @@ const s=StyleSheet.create({
  homeMetric:{flex:1,padding:10,borderRadius:13,backgroundColor:"#0b0813",borderWidth:1,borderColor:"#332349"},
  homeMetricValue:{color:"#d9c7ff",fontSize:17,fontWeight:"900"},
  homeMetricLabel:{color:"#887c9f",fontSize:7,fontWeight:"900",letterSpacing:.8,marginTop:4},
- homeOpenButton:{alignItems:"center",justifyContent:"center",paddingVertical:13,marginTop:12,borderRadius:13,backgroundColor:"#8b5cf6",borderWidth:1,borderColor:"#b69aff"},
- homeOpenButtonText:{color:"#0b0713",fontSize:10,fontWeight:"900",letterSpacing:.8}
 
 });
