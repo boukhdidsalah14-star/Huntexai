@@ -323,6 +323,12 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  const [spiderWalletBusy,setSpiderWalletBusy]=useState(false);
  const [spiderWalletStatus,setSpiderWalletStatus]=useState("SPIDER WALLET NOT CREATED ON THIS DEVICE");
  const [spiderWalletShowKey,setSpiderWalletShowKey]=useState(false);
+ const [spiderWalletData,setSpiderWalletData]=useState(null);
+ const [spiderTradeMint,setSpiderTradeMint]=useState("");
+ const [spiderTradeUsd,setSpiderTradeUsd]=useState("");
+ const [spiderTradeTokenAmount,setSpiderTradeTokenAmount]=useState("");
+ const [spiderTradeBusy,setSpiderTradeBusy]=useState(false);
+ const [spiderTradeStatus,setSpiderTradeStatus]=useState("SPIDER WALLET SWAPS REQUIRE PREMIUM ACCESS AND A CONFIGURED JUPITER API KEY.");
  const [portfolio,setPortfolio]=useState([]);
  const [portfolioSymbol,setPortfolioSymbol]=useState("");
  const [portfolioAmount,setPortfolioAmount]=useState("");
@@ -742,8 +748,51 @@ useEffect(()=>{const subscription=AppState.addEventListener("change",state=>{if(
 }
 async function refreshSpiderWallet(){
    if(!spiderWalletAddress)return;setSpiderWalletBusy(true);setSpiderWalletStatus("READING SPIDER WALLET ON SOLANA…");
-   try{const response=await fetch(API+"/wallet/solana/"+encodeURIComponent(spiderWalletAddress),{headers:{Accept:"application/json"},cache:"no-store"});const data=await response.json();if(!response.ok)throw new Error(data.detail||"Balance lookup unavailable");setSpiderWalletBalance(Number(data.solBalance||0));setSpiderWalletStatus("LIVE PUBLIC-CHAIN BALANCE · "+(data.dataState||"DATA RETURNED"));}
+   try{const response=await fetch(API+"/wallet/solana/"+encodeURIComponent(spiderWalletAddress),{headers:{Accept:"application/json"},cache:"no-store"});const data=await response.json();if(!response.ok)throw new Error(data.detail||"Balance lookup unavailable");setSpiderWalletBalance(Number(data.solBalance||0));setSpiderWalletData(data);setSpiderWalletStatus("LIVE PUBLIC-CHAIN BALANCE · "+(data.dataState||"DATA RETURNED"));}
    catch(error){setSpiderWalletStatus(String(error.message||"Could not refresh Spider Wallet balance."));}finally{setSpiderWalletBusy(false);}
+ }
+ async function executeSpiderWalletSwap(side){
+   if(!paid||!authToken){setSpiderTradeStatus("Premium account access is required. No transaction was created.");return;}
+   if(!spiderWalletSecret||!spiderWalletAddress){setSpiderTradeStatus("Create or restore Spider Wallet on this device first.");return;}
+   if(!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(spiderTradeMint.trim())){setSpiderTradeStatus("Enter a valid Solana token mint.");return;}
+   if(side==="BUY"&&(!(Number(spiderTradeUsd)>0)||!Number.isFinite(Number(spiderTradeUsd)))){setSpiderTradeStatus("Enter a positive USD amount for this BUY.");return;}
+   if(side==="BUY"&&maxTradeUsd!=null&&Number(spiderTradeUsd)>maxTradeUsd){setSpiderTradeStatus("BUY blocked: amount exceeds your saved maximum per trade.");return;}
+   if(side==="BUY"&&maxTradeUsd==null){setSpiderTradeStatus("Set and save your four risk limits before buying.");return;}
+   if(side==="SELL"&&(!(Number(spiderTradeTokenAmount)>0)||!Number.isFinite(Number(spiderTradeTokenAmount)))){setSpiderTradeStatus("Enter a positive token amount to sell.");return;}
+   setSpiderTradeBusy(true);let requestId="";let submitted=false;
+   try{
+     if(biometricEnabled&&!(await onConfirmIdentity()))throw new Error("Device verification was not completed.");
+     const headers={Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"};
+     const response=await fetch(API+"/me/trading/order",{method:"POST",headers,body:JSON.stringify({wallet_address:spiderWalletAddress,token_mint:spiderTradeMint.trim(),side,amount_usd:side==="BUY"?Number(spiderTradeUsd):undefined,token_amount:side==="SELL"?Number(spiderTradeTokenAmount):undefined})});
+     const order=await response.json();if(!response.ok)throw new Error(typeof order.detail==="string"?order.detail:(order.detail?.message||"Jupiter could not prepare the Spider Wallet swap."));
+     if(!order.transaction||!order.request_id)throw new Error("No signable Jupiter transaction was returned.");
+     requestId=order.request_id;
+     const keypair=Keypair.fromSecretKey(Buffer.from(spiderWalletSecret,"base64"));
+     if(keypair.publicKey.toBase58()!==spiderWalletAddress)throw new Error("Spider Wallet key/address mismatch. Nothing was signed.");
+     const tx=VersionedTransaction.deserialize(Buffer.from(order.transaction,"base64"));
+     tx.sign([keypair]);
+     const signed=Buffer.from(tx.serialize()).toString("base64");
+     setSpiderTradeStatus("Signed locally by Spider Wallet. Submitting the exact quoted transaction…");
+     submitted=true;
+     const execResponse=await fetch(API+"/me/trading/execute",{method:"POST",headers,body:JSON.stringify({request_id:requestId,signed_transaction:signed})});
+     const execution=await execResponse.json();if(!execResponse.ok)throw new Error(typeof execution.detail==="string"?execution.detail:(execution.detail?.message||"Transaction submission failed."));
+     let record=execution.record||{};
+     for(let attempt=0;record.pending&&attempt<10;attempt++){
+       await new Promise(resolve=>setTimeout(resolve,3000));
+       const confirmResponse=await fetch(API+"/me/trading/confirm",{method:"POST",headers,body:JSON.stringify({request_id:requestId,signature:record.tx_signature})});
+       const confirmed=await confirmResponse.json();if(!confirmResponse.ok)throw new Error(typeof confirmed.detail==="string"?confirmed.detail:(confirmed.detail?.message||"Could not verify finality."));
+       record=confirmed;
+     }
+     if(record.pending){setSpiderTradeStatus("SUBMITTED, NOT YET FINAL · "+String(record.tx_signature||"").slice(0,14)+"… Do not repeat this order. Refresh trade history later.");return;}
+     setSpiderTradeStatus("FINALIZED · "+String(record.side||side)+" · "+String(record.tx_signature||execution.execution?.signature||"").slice(0,18)+"…");
+     setSpiderTradeTokenAmount("");
+     await refreshSpiderWallet();
+     await loadTradeHistory(authToken);
+     await sendLocalAlert("Spider Wallet swap confirmed",String(record.side||side)+" transaction finalized on Solana.");
+   }catch(error){
+     if(requestId&&!submitted){try{await fetch(API+"/me/trading/cancel",{method:"POST",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json"},body:JSON.stringify({request_id:requestId})});}catch(cancelError){}}
+     setSpiderTradeStatus(String(error.message||"Spider Wallet swap failed. Check trade history before retrying."));
+   }finally{setSpiderTradeBusy(false);}
  }
  async function analyzeWallet(){
    if(!allowed){setWalletStatus("Your 10-day trial has ended. Subscribe to restore wallet analysis.");return}
@@ -1064,6 +1113,17 @@ async function refreshSpiderWallet(){
     <Text style={s.section}>YOUR SOLANA ADDRESS</Text><Text selectable style={{color:"#e6d8ff",fontSize:12,lineHeight:20,backgroundColor:"#160e2a",borderWidth:1,borderColor:"#6946a5",borderRadius:10,padding:12}}>{spiderWalletAddress}</Text>
     <Pressable style={[s.button,{backgroundColor:"#542c91"}]} onPress={()=>Share.share({message:"My Spider Wallet Solana address: "+spiderWalletAddress})}><Text style={[s.btnText,{color:"#fff"}]}>SHARE RECEIVE ADDRESS</Text></Pressable>
     <Pressable disabled={spiderWalletBusy} style={[s.button,{backgroundColor:"#24183c",marginTop:10}]} onPress={refreshSpiderWallet}><Text style={[s.btnText,{color:"#eadfff"}]}>{spiderWalletBusy?"REFRESHING…":"REFRESH BALANCE"}</Text></Pressable><Text style={s.scanStatus}>{spiderWalletStatus}</Text>
+    <Text style={s.section}>SPIDER WALLET SWAP · SOLANA</Text>
+    <Text style={s.mutedSmall}>These are explicit, user-initiated swaps. Spider Wallet signs locally on this device; HUNTX never receives its private key. Premium access, your saved risk limits and the server's Jupiter configuration are required. Network fees apply.</Text>
+    <TextInput value={spiderTradeMint} onChangeText={setSpiderTradeMint} autoCapitalize="none" autoCorrect={false} placeholder="Solana token mint address" placeholderTextColor="#8b79a8" style={s.input}/>
+    <TextInput value={spiderTradeUsd} onChangeText={setSpiderTradeUsd} keyboardType="decimal-pad" placeholder="BUY amount in USD" placeholderTextColor="#8b79a8" style={s.input}/>
+    <Pressable disabled={spiderTradeBusy} style={[s.button,{backgroundColor:"#6736a5"}]} onPress={()=>Alert.alert("Confirm Spider Wallet BUY","This will sign and submit a real Solana swap from your Spider Wallet. Check the token mint, amount and fee before continuing.",[{text:"CANCEL",style:"cancel"},{text:"SIGN & BUY",onPress:()=>executeSpiderWalletSwap("BUY")}])}><Text style={s.btnText}>{spiderTradeBusy?"PROCESSING…":"SIGN & BUY WITH SPIDER WALLET"}</Text></Pressable>
+    <TextInput value={spiderTradeTokenAmount} onChangeText={setSpiderTradeTokenAmount} keyboardType="decimal-pad" placeholder="SELL token quantity" placeholderTextColor="#8b79a8" style={s.input}/>
+    <Pressable disabled={spiderTradeBusy} style={[s.button,{backgroundColor:"#38234f",marginTop:6}]} onPress={()=>Alert.alert("Confirm Spider Wallet SELL","This will sign and submit a real Solana sale from your Spider Wallet. Check the token mint and quantity before continuing.",[{text:"CANCEL",style:"cancel"},{text:"SIGN & SELL",style:"destructive",onPress:()=>executeSpiderWalletSwap("SELL")}])}><Text style={[s.btnText,{color:"#f2e7ff"}]}>SIGN & SELL WITH SPIDER WALLET</Text></Pressable>
+    <Text style={s.scanStatus}>{spiderTradeStatus}</Text>
+    <Text style={s.section}>TOKEN HOLDINGS · RECENT ACTIVITY</Text>
+    {(spiderWalletData?.tokenHoldings||[]).slice(0,10).map(item=><View key={item.mint} style={s.row}><Text style={s.feature}>{item.symbol||String(item.mint).slice(0,8)+"…"}</Text><Text style={s.status}>{Number(item.amount||0).toLocaleString()}</Text></View>)}
+    {(spiderWalletData?.recentTransactions||[]).slice(0,6).map(item=><View key={item.signature} style={s.row}><Text style={s.feature}>{String(item.signature||"").slice(0,10)}…</Text><Text style={s.status}>{item.success?"CONFIRMED":"FAILED"}</Text></View>)}
     <Text style={s.section}>PRIVATE KEY BACKUP</Text><Text style={s.mutedSmall}>Your private key stays on this device. Back it up offline before funding the wallet. Anyone with this key can control its funds. Never send it to support, chat, or another person.</Text>
     <Pressable onPress={toggleSpiderWalletBackup} style={{padding:13,borderRadius:10,borderWidth:1,borderColor:"#8b65d1",marginTop:10}}><Text style={{color:"#dfcaff",fontWeight:"900",textAlign:"center"}}>{spiderWalletShowKey?"HIDE PRIVATE KEY":"REVEAL PRIVATE KEY FOR OFFLINE BACKUP"}</Text></Pressable>
     {spiderWalletShowKey&&<Text selectable style={{color:"#ffd0df",fontSize:11,lineHeight:18,backgroundColor:"#24101e",padding:12,borderRadius:10,marginTop:8}}>{spiderWalletSecret?JSON.stringify(Array.from(Buffer.from(spiderWalletSecret,"base64"))):"Unavailable"}</Text>}
