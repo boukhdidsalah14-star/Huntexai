@@ -2,6 +2,14 @@
 
 This document separates integrations that already use public/free endpoints from provider accounts and credentials the buyer must supply. No private provider keys are included in the repository.
 
+## Spider Wallet — current implementation and release boundary
+
+The purple **Spider Wallet** is a separate, on-device Solana self-custody wallet. The current mobile implementation generates a Solana keypair locally, stores its secret in the operating-system secure store, displays the public address, reads the SOL balance through the backend's public wallet endpoint, and offers an offline private-key backup. Revealing that backup requires device authentication. The private key is not uploaded to the HUNTX backend.
+
+**Not yet implemented:** signed SOL transfers, Jupiter swaps from Spider Wallet, token balance/valuation inside Spider Wallet, transaction history for the wallet, recovery/import UX, and unattended background execution. Do not fund the current Spider Wallet build or advertise it as an operational trading wallet. Phantom remains the existing wallet-approved manual trading path. Unattended trading remains disabled pending a separately audited delegated-signing design, worker, limits, revocation and emergency stop.
+
+Spider Wallet is separate from Phantom; it is not a Phantom clone or a connection to the user's Phantom account. Users must keep an offline backup of the private key. Loss of both the device and backup can mean permanent loss of funds.
+
 ## Public/free integrations already present in the backend
 
 | Integration | Current code evidence | Buyer handover note |
