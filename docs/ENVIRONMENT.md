@@ -23,3 +23,12 @@ Owner setup still required: `EXPO_PUBLIC_EAS_PROJECT_ID` in the mobile build env
 1. App calls `POST /billing/invoice` -> receives `reference`, `pay_to`, `amount`.
 2. User pays from their wallet including `reference` as a read-only account key.
 3. App calls `POST /billing/verify`. The server only grants premium after a *finalized* transaction that includes the reference and increases the merchant's balance of the configured mint by at least the invoice amount. A transaction signature can pay only one invoice; verifying twice does not extend premium twice.
+
+
+## Integration readiness check
+
+After deploying the backend, open `/integrations/status`. It reports whether each integration's environment variable is present without exposing any secret value. A configured flag means only that a value exists; it does not validate the credential or prove the provider is reachable.
+
+Production currently needs owner-supplied credentials for live X search (`X_BEARER_TOKEN`) and OpenAI chat (`OPENAI_API_KEY`). For broader global search, configure either `BRAVE_SEARCH_API_KEY` or `SEARXNG_URL`. A paid Solana RPC endpoint is strongly recommended; add `SOLANA_RPC_URL`. Optional enrichments include `BIRDEYE_API_KEY` and `JUPITER_API_KEY`. Remote push also requires an EAS project and valid FCM/APNs credentials configured through Expo.
+
+Never paste provider secrets into chat, source files, mobile app configuration, or Git commits. Set them in Render → `huntx-ai-api` → Environment. X API search availability depends on the access tier and quota granted by X.
