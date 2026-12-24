@@ -781,7 +781,7 @@ useEffect(()=>{const subscription=AppState.addEventListener("change",state=>{if(
 }
 async function refreshSpiderWallet(){
    if(!spiderWalletAddress)return;setSpiderWalletBusy(true);setSpiderWalletStatus("READING SPIDER WALLET ON SOLANA…");
-   try{const response=await fetch(API+"/wallet/solana/"+encodeURIComponent(spiderWalletAddress),{headers:{Accept:"application/json"},cache:"no-store"});const data=await response.json();if(!response.ok)throw new Error(data.detail||"Balance lookup unavailable");setSpiderWalletBalance(Number(data.solBalance||0));setSpiderWalletData(data);setSpiderWalletStatus("LIVE PUBLIC-CHAIN BALANCE · "+(data.dataState||"DATA RETURNED"));}
+   try{const response=await fetch(API+"/wallet/solana/"+encodeURIComponent(spiderWalletAddress),{headers:{Authorization:"Bearer "+authToken,Accept:"application/json"},cache:"no-store"});const data=await response.json();if(!response.ok)throw new Error(data.detail||"Balance lookup unavailable");setSpiderWalletBalance(Number(data.solBalance||0));setSpiderWalletData(data);setSpiderWalletStatus("LIVE PUBLIC-CHAIN BALANCE · "+(data.dataState||"DATA RETURNED"));}
    catch(error){setSpiderWalletStatus(String(error.message||"Could not refresh Spider Wallet balance."));}finally{setSpiderWalletBusy(false);}
  }
  async function sendSpiderWalletSol(){

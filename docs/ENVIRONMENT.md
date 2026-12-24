@@ -21,6 +21,7 @@ Never commit values. Set them in the Render dashboard.
 | `PLAN_DAYS` | no | Days of premium per payment (default 30). |
 | `PAYMENT_MINT` | no | Token mint accepted (default mainnet USDC). |
 | `RATE_LIMIT_PER_MIN`, `RATE_LIMIT_TRADING_PER_MIN` | no | Defaults 120 and 20. |
+| `TRUSTED_PROXY_HOPS` | verify before production | Number of reverse proxies appending to `X-Forwarded-For`. Default 0 limits by socket peer, which behind a proxy makes all users share one limit. Confirm the value from real request headers on the host; too high a value lets clients forge their address. |
 
 Owner setup still required: `EXPO_PUBLIC_EAS_PROJECT_ID` in the mobile build environment, an EAS project with FCM/APNs credentials, and `PHANTOM_SDK_KEY` as a GitHub Actions secret for Phantom wallet connection. The app registers device Expo tokens to `/me/push/register`. The backend dispatches notifications for newly saved premium signals, trial signals, and verified wallet swap confirmations. Actual remote delivery requires valid EAS/FCM/APNs configuration.
  
