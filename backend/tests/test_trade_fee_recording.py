@@ -239,6 +239,21 @@ class ComposeTests(FlowCase):
         with self.assertRaises(HTTPException):
             self.order("BUY")  # 100 USD exceeds the saved 50
 
+    def test_pending_buy_consumes_open_position_limit(self):
+        m.update_my_risk_settings({"max_trade_usd": 500, "max_open_positions": 1,
+                                   "daily_loss_limit_usd": 50, "daily_profit_target_usd": 500}, ME)
+        self.order("BUY")
+        with self.assertRaises(HTTPException) as ctx:
+            self.order("BUY")
+        self.assertEqual(ctx.exception.status_code, 409)
+        self.assertIn("MAX_OPEN_POSITIONS_REACHED", ctx.exception.detail["risk"]["reasons"])
+
+    def test_emergency_stop_still_allows_sell_orders(self):
+        m.set_emergency_stop({"active": True}, ME)
+        order = self.order("SELL")
+        self.assertEqual(order["side"], "SELL")
+        self.assertEqual(order["network"], "solana-mainnet")
+
     def test_failing_simulation_creates_no_order(self):
         self.sim_error = "InsufficientFundsForRent"
         with self.assertRaises(HTTPException):
