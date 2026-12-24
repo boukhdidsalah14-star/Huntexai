@@ -1079,7 +1079,22 @@ async function refreshSpiderWallet(){
   </View>
   <View style={s.liveBadge}><View style={s.liveDot}/><Text style={s.liveBadgeText}>HUNTX</Text></View>
  </View>
-{activeTab==="home"&&<><View style={s.hero}><Text style={s.h1}>Your on-chain radar.</Text><Text style={s.muted}>Your original HUNTX crawler traces real discovery records from live public sources. No demo activity or fabricated findings.</Text><SpiderRadar tokens={crawlerTokens} height={420} status={crawlerStatus} busy={crawlerBusy}/><Text style={s.scanStatus}>{crawlerStatus}</Text><Text style={s.h2}>AI Spider Search Engine</Text><Text style={s.muted}>Search new launches and indexed memecoins across supported chains. The crawler follows returned records and highlights evidence from public market feeds.</Text><View style={s.searchRow}><TextInput value={spiderQuery} onChangeText={setSpiderQuery} placeholder="Search ticker, token or contract" placeholderTextColor="#68839a" style={[s.input,{flex:1,marginBottom:0}]}/><Pressable style={[s.scanButton,crawlerBusy&&{opacity:.55}]} disabled={crawlerBusy} onPress={scanSpider}><Text style={s.btnText}>{crawlerBusy?"…":"SCAN"}</Text></Pressable></View><Text style={s.scanStatus}>{crawlerStatus}</Text>{crawlerTokens.slice(0,12).map((t,i)=>{const key=String(t.chainId)+":"+String(t.pairAddress||"");const result=backtestResults[key];return <View key={(t.chainId||"")+":"+(t.tokenAddress||i)}><Pressable style={s.tokenRow} onPress={()=>t.url&&Linking.openURL(t.url)}><View style={s.tokenLogo}>{t.logo?<Image source={{uri:t.logo}} style={{width:34,height:34,borderRadius:17}}/>:<Text style={s.check}>✦</Text>}</View><View style={{flex:1}}><Text style={s.feature}>{t.symbol||t.name||"Unknown token"}</Text><Text style={s.mutedSmall}>{t.chainId||"Chain"} · {t.ageMinutes==null?"Age unknown":t.ageMinutes+"m old"} · {t.marketRiskLevel||"unrated"} · score {t.opportunityScore??"—"}/100</Text></View><View style={{alignItems:"flex-end"}}><Text style={{color:t.change24h==null?"#7894aa":Number(t.change24h)>=0?"#00e6a0":"#ff6680",fontWeight:"800"}}>{t.isNew===true?"NEW":t.change24h==null?"—":(Number(t.change24h)>=0?"+":"")+Number(t.change24h).toFixed(1)+"%"}</Text><Text style={s.mutedSmall}>Liq {t.liquidityUsd?("$"+Number(t.liquidityUsd).toLocaleString()):"—"}</Text></View></Pressable><Pressable onPress={()=>runTokenBacktest(t)} style={{alignSelf:"flex-end",paddingVertical:6,paddingHorizontal:10}}><Text style={{color:"#b8d8ff",fontSize:10,fontWeight:"900"}}>{backtestBusy[key]?"TESTING…":"RUN HISTORICAL BACKTEST"}</Text></Pressable>{result&&<View style={{padding:10,backgroundColor:"#06101d",borderRadius:10,marginBottom:8}}>{typeof result==="string"?<Text style={s.mutedSmall}>{result}</Text>:<><Text style={s.feature}>Historical {result.timeframe} · {result.strategy}</Text><Text style={s.mutedSmall}>Trades {result.trades} · Wins {result.wins} · Losses {result.losses}</Text><Text style={s.mutedSmall}>Win rate {result.winRatePct}% · Loss rate {result.lossRatePct}%</Text><Text style={s.mutedSmall}>Net {result.netReturnPct}% · Max drawdown {result.maxDrawdownPct}% · Profit factor {result.profitFactor}</Text><Text style={s.mutedSmall}>{result.disclaimer}</Text></>}</View>}</View>})}{!crawlerTokens.length&&!crawlerBusy&&<Text style={s.mutedSmall}>No tokens returned yet. Retry the scan.</Text>}<Text style={s.mutedSmall}>Public discovery feed only. Token listings are not safety certification or investment advice.</Text></View>
+{activeTab==="home"&&<><View style={s.homeWelcome}>
+  <View style={s.homeWelcomeTop}>
+   <View style={s.spiderStage}><Spider3D/></View>
+   <View style={{flex:1,minWidth:0}}>
+    <Text style={s.homeHeroEyebrow}>HUNTX NEURAL NETWORK · ONLINE</Text>
+    <Text style={s.homeHeroTitle}>Hunt the signal.</Text>
+    <Text style={s.homeHeroCopy}>Scan the chain. Trace the evidence. Find the move before the noise.</Text>
+   </View>
+  </View>
+  <View style={s.homeMetricRow}>
+   <View style={s.homeMetric}><Text style={s.homeMetricValue}>{crawlerTokens.length}</Text><Text style={s.homeMetricLabel}>DISCOVERED</Text></View>
+   <View style={s.homeMetric}><Text style={s.homeMetricValue}>03</Text><Text style={s.homeMetricLabel}>CHAINS</Text></View>
+   <View style={s.homeMetric}><Text style={s.homeMetricValue}>{crawlerBusy?"SCAN":crawlerTokens.length?"READY":"IDLE"}</Text><Text style={s.homeMetricLabel}>ENGINE</Text></View>
+  </View>
+  <Pressable onPress={()=>setActiveTab("market")} style={s.homeOpenButton}><Text style={s.homeOpenButtonText}>OPEN MARKET RADAR  ›</Text></Pressable>
+ </View><View style={s.hero}><Text style={s.h1}>Your on-chain radar.</Text><Text style={s.muted}>Your original HUNTX crawler traces real discovery records from live public sources. No demo activity or fabricated findings.</Text><SpiderRadar tokens={crawlerTokens} height={420} status={crawlerStatus} busy={crawlerBusy}/><Text style={s.scanStatus}>{crawlerStatus}</Text><Text style={s.h2}>AI Spider Search Engine</Text><Text style={s.muted}>Search new launches and indexed memecoins across supported chains. The crawler follows returned records and highlights evidence from public market feeds.</Text><View style={s.searchRow}><TextInput value={spiderQuery} onChangeText={setSpiderQuery} placeholder="Search ticker, token or contract" placeholderTextColor="#68839a" style={[s.input,{flex:1,marginBottom:0}]}/><Pressable style={[s.scanButton,crawlerBusy&&{opacity:.55}]} disabled={crawlerBusy} onPress={scanSpider}><Text style={s.btnText}>{crawlerBusy?"…":"SCAN"}</Text></Pressable></View><Text style={s.scanStatus}>{crawlerStatus}</Text>{crawlerTokens.slice(0,12).map((t,i)=>{const key=String(t.chainId)+":"+String(t.pairAddress||"");const result=backtestResults[key];return <View key={(t.chainId||"")+":"+(t.tokenAddress||i)}><Pressable style={s.tokenRow} onPress={()=>t.url&&Linking.openURL(t.url)}><View style={s.tokenLogo}>{t.logo?<Image source={{uri:t.logo}} style={{width:34,height:34,borderRadius:17}}/>:<Text style={s.check}>✦</Text>}</View><View style={{flex:1}}><Text style={s.feature}>{t.symbol||t.name||"Unknown token"}</Text><Text style={s.mutedSmall}>{t.chainId||"Chain"} · {t.ageMinutes==null?"Age unknown":t.ageMinutes+"m old"} · {t.marketRiskLevel||"unrated"} · score {t.opportunityScore??"—"}/100</Text></View><View style={{alignItems:"flex-end"}}><Text style={{color:t.change24h==null?"#7894aa":Number(t.change24h)>=0?"#00e6a0":"#ff6680",fontWeight:"800"}}>{t.isNew===true?"NEW":t.change24h==null?"—":(Number(t.change24h)>=0?"+":"")+Number(t.change24h).toFixed(1)+"%"}</Text><Text style={s.mutedSmall}>Liq {t.liquidityUsd?("$"+Number(t.liquidityUsd).toLocaleString()):"—"}</Text></View></Pressable><Pressable onPress={()=>runTokenBacktest(t)} style={{alignSelf:"flex-end",paddingVertical:6,paddingHorizontal:10}}><Text style={{color:"#b8d8ff",fontSize:10,fontWeight:"900"}}>{backtestBusy[key]?"TESTING…":"RUN HISTORICAL BACKTEST"}</Text></Pressable>{result&&<View style={{padding:10,backgroundColor:"#06101d",borderRadius:10,marginBottom:8}}>{typeof result==="string"?<Text style={s.mutedSmall}>{result}</Text>:<><Text style={s.feature}>Historical {result.timeframe} · {result.strategy}</Text><Text style={s.mutedSmall}>Trades {result.trades} · Wins {result.wins} · Losses {result.losses}</Text><Text style={s.mutedSmall}>Win rate {result.winRatePct}% · Loss rate {result.lossRatePct}%</Text><Text style={s.mutedSmall}>Net {result.netReturnPct}% · Max drawdown {result.maxDrawdownPct}% · Profit factor {result.profitFactor}</Text><Text style={s.mutedSmall}>{result.disclaimer}</Text></>}</View>}</View>})}{!crawlerTokens.length&&!crawlerBusy&&<Text style={s.mutedSmall}>No tokens returned yet. Retry the scan.</Text>}<Text style={s.mutedSmall}>Public discovery feed only. Token listings are not safety certification or investment advice.</Text></View>
 
 </>}
 {activeTab==="market"&&<><View style={s.hero}>
@@ -1481,24 +1496,24 @@ export default function App() {
 const spider=StyleSheet.create({
  container:{width:100,height:94,alignItems:"center",justifyContent:"center"},
  legAssembly:{position:"absolute",left:20,top:43,width:60,height:8,justifyContent:"center"},
- upperLeg:{position:"absolute",left:29,top:2,width:20,height:3,borderRadius:3,backgroundColor:"#171b22",shadowColor:"#05070b",shadowOpacity:.75,shadowRadius:2,elevation:2},
- kneeJoint:{position:"absolute",left:46,top:0,width:7,height:7,borderRadius:4,backgroundColor:"#343943",borderWidth:1,borderColor:"#080a0e",zIndex:2},
- lowerLeg:{position:"absolute",left:49,top:2,width:20,height:2.5,borderRadius:3,backgroundColor:"#20242c",transformOrigin:"left center"},
- foot:{position:"absolute",left:66,top:0,width:5,height:5,borderRadius:3,backgroundColor:"#11151b"},
+ upperLeg:{position:"absolute",left:29,top:2,width:20,height:3,borderRadius:3,backgroundColor:"#29203c",shadowColor:"#08050f",shadowOpacity:.75,shadowRadius:2,elevation:2},
+ kneeJoint:{position:"absolute",left:46,top:0,width:7,height:7,borderRadius:4,backgroundColor:"#604b83",borderWidth:1,borderColor:"#10091c",zIndex:2},
+ lowerLeg:{position:"absolute",left:49,top:2,width:20,height:2.5,borderRadius:3,backgroundColor:"#39304e",transformOrigin:"left center"},
+ foot:{position:"absolute",left:66,top:0,width:5,height:5,borderRadius:3,backgroundColor:"#211833"},
  body:{position:"absolute",width:54,height:48,alignItems:"center",justifyContent:"center",zIndex:5},
- abdomenOuter:{position:"absolute",left:5,top:13,width:34,height:27,borderRadius:18,backgroundColor:"#08090d",borderWidth:1.5,borderColor:"#34343c",shadowColor:"#000000",shadowOpacity:.9,shadowRadius:5,elevation:5,transform:[{rotate:"-18deg"}]},
- hourglassTop:{position:"absolute",left:12,top:4,width:0,height:0,borderLeftWidth:5,borderRightWidth:5,borderBottomWidth:8,borderLeftColor:"transparent",borderRightColor:"transparent",borderBottomColor:"#ff315d"},
- hourglassBottom:{position:"absolute",left:12,top:12,width:0,height:0,borderLeftWidth:5,borderRightWidth:5,borderTopWidth:8,borderLeftColor:"transparent",borderRightColor:"transparent",borderTopColor:"#ff315d"},
- abdomenInner:{position:"absolute",left:5,top:4,width:23,height:17,borderRadius:12,backgroundColor:"#17191f",borderWidth:1,borderColor:"#48434b"},
- abdomenGlint:{position:"absolute",left:8,top:5,width:11,height:4,borderRadius:5,backgroundColor:"#a8a3a8",opacity:.42},
- waist:{position:"absolute",left:33,top:22,width:10,height:9,borderRadius:6,backgroundColor:"#17191f",borderWidth:1,borderColor:"#48434b"},
- head:{position:"absolute",left:37,top:11,width:18,height:19,borderRadius:10,backgroundColor:"#0d1016",borderWidth:1.5,borderColor:"#3b3a42",shadowColor:"#000000",shadowOpacity:.85,shadowRadius:4,elevation:4},
- headShine:{position:"absolute",left:3,top:2,width:8,height:4,borderRadius:5,backgroundColor:"#aaa4ad",opacity:.45},
+ abdomenOuter:{position:"absolute",left:5,top:13,width:34,height:27,borderRadius:18,backgroundColor:"#0b0812",borderWidth:1.5,borderColor:"#58476f",shadowColor:"#000000",shadowOpacity:.9,shadowRadius:5,elevation:5,transform:[{rotate:"-18deg"}]},
+ hourglassTop:{position:"absolute",left:12,top:4,width:0,height:0,borderLeftWidth:5,borderRightWidth:5,borderBottomWidth:8,borderLeftColor:"transparent",borderRightColor:"transparent",borderBottomColor:"#9b72ff"},
+ hourglassBottom:{position:"absolute",left:12,top:12,width:0,height:0,borderLeftWidth:5,borderRightWidth:5,borderTopWidth:8,borderLeftColor:"transparent",borderRightColor:"transparent",borderTopColor:"#9b72ff"},
+ abdomenInner:{position:"absolute",left:5,top:4,width:23,height:17,borderRadius:12,backgroundColor:"#221832",borderWidth:1,borderColor:"#6c5789"},
+ abdomenGlint:{position:"absolute",left:8,top:5,width:11,height:4,borderRadius:5,backgroundColor:"#b8d8ff",opacity:.42},
+ waist:{position:"absolute",left:33,top:22,width:10,height:9,borderRadius:6,backgroundColor:"#221832",borderWidth:1,borderColor:"#6c5789"},
+ head:{position:"absolute",left:37,top:11,width:18,height:19,borderRadius:10,backgroundColor:"#100b1b",borderWidth:1.5,borderColor:"#604b83",shadowColor:"#000000",shadowOpacity:.85,shadowRadius:4,elevation:4},
+ headShine:{position:"absolute",left:3,top:2,width:8,height:4,borderRadius:5,backgroundColor:"#c6b4e8",opacity:.45},
  eyeRow:{position:"absolute",left:3,top:8,flexDirection:"row",gap:4},
- eye:{width:3,height:3,borderRadius:2,backgroundColor:"#ff5d85",shadowColor:"#ff3975",shadowOpacity:1,shadowRadius:3},
- cheliceraLeft:{position:"absolute",left:39,top:28,width:3,height:7,borderRadius:3,backgroundColor:"#191d24",transform:[{rotate:"20deg"}]},
- cheliceraRight:{position:"absolute",left:49,top:28,width:3,height:7,borderRadius:3,backgroundColor:"#71f5ff",transform:[{rotate:"-20deg"}]},
- shadow:{position:"absolute",left:24,top:72,width:52,height:10,borderRadius:30,backgroundColor:"#01060c",opacity:.55}
+ eye:{width:3,height:3,borderRadius:2,backgroundColor:"#9aeaff",shadowColor:"#8b5cf6",shadowOpacity:1,shadowRadius:3},
+ cheliceraLeft:{position:"absolute",left:39,top:28,width:3,height:7,borderRadius:3,backgroundColor:"#28203a",transform:[{rotate:"20deg"}]},
+ cheliceraRight:{position:"absolute",left:49,top:28,width:3,height:7,borderRadius:3,backgroundColor:"#9aeaff",transform:[{rotate:"-20deg"}]},
+ shadow:{position:"absolute",left:24,top:72,width:52,height:10,borderRadius:30,backgroundColor:"#03020a",opacity:.55}
 });
 
 const s=StyleSheet.create({
@@ -1589,6 +1604,18 @@ const s=StyleSheet.create({
  tokenRow:{flexDirection:"row",alignItems:"center",gap:11,paddingVertical:12,borderBottomColor:"#241a35",borderBottomWidth:1},
  walletStat:{flex:1,backgroundColor:"#120d1d",borderColor:"#3b2855",borderWidth:1,borderRadius:14,padding:12},
  scanStatus:{color:"#a9d9ef",fontSize:10,letterSpacing:1,marginTop:12,marginBottom:8},
- lock:{padding:16,backgroundColor:"#21141a",borderRadius:16,marginTop:12,borderWidth:1,borderColor:"#5b3047"}
+ lock:{padding:16,backgroundColor:"#21141a",borderRadius:16,marginTop:12,borderWidth:1,borderColor:"#5b3047"},
+ homeWelcome:{width:"100%",padding:17,marginBottom:17,borderRadius:24,backgroundColor:"#130d20",borderWidth:1,borderColor:"#56377d",overflow:"hidden"},
+ homeWelcomeTop:{flexDirection:"row",alignItems:"center",gap:12,minHeight:116},
+ spiderStage:{width:112,height:112,borderRadius:58,alignItems:"center",justifyContent:"center",backgroundColor:"#1d1232",borderWidth:1,borderColor:"#7652ad",shadowColor:"#8b5cf6",shadowOpacity:.35,shadowRadius:18,elevation:5},
+ homeHeroEyebrow:{color:"#9aeaff",fontSize:8,fontWeight:"900",letterSpacing:1.3},
+ homeHeroTitle:{color:"#fbf8ff",fontSize:25,fontWeight:"900",letterSpacing:-.7,marginTop:7},
+ homeHeroCopy:{color:"#a89bbd",fontSize:11,lineHeight:16,marginTop:5},
+ homeMetricRow:{flexDirection:"row",gap:8,marginTop:13},
+ homeMetric:{flex:1,padding:10,borderRadius:13,backgroundColor:"#0b0813",borderWidth:1,borderColor:"#332349"},
+ homeMetricValue:{color:"#d9c7ff",fontSize:17,fontWeight:"900"},
+ homeMetricLabel:{color:"#887c9f",fontSize:7,fontWeight:"900",letterSpacing:.8,marginTop:4},
+ homeOpenButton:{alignItems:"center",justifyContent:"center",paddingVertical:13,marginTop:12,borderRadius:13,backgroundColor:"#8b5cf6",borderWidth:1,borderColor:"#b69aff"},
+ homeOpenButtonText:{color:"#0b0713",fontSize:10,fontWeight:"900",letterSpacing:.8}
 
 });
