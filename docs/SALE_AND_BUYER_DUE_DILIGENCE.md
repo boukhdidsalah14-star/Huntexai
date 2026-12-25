@@ -91,7 +91,7 @@ GitHub Actions artifacts expire. Archive the final APK, iOS simulator output, lo
 - Requires buyer-owned authorized X API access and `X_BEARER_TOKEN` in the backend environment; it is not configured by the seller.
 
 ### HUNTX AI assistant
-- Separate mobile assistant page with Command, Sentinel and Analyst personas, orb/face presentation modes and speech output.
+- Separate mobile assistant page with Jarvis, Ultron and Analyst personas, orb/face presentation modes and speech output.
 - Premium Responses API endpoint with server-side key and daily message limit.
 - Voice output uses the device speech engine. Voice input in this candidate uses the phone's keyboard dictation; native in-app speech recognition is not included.
 - Requires buyer-owned OpenAI API key/model and budget controls.
