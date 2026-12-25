@@ -443,7 +443,8 @@ async def stripe_webhook(request:Request, stripe_signature:str|None=Header(defau
     with Session(engine) as db:
         if db.get(BillingWebhookEvent,event_id):
             return {"ok":True,"duplicate":True}
-        sub_id=obj.get("id") if event_type.startswith("customer.subscription.") else obj.get("subscription")
+        invoice_parent=(obj.get("parent") or {}).get("subscription_details") or {}
+        sub_id=obj.get("id") if event_type.startswith("customer.subscription.") else (obj.get("subscription") or invoice_parent.get("subscription"))
         customer_id=obj.get("customer")
         metadata=obj.get("metadata") or {}
         user_id=str(metadata.get("user_id") or obj.get("client_reference_id") or "")
@@ -483,6 +484,12 @@ async def stripe_webhook(request:Request, stripe_signature:str|None=Header(defau
         elif event_type=="invoice.payment_failed" and sub_id:
             if subscription:
                 subscription.status="past_due"
+        elif event_type=="invoice.paid" and sub_id:
+            if subscription:
+                period_end=subscription.current_period_end
+                if period_end and period_end.tzinfo is None: period_end=period_end.replace(tzinfo=timezone.utc)
+                if period_end and period_end>datetime.now(timezone.utc):
+                    subscription.status="active"
         db.add(BillingWebhookEvent(id=event_id,event_type=event_type))
         db.flush()
         if user_id:
