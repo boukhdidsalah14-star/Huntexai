@@ -51,7 +51,7 @@ Preserve the original spider crawler. Do not replace it with a new visualization
 - Buyer must create/configure an EAS project, APNs/FCM credentials and Expo access token as needed, then test physical devices.
 
 ### HUNTX AI assistant
-- Separate mobile assistant page with Jarvis, Ultron and Analyst personas.
+- Separate mobile assistant page with Command, Sentinel and Analyst personas.
 - Orb/face display modes.
 - Premium backend chat endpoint using the OpenAI Responses API, server-side API key, 60-message daily limit and no persistent provider-side response storage.
 - Device speech output through Expo Speech. Voice input in this candidate uses the phone's keyboard dictation; native in-app speech recognition is not included.
