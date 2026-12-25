@@ -44,7 +44,7 @@ jobs:
         working-directory: mobile
         env:
           CI: "1"
-        run: npx expo prebuild --platform ios --non-interactive
+        run: npx expo prebuild --platform ios
       - name: Build iOS Simulator app without signing
         working-directory: mobile/ios
         run: |
