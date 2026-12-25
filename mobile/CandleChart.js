@@ -1,5 +1,6 @@
+import {Text} from "./Typography";
 import React,{useState} from "react";
-import {View,Text,Pressable} from "react-native";
+import {View,Pressable} from "react-native";
 
 const UP="#38f5a8",DOWN="#ff5c8a",PLOT=180,VOLUME=34;
 const price=v=>"$"+Number(v).toPrecision(5);

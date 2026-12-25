@@ -13,7 +13,7 @@ const cv=document.getElementById('c'),g=cv.getContext('2d');
 const R=(a,b)=>a+Math.random()*(b-a),I=n=>Math.random()*n|0,pick=a=>a[I(a.length)];
 const NEON=['#ff3fd0','#3fe8ff','#3b8cff','#7a3cff','#ffbe4a','#38f5a8','#ff6a4a','#ff2f6e'];
 let W,H,DPR,S,words=[],lines=[],docH=0,scroll=0,found=0,fx=[],feedTokens=[],wordCursor=0,targetCursor=0;
-function font(it){return `${it?'italic ':''}${11*S}px Arial, Helvetica, sans-serif`}
+function font(it){return `${it?'italic ':''}${12.5*S}px Arial, Helvetica, sans-serif`}
 function safe(v){return v===null||v===undefined||v===''?'not reported':String(v)}
 function money(v){const n=Number(v);if(!Number.isFinite(n))return 'not reported';return n>=1e6?'$'+(n/1e6).toFixed(2)+'M':n>=1e3?'$'+(n/1e3).toFixed(1)+'K':'$'+n.toPrecision(5)}
 let feedMode='token';
@@ -33,8 +33,8 @@ function addBlock(){
  lines.push({y:y+4*S});
  for(const t of text.split(' ')){
    const f=font(false);g.font=f;const w=g.measureText(t).width;
-   if(x+w>W-12*S){x=12*S;y+=15*S}
-   words.push({t,x,y,w,f,c:'#c9c9d2',hl:null,discovery:true,record:lineIndex});
+   if(x+w>W-12*S){x=12*S;y+=17*S}
+   words.push({t,x,y,w,f,c:'#e8e8f2',hl:null,discovery:true,record:lineIndex});
    x+=w+4*S;
  }
  docH=y+10*S;
@@ -53,7 +53,7 @@ function newTarget(){
  sp.tx=Math.max(12*S,Math.min(W-20*S,w.x+w.w/2));sp.ty=Math.max(scroll+125*S,Math.min(scroll+H-125*S,w.y));sp.wait=.08;
 }
 function update(dt,now){
- if(feedTokens.length){scroll+=(4*S+Math.max(0,sp.y-scroll-H*.72)*.35)*dt;fill()}
+ if(feedTokens.length){scroll+=(2.2*S+Math.max(0,sp.y-scroll-H*.72)*.2)*dt;fill()}
  let dx=sp.tx-sp.x,dy=sp.ty-sp.y,d=Math.hypot(dx,dy);
  if(d<25*S||(!feedTokens.length)){sp.wait-=dt;if(sp.wait<=0&&feedTokens.length){newTarget();return}}
  const speed=Math.min(210*S,d*3),k=Math.min(1,dt*5);
