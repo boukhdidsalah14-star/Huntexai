@@ -154,6 +154,9 @@ def enqueue_exits(user_id, opened_before=None):
 def _route_block(user_id, mint, amount_usd, user_floor):
     """Independent buy and sell quotes plus mint restrictions. Any failure to read blocks the buy."""
     try:
+        fee = m._solana_rpc("getAccountInfo", [sol.fee_token_account(), {"encoding": "base64", "commitment": "confirmed"}])
+        if not (fee or {}).get("value"):  # without it every stop-loss sale is refused
+            return "Selling through HUNTX is not set up, so nothing is bought."
         with Session(m.engine) as db:
             wallet, cap = db.get(tr.AutoWallet, user_id).wallet_address, db.get(tr.TradingAuthorization, user_id).max_slippage_bps
         facts = token_risk.gather(mint, amount_usd, wallet, cap, rpc=m._solana_rpc, build=sol._jupiter_build, sol_price=m._sol_usd_price)

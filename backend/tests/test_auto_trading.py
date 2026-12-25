@@ -310,6 +310,30 @@ class WorkerTests(FlowCase):
         worker.enqueue_exits("fee-user", started)
         self.assertEqual(self.jobs(), [("BUY", "DONE")])
 
+    def test_a_lapsed_subscription_still_sells_but_does_not_buy(self):
+        self.drop_after_buy()
+        with Session(self.engine) as db:
+            db.query(m.User).update({"paid_until": datetime.now(timezone.utc) - timedelta(days=1)})
+            db.commit()
+        worker.enqueue_exits("fee-user")
+
+        def sign_sale(organization, wallet, unsigned_b64):
+            message = VersionedTransaction.from_bytes(base64.b64decode(unsigned_b64)).message
+            signed = base64.b64encode(bytes(VersionedTransaction(message, [self.wallet]))).decode()
+            self.onchain = self.chain_tx(signed, "SELL")
+            return signed
+        with mock.patch.object(turnkey, "sign_solana_transaction", sign_sale):
+            worker.run_job(self.job().id)
+        self.assertEqual((self.job().side, self.job().status), ("SELL", "DONE"), self.job().detail)
+        with self.assertRaises(HTTPException):
+            self.order("BUY")
+
+    def test_nothing_is_bought_when_selling_is_not_set_up(self):
+        rpc = m._solana_rpc
+        with mock.patch.object(m, "_solana_rpc", lambda method, params: {"value": None}
+                               if method == "getAccountInfo" else rpc(method, params)):
+            self.assertEqual(self.plan(), [])
+
     def test_a_token_without_a_sell_route_is_not_bought(self):
         self.route["returned"] = 0
         self.assertEqual(self.plan(), [])
