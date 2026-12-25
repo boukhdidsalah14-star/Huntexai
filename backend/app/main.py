@@ -834,7 +834,7 @@ def unregister_push_device(payload:dict=Body(...),identity:dict=Depends(current_
 @app.post("/me/assistant/chat")
 def assistant_chat(payload:dict=Body(...),identity:dict=Depends(current_user)):
     message_list=payload.get("messages")
-    persona=str(payload.get("persona") or "jarvis").lower()
+    persona=str(payload.get("persona") or "command").lower()
     if persona not in ("command","sentinel","analyst"):
         raise HTTPException(400,"Choose command, sentinel or analyst persona.")
     if not isinstance(message_list,list) or not message_list or len(message_list)>12:
