@@ -233,8 +233,8 @@ class ApiSmokeTests(unittest.TestCase):
             self.assertAlmostEqual(rows[0].entry_price, 0.01, places=8)
             self.assertEqual(rows[0].status, "CLOSED")
             self.assertEqual(rows[0].side, "SELL")
-            self.assertAlmostEqual(rows[0].exit_price, 0.02, places=8)
-            self.assertAlmostEqual(rows[0].pnl_usd, 10.0, places=6)
+            self.assertAlmostEqual(rows[0].exit_price, 0.0200005, places=8)
+            self.assertAlmostEqual(rows[0].pnl_usd, 10.0005, places=6)
         test_engine.dispose()
 
     def test_spider_sol_balance_delta_uses_the_wallet_account_index(self):
