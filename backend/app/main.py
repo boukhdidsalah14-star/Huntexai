@@ -198,6 +198,12 @@ class SpiderWithdrawal(Base):
     error=mapped_column(String,nullable=True)
     created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
     updated_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),onupdate=lambda:datetime.now(timezone.utc))
+class WorkerHeartbeat(Base):
+    __tablename__="worker_heartbeats"
+    name=mapped_column(String,primary_key=True)
+    spider_enabled=mapped_column(Boolean,nullable=False,default=False)
+    push_enabled=mapped_column(Boolean,nullable=False,default=False)
+    last_seen_at=mapped_column(DateTime(timezone=True),nullable=False,default=lambda:datetime.now(timezone.utc))
 Base.metadata.create_all(engine)
 def _migrate_signal_history_outcomes():
     columns={"current_price":"FLOAT","return_percent":"FLOAT","outcome_status":"VARCHAR(40)"}
@@ -625,7 +631,8 @@ def get_spider_wallet(identity:dict=Depends(current_user)):
                               "last_error":automation.last_error if automation else None},
                 "recent_withdrawals":recent_withdrawals,
                 "provider_configured":bool(os.getenv("PRIVY_APP_ID") and os.getenv("PRIVY_APP_SECRET") and os.getenv("PRIVY_SOLANA_POLICY_ID")),
-                "worker_configured":os.getenv("SPIDER_WORKER_ENABLED","").lower()=="true"}
+                "worker_configured":os.getenv("SPIDER_WORKER_ENABLED","").lower()=="true",
+                "worker_healthy":bool((lambda h: h and h.spider_enabled and h.last_seen_at and (datetime.now(timezone.utc)-(h.last_seen_at.replace(tzinfo=timezone.utc) if h.last_seen_at.tzinfo is None else h.last_seen_at)).total_seconds()<=180)(db.get(WorkerHeartbeat,"huntx-background")))}
 
 @app.post("/me/spider-wallet/create")
 def create_spider_wallet(payload:dict=Body(...),identity:dict=Depends(current_user)):
@@ -747,6 +754,11 @@ def configure_spider_automation(payload:dict=Body(...),identity:dict=Depends(cur
         if not wallet or wallet.status!="ACTIVE":
             raise HTTPException(409,"Create an active Spider Wallet before enabling automation.")
         if enabled:
+            heartbeat=db.get(WorkerHeartbeat,"huntx-background")
+            heartbeat_time=heartbeat.last_seen_at if heartbeat else None
+            if heartbeat_time and heartbeat_time.tzinfo is None: heartbeat_time=heartbeat_time.replace(tzinfo=timezone.utc)
+            if not heartbeat or not heartbeat.spider_enabled or not heartbeat_time or (datetime.now(timezone.utc)-heartbeat_time).total_seconds()>180:
+                raise HTTPException(503,"The Spider Wallet background worker is not healthy. Enable and verify the worker before activating autonomous trading.")
             if payload.get("confirm_risk") is not True:
                 raise HTTPException(400,"Explicit risk confirmation is required to enable autonomous trading.")
             if os.getenv("SPIDER_WORKER_ENABLED","").lower()!="true":
