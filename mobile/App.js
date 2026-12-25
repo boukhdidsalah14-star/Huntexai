@@ -278,7 +278,7 @@ function AppContent(){
      const response=await fetch(API_BASE+"/me/spider-wallet",{headers:{Authorization:"Bearer "+authToken,Accept:"application/json"},cache:"no-store"});
      const data=await response.json();if(!response.ok)throw new Error(data.detail||"Spider Wallet status unavailable.");
      setSpiderWallet(data.wallet||null);setSpiderRecentWithdrawals(data.recent_withdrawals||[]);setSpiderAutomation(!!data.automation?.enabled);setSpiderTimeframe(data.automation?.timeframe||"1h");
-     setSpiderWalletStatus(data.wallet?(data.automation?.enabled?"AUTONOMOUS MODE ENABLED · WORKER STATUS "+(data.worker_configured?"CONFIGURED":"NOT CONFIGURED"):"WALLET READY · AUTOMATION PAUSED"):(data.provider_configured?"READY TO CREATE YOUR SEPARATE SPIDER WALLET":"PROVIDER OR SOLANA POLICY SETUP REQUIRED"));
+     setSpiderWalletStatus(data.wallet?(data.automation?.enabled?"AUTONOMOUS MODE REQUESTED · LAST WORKER SCAN "+(data.automation?.last_scan_at||"NOT RECORDED")+(data.automation?.last_error?" · "+data.automation.last_error:""):"WALLET READY · AUTOMATION PAUSED"):(data.provider_configured?"READY TO CREATE YOUR SEPARATE SPIDER WALLET":"PROVIDER OR SOLANA POLICY SETUP REQUIRED"));
    }catch(error){setSpiderWalletStatus(String(error.message||"Spider Wallet status unavailable."));}
  }
  async function createSpiderWallet(){
