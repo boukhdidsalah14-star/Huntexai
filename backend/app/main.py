@@ -166,6 +166,7 @@ class SignalPushDelivery(Base):
     id=mapped_column(Integer,primary_key=True,autoincrement=True)
     user_id=mapped_column(String,index=True,nullable=False)
     signal_id=mapped_column(String,nullable=False)
+    push_sent=mapped_column(Boolean,nullable=False,default=False)
     created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
 Base.metadata.create_all(engine)
 def _migrate_signal_history_outcomes():
