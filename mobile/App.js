@@ -9,6 +9,7 @@ import {SafeAreaView,ScrollView,View,Text,Image,Pressable,TextInput,Linking,Back
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 import * as Notifications from "expo-notifications";
+import * as Speech from "expo-speech";
 import { AppState, Platform } from "react-native";
 import { WebView } from "react-native-webview";
 import CRAWLER_HTML from "./crawlerHtml";
@@ -139,6 +140,7 @@ function AppContent(){
  const [authToken,setAuthToken]=useState(""),[authUser,setAuthUser]=useState(null),[authStatus,setAuthStatus]=useState("Sign in to start your secure 10-day research trial.");
  const [billingBusy,setBillingBusy]=useState(false),[billingStatus,setBillingStatus]=useState("SUBSCRIPTION BILLING NOT CHECKED");
  const [spiderWallet,setSpiderWallet]=useState(null),[spiderAutomation,setSpiderAutomation]=useState(false),[spiderTimeframe,setSpiderTimeframe]=useState("1h");
+ const [assistantMessages,setAssistantMessages]=useState([]),[assistantInput,setAssistantInput]=useState(""),[assistantBusy,setAssistantBusy]=useState(false),[assistantPersona,setAssistantPersona]=useState("jarvis"),[assistantAvatarMode,setAssistantAvatarMode]=useState("orb"),[assistantVoiceEnabled,setAssistantVoiceEnabled]=useState(true),[assistantStatus,setAssistantStatus]=useState("AI ASSISTANT READY");
  const [spiderWalletStatus,setSpiderWalletStatus]=useState("SPIDER WALLET NOT CREATED"),[spiderWalletBusy,setSpiderWalletBusy]=useState(false),[spiderWalletConsent,setSpiderWalletConsent]=useState(false);
  async function registerRemotePush(token=authToken){
    if(!token){setNotificationStatus("LOCAL ALERTS ENABLED · SIGN IN TO REGISTER REMOTE PUSH.");return false;}
@@ -302,6 +304,27 @@ function AppContent(){
    }catch(error){setSpiderWalletStatus(String(error.message||"Could not update Spider Wallet automation."));}
    finally{setSpiderWalletBusy(false);}
  }
+ async function sendAssistantMessage(){
+   const message=assistantInput.trim();
+   if(!message||assistantBusy)return;
+   if(!authToken||!paid){setAssistantStatus("SIGN IN AND ACTIVATE PREMIUM TO USE THE HUNTX AI ASSISTANT.");return;}
+   const next=[...assistantMessages,{role:"user",content:message}].slice(-12);
+   setAssistantMessages(next);setAssistantInput("");setAssistantBusy(true);setAssistantStatus("THINKING…");
+   try{
+     const response=await fetch(API_BASE+"/me/assistant/chat",{method:"POST",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({persona:assistantPersona,messages:next})});
+     const data=await response.json();if(!response.ok)throw new Error(data.detail||"Assistant request failed.");
+     const completed=[...next,{role:"assistant",content:String(data.reply||"")}].slice(-12);
+     setAssistantMessages(completed);await AsyncStorage.setItem("huntx_assistant_history_v1",JSON.stringify(completed));
+     setAssistantStatus("ONLINE · "+String(data.model||"HUNTX AI").toUpperCase()+" · "+data.remaining_daily_messages+" MESSAGES LEFT TODAY");
+     if(assistantVoiceEnabled&&data.reply)Speech.speak(String(data.reply).slice(0,3500),{language:"en-US",rate:assistantPersona==="ultron"?0.9:0.96,pitch:assistantPersona==="ultron"?0.88:1.02});
+   }catch(error){
+     const failed=[...next,{role:"assistant",content:"I couldn't reach the HUNTX assistant service: "+String(error.message||"provider unavailable")}].slice(-12);
+     setAssistantMessages(failed);setAssistantStatus(String(error.message||"ASSISTANT OFFLINE"));
+   }finally{setAssistantBusy(false);}
+ }
+ async function clearAssistantHistory(){
+   await Speech.stop();setAssistantMessages([]);await AsyncStorage.removeItem("huntx_assistant_history_v1");setAssistantStatus("CONVERSATION CLEARED");
+ }
  async function handleAuthMessage(event){
    try{
      const message=JSON.parse(event.nativeEvent.data||"{}");
@@ -325,6 +348,7 @@ function AppContent(){
    }catch(error){if(alive){await SecureStore.deleteItemAsync("huntx_auth_token");setAuthToken("");setAuthUser(null);setPaid(false);setTrial(false);setDaysLeft(0);setAuthStatus("Your session expired. Sign in again.");}}
  })();return()=>{alive=false}},[]);
  useEffect(()=>{if(activeTab==="auto"&&authToken&&paid)loadSpiderWallet();},[activeTab,authToken,paid]);
+ useEffect(()=>{AsyncStorage.getItem("huntx_assistant_history_v1").then(raw=>{if(raw){const parsed=JSON.parse(raw);if(Array.isArray(parsed))setAssistantMessages(parsed.slice(-12));}}).catch(()=>{});},[]);
  useEffect(()=>{AsyncStorage.getItem("huntx_portfolio_v1").then(raw=>{if(raw){const parsed=JSON.parse(raw);if(Array.isArray(parsed))setPortfolio(parsed)}}).catch(()=>{});},[]);
  useEffect(()=>{AsyncStorage.getItem("huntx_risk_settings_v1").then(raw=>{if(!raw)return;const v=JSON.parse(raw);if(Number.isFinite(v.maxTradeUsd)&&v.maxTradeUsd>0)setMaxTradeUsd(v.maxTradeUsd);if(Number.isInteger(v.maxOpenPositions)&&v.maxOpenPositions>=1)setMaxOpenPositions(v.maxOpenPositions);if(Number.isFinite(v.dailyLossLimitUsd)&&v.dailyLossLimitUsd>0)setDailyLossLimitUsd(v.dailyLossLimitUsd);if(Number.isFinite(v.dailyProfitTargetUsd)&&v.dailyProfitTargetUsd>0)setDailyProfitTargetUsd(v.dailyProfitTargetUsd);}).catch(()=>{});},[]);
  useEffect(()=>{setRiskDraft({maxTradeUsd:String(maxTradeUsd),maxOpenPositions:String(maxOpenPositions),dailyLossLimitUsd:String(dailyLossLimitUsd),dailyProfitTargetUsd:String(dailyProfitTargetUsd)});},[maxTradeUsd,maxOpenPositions,dailyLossLimitUsd,dailyProfitTargetUsd]);
@@ -779,7 +803,7 @@ function AppContent(){
  </Modal>
  <View style={s.bottomNav}>
   {[
-   {key:"home",label:"HOME",glyph:"⌂"},{key:"market",label:"MARKET",glyph:"◉"},{key:"wallet",label:"WALLET",glyph:"◈"},{key:"twitter",label:"X",glyph:"𝕏"},{key:"global",label:"GLOBAL",glyph:"⌕"},{key:"signals",label:"SIGNALS",glyph:"⌁"},{key:"auto",label:"AUTO",glyph:"⚡"},{key:"account",label:"ACCOUNT",glyph:"◎"}
+   {key:"home",label:"HOME",glyph:"⌂"},{key:"market",label:"MARKET",glyph:"◉"},{key:"wallet",label:"WALLET",glyph:"◈"},{key:"twitter",label:"X",glyph:"𝕏"},{key:"global",label:"GLOBAL",glyph:"⌕"},{key:"signals",label:"SIGNALS",glyph:"⌁"},{key:"assistant",label:"AI",glyph:"✧"},{key:"auto",label:"AUTO",glyph:"⚡"},{key:"account",label:"ACCOUNT",glyph:"◎"}
   ].map(tab=><Pressable key={tab.key} onPress={()=>{setActiveTab(tab.key);if(tab.key!=="market")setSelectedToken(null)}} style={[s.navItem,activeTab===tab.key&&s.navItemActive]}>
    <Text style={[s.navGlyph,activeTab===tab.key&&s.navTextActive]}>{tab.glyph}</Text><Text numberOfLines={1} adjustsFontSizeToFit style={[s.navLabel,activeTab===tab.key&&s.navTextActive]}>{tab.label}</Text>
   </Pressable>)}
