@@ -536,7 +536,10 @@ def _update_worker_heartbeat():
         if not row:
             row=WorkerHeartbeat(name="huntx-background")
             db.add(row)
-        row.spider_enabled=os.getenv("SPIDER_WORKER_ENABLED","").lower()=="true"
+        row.spider_enabled=(
+            os.getenv("SPIDER_WORKER_ENABLED","").lower()=="true" and
+            all(os.getenv(k) for k in ("PRIVY_APP_ID","PRIVY_APP_SECRET","PRIVY_SOLANA_POLICY_ID","JUPITER_API_KEY","SOLANA_RPC_URL"))
+        )
         row.push_enabled=os.getenv("PUSH_WORKER_ENABLED","").lower()=="true"
         row.last_seen_at=datetime.now(timezone.utc)
         db.commit()
