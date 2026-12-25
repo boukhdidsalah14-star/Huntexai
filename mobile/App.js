@@ -12,8 +12,8 @@ import { AppState, Platform } from "react-native";
 import { WebView } from "react-native-webview";
 import CRAWLER_HTML from "./crawlerHtml";
 
-const API_BASE=(process.env.EXPO_PUBLIC_API_BASE||API_BASE+"").replace(/\\/+$/, "");
-const AUTH_URL=process.env.EXPO_PUBLIC_AUTH_URL||AUTH_URL;
+const API_BASE=(process.env.EXPO_PUBLIC_API_BASE||"https://huntx-ai-api.onrender.com").replace(/\/+$/, "");
+const AUTH_URL=process.env.EXPO_PUBLIC_AUTH_URL||"https://huntx-ai-visual-preview.onrender.com/auth.html";
 
 Notifications.setNotificationHandler({handleNotification:async()=>({shouldShowAlert:true,shouldPlaySound:true,shouldSetBadge:false})});
 
