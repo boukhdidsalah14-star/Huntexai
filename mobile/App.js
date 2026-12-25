@@ -728,6 +728,25 @@ function AppContent(){
  </View>}
 {activeTab==="auto"&&<View style={s.hero}>
   <Text style={s.h2}>Automatic Trading</Text><Text style={s.muted}>You control your own risk settings. Choose the maximum amount per trade, how many positions can be open at once, and your daily loss stop.</Text>
+   <View style={[s.statusPanel,{marginBottom:14,borderColor:"#8b5cf6",backgroundColor:"#100d24"}]}>
+    <Text style={s.statusEyebrow}>SPIDER WALLET · DEDICATED AUTO-TRADING WALLET</Text>
+    <Text style={s.statusTitle}>{spiderWallet?(spiderAutomation?"AUTONOMOUS TRADING ACTIVE":"SPIDER WALLET READY"):"NO SPIDER WALLET CREATED"}</Text>
+    <Text style={s.mutedSmall}>A separate managed Solana wallet for automation. It is not your Phantom wallet. Only deposit funds you deliberately allocate to it. The signing provider manages key material; HUNTX never requests your Phantom recovery phrase.</Text>
+    {spiderWallet?<><Text selectable style={[s.feature,{marginTop:9}]}>{spiderWallet.address}</Text>
+     <Text style={s.scanStatus}>AVAILABLE SOL · {spiderWallet.balance_sol==null?"BALANCE UNAVAILABLE":Number(spiderWallet.balance_sol).toFixed(5)+" SOL"}</Text>
+     <TextInput value={withdrawRecipient} onChangeText={setWithdrawRecipient} placeholder="Destination Solana wallet address" placeholderTextColor="#68839a" autoCapitalize="none" style={s.input}/>
+     <TextInput value={withdrawAmount} onChangeText={setWithdrawAmount} placeholder="Amount to withdraw (SOL)" placeholderTextColor="#68839a" keyboardType="decimal-pad" style={s.input}/>
+     <Pressable style={[s.button,{marginTop:2,backgroundColor:"#173d4c",borderColor:"#58d8eb",borderWidth:1,opacity:withdrawBusy?0.5:1}]} disabled={withdrawBusy||!authToken} onPress={submitSpiderWithdrawal}><Text style={[s.btnText,{color:"#c9f9ff"}]}>{withdrawBusy?"WITHDRAWING…":"WITHDRAW SOL TO EXTERNAL WALLET"}</Text></Pressable>
+     <View style={{flexDirection:"row",flexWrap:"wrap",gap:6,marginTop:10}}>{["15m","1h","4h","1d"].map(tf=><Pressable key={tf} onPress={()=>setSpiderTimeframe(tf)} style={{paddingVertical:7,paddingHorizontal:11,borderRadius:8,borderWidth:1,borderColor:spiderTimeframe===tf?"#a78bfa":"#29415a",backgroundColor:spiderTimeframe===tf?"#35245d":"#0b1724"}}><Text style={{color:"#d9f6ff",fontSize:10,fontWeight:"900"}}>{tf}</Text></Pressable>)}</View>
+     <Pressable style={[s.button,{marginTop:10,opacity:spiderWalletBusy||spiderAutomation||!paid?0.45:1}]} disabled={spiderWalletBusy||spiderAutomation||!paid} onPress={()=>configureSpiderAutomation(true)}><Text style={s.btnText}>{spiderWalletBusy?"PLEASE WAIT":spiderAutomation?"AUTONOMOUS TRADING ACTIVE":"ENABLE SPIDER AUTO TRADING"}</Text></Pressable>
+     <Pressable style={[s.button,{marginTop:8,backgroundColor:"#301a32",borderColor:"#8d466d"}]} disabled={spiderWalletBusy||!spiderAutomation} onPress={()=>configureSpiderAutomation(false)}><Text style={[s.btnText,{color:"#ffd8e9"}]}>EMERGENCY PAUSE AUTOMATION</Text></Pressable>
+    </>:<>
+     <Pressable onPress={()=>setSpiderWalletConsent(v=>!v)} style={{flexDirection:"row",alignItems:"center",marginTop:12,paddingVertical:8}}><Text style={{color:spiderWalletConsent?"#bda4ff":"#7f98ad",fontSize:18,marginRight:9}}>{spiderWalletConsent?"☑":"□"}</Text><Text style={s.mutedSmall}>I understand this is a separate managed wallet and HUNTX automation may sign trades from it after I explicitly enable automation.</Text></Pressable>
+     <Pressable style={[s.button,{marginTop:6,opacity:spiderWalletBusy||!spiderWalletConsent||!paid?0.45:1}]} disabled={spiderWalletBusy||!spiderWalletConsent||!paid} onPress={createSpiderWallet}><Text style={s.btnText}>{spiderWalletBusy?"CREATING…":"CREATE SPIDER WALLET"}</Text></Pressable>
+    </>}
+    <Text style={s.scanStatus}>{spiderWalletStatus}</Text>
+    <Text style={s.mutedSmall}>Withdrawals remain available after subscription cancellation. Autonomous trading requires premium access, a managed-wallet policy, provider credentials and a running background worker.</Text>
+   </View>
   <View style={s.statusPanel}><Text style={s.statusEyebrow}>EXECUTION STATUS</Text><Text style={s.statusTitle}>{isLoggedIn&&walletAddress?"WALLET CONNECTED · MANUAL SIGNING":"NO WALLET CONNECTED"}</Text><Text style={s.mutedSmall}>Phantom is for wallet-approved manual swaps. Spider Wallet is a separate managed wallet for optional autonomous trading. Automation stays disabled until provider policies, credentials and the background worker are configured and verified.</Text></View>
   <Text style={s.section}>SOLANA WALLET · PHANTOM</Text>
   <View style={s.statusPanel}>
