@@ -7,6 +7,7 @@ import base64
 import hashlib
 import json
 import logging
+import math
 import os
 import time
 from datetime import datetime, timezone
@@ -259,6 +260,7 @@ def _record_confirmed_trade(user_id, wallet_address, signal, side, signature, am
                         quantity=float(remaining_qty), opened_at=row.opened_at,
                     ))
                 row.status="CLOSED"
+                row.side="SELL"
                 row.exit_price=price
                 row.pnl_usd=(price-float(row.entry_price or 0))*float(close_qty)
                 row.quantity=float(close_qty)
