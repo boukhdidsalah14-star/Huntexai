@@ -97,7 +97,7 @@ Create a restrictive Solana signing policy before provisioning wallets. Test all
 - `PUSH_SIGNAL_TIMEFRAME`
 - `EXPO_ACCESS_TOKEN` (when required by the Expo push project)
 
-Deploy exactly one worker instance for the current database-polling design. Keep both switches false until wallet policy and push credentials are configured and tested. The worker is a separate Render Blueprint resource; it is not running merely because the API service is deployed.
+Deploy exactly one worker instance for the current database-polling design. Keep both switches false until wallet policy and push credentials are configured and tested. The worker is a separate Render Blueprint resource; it is not running merely because the API service is deployed. The Blueprint file is at `backend/render.yaml` (select that custom path when creating/syncing the Blueprint). It defines one `0.5c-512mb` background-worker instance; this is a paid always-on compute plan, and the buyer should budget the recurring Render charge. The API service's free prototype plan should also be upgraded before commercial production.
 
 ### AI assistant
 - `OPENAI_API_KEY`
