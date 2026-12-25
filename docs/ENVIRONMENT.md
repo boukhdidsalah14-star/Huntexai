@@ -21,6 +21,7 @@ Never commit values. Set them in the Render dashboard.
 | `PLAN_DAYS` | no | Days of premium per payment (default 30). |
 | `PAYMENT_MINT` | no | Token mint accepted (default mainnet USDC). |
 | `RATE_LIMIT_PER_MIN`, `RATE_LIMIT_TRADING_PER_MIN` | no | Defaults 120 and 20. |
+| `TRUSTED_PROXY_HOPS` | verify before production | Number of reverse proxies appending to `X-Forwarded-For`. Default 0 limits by socket peer, which behind a proxy makes all users share one limit. Confirm the value from real request headers on the host; too high a value lets clients forge their address. |
 
 Owner setup still required: `EXPO_PUBLIC_EAS_PROJECT_ID` in the mobile build environment, an EAS project with FCM/APNs credentials, and `PHANTOM_SDK_KEY` as a GitHub Actions secret for Phantom wallet connection. The app registers device Expo tokens to `/me/push/register`. The backend dispatches notifications for newly saved premium signals, trial signals, and verified wallet swap confirmations. Actual remote delivery requires valid EAS/FCM/APNs configuration.
  
@@ -39,3 +40,22 @@ After deploying the backend, open `/integrations/status`. It reports whether eac
 Production currently needs owner-supplied credentials for live X search (`X_BEARER_TOKEN`) and OpenAI chat (`OPENAI_API_KEY`). For broader global search, configure either `BRAVE_SEARCH_API_KEY` or `SEARXNG_URL`. A dedicated Solana RPC endpoint must be configured before production transaction verification; without it, the backend falls back to shared public RPC for development/testing only. The buyer should add their own provider URL as `SOLANA_RPC_URL`. Optional enrichments include `BIRDEYE_API_KEY` and `JUPITER_API_KEY`. Remote push also requires an EAS project and valid FCM/APNs credentials configured through Expo.
 
 Never paste provider secrets into chat, source files, mobile app configuration, or Git commits. Set them in Render → `huntx-ai-api` → Environment. X API search availability depends on the access tier and quota granted by X.
+
+## Additional optional variables
+
+| Variable | Purpose |
+|---|---|
+| `HUNTX_OWNER_USER_IDS` | Comma-separated account IDs given premium access without a subscription. Review it at handover and remove the seller's ID. |
+| `PAYMENT_WEBHOOK_SECRET` | Authenticates the billing webhook. Leave unset if no webhook sender is used. |
+| `OPENAI_MODEL`, `OPENAI_MODEL_<PERSONA>`, `OPENAI_REASONING_EFFORT` | Choose the assistant model. Check the provider offers the default before launch. |
+| `ASSISTANT_TRIAL_DAILY_LIMIT` | Daily assistant messages for trial users (default 20). |
+| `MAX_REQUEST_BODY_BYTES`, `MAX_TRADING_BODY_BYTES` | Request size limits (defaults 1 MiB and 64 KiB). |
+
+## Auto trading (leave unset until approved)
+
+| Variable | Purpose |
+|---|---|
+| `AUTO_TRADING_ENABLED` | Operator switch. `true` to allow. |
+| `AUTO_TRADING_WALLETS` | `userId=organizationId=solanaAddress` entries. The only source of wallet ownership. |
+| `TURNKEY_API_PUBLIC_KEY`, `TURNKEY_API_PRIVATE_KEY` | Delegated API user's P-256 key. |
+| `AUTO_WORKER_INTERVAL_SEC` | Worker cycle, default 30, minimum 10. |

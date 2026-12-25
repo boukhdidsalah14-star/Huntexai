@@ -89,7 +89,7 @@ function selectNav(name){
    out.textContent='Searching HUNTX persistent wallet observations…';
    try{
     if(network&&network!=='solana'){out.textContent='This wallet crawler currently supports public Solana address analysis only.';return}
-    const r=await fetch(API_BASE+'/wallet/solana/'+encodeURIComponent(address),{cache:'no-store'}),d=await r.json();
+    const r=await apiFetch(API_BASE+'/wallet/solana/'+encodeURIComponent(address),{cache:'no-store'}),d=await r.json();
     if(!r.ok)throw Error(d.detail||'Wallet analysis unavailable');
     const records=[...(d.tokenHoldings||[]),...(d.recentTransactions||[])];sendModuleCrawler('wallet',records);
     const h={totalTrades:(d.recentTransactions||[]).length,poolsObserved:(d.tokenHoldings||[]).length,buys:0,sells:0,buyVolumeUsd:0,sellVolumeUsd:0,netBuyVolumeUsd:0};
@@ -104,7 +104,7 @@ function selectNav(name){
    const q=document.getElementById('moduleQuery').value.trim(),out=document.getElementById('moduleResults');
    if(!q)return;out.textContent='Searching live DEX market index…';
    try{
-    const r=await fetch(API_BASE+'/crawler/search?q='+encodeURIComponent(q)+'&chain=all&limit=40'),d=await r.json();
+    const r=await apiFetch(API_BASE+'/crawler/search?q='+encodeURIComponent(q)+'&chain=all&limit=40'),d=await r.json();
     if(!r.ok)throw Error(d.detail||'Research feed unavailable');
     out.innerHTML=(d.tokens||[]).map(t=>'<div class="moduleResult"><b>'+esc(t.symbol||t.name)+'</b> · '+esc(t.chainId)+'<span class="gain">Score '+(t.opportunityScore??'—')+'/100</span><div class="sub">Price '+(t.priceUsd?'$'+Number(t.priceUsd).toPrecision(7):'—')+' · Liquidity '+money(t.liquidityUsd)+' · Volume '+money(t.volume24h)+'</div><div class="moduleRisk">'+esc(t.researchStance||'unrated')+' · confidence '+esc(t.analysisConfidence||'low')+' · '+esc((t.riskFlags||[]).join(' · '))+'</div><a target="_blank" rel="noopener" href="'+esc(t.url||('https://dexscreener.com/'+t.chainId+'/'+t.tokenAddress))+'">Open market pair ↗</a></div>').join('')||'<p class="sub">No indexed matches. Try the contract address or another spelling.</p>';
    }catch(e){out.textContent=String(e.message||e)}
@@ -114,7 +114,7 @@ function selectNav(name){
   document.getElementById('moduleRun').onclick=async()=>{
    const out=document.getElementById('moduleResults');out.textContent='Scanning public market feeds…';
    try{
-    const r=await fetch(API_BASE+'/crawler/scan?limit=100&chain=all'),d=await r.json();
+    const r=await apiFetch(API_BASE+'/crawler/scan?limit=100&chain=all'),d=await r.json();
     if(!r.ok)throw Error('Market scan unavailable');
     const risky=(d.tokens||[]).filter(t=>(t.riskFlags||[]).length>0).length;
     out.innerHTML='<div class="moduleMetric"><b>'+d.count+'</b><span>Tokens discovered</span></div><div class="moduleMetric"><b>'+d.sourceCount+'</b><span>Feeds responding</span></div><div class="moduleMetric"><b>'+risky+'</b><span>Market warning flags</span></div><div class="moduleMetric"><b>'+d.durationMs+' ms</b><span>Scan duration</span></div>'+(d.tokens||[]).slice(0,12).map(t=>'<div class="moduleResult"><b>'+esc(t.symbol||t.name)+'</b><span class="gain">Score '+(t.opportunityScore??'—')+'/100</span><div class="sub">'+esc(t.chainId)+' · Liquidity '+money(t.liquidityUsd)+' · Volume '+money(t.volume24h)+'</div><div class="moduleRisk">'+esc((t.riskFlags||[]).join(' · ')||'No market flags returned')+'</div></div>').join('')+'<p class="sub">'+esc(d.notice||'')+'</p>';
@@ -127,7 +127,7 @@ function selectNav(name){
    if(q.length<2){out.textContent='Enter at least two characters.';return}
    btn.disabled=true;out.textContent='Searching recent public X posts…';
    try{
-    const r=await fetch(API_BASE+'/crawler/x-search?q='+encodeURIComponent(q)+'&limit=20',{cache:'no-store'}),d=await r.json();
+    const r=await apiFetch(API_BASE+'/crawler/x-search?q='+encodeURIComponent(q)+'&limit=20',{cache:'no-store'}),d=await r.json();
     if(!r.ok)throw Error(d.detail||'X search unavailable');
     sendModuleCrawler('twitter',d.posts||[]);
     out.innerHTML=(d.posts||[]).map(p=>{
@@ -146,12 +146,12 @@ function selectNav(name){
    btn.disabled=true;out.textContent='Searching public sources…';
    try{
     const jobs=await Promise.allSettled([
-     fetch(API_BASE+'/crawler/search?q='+encodeURIComponent(q)+'&chain=all&limit=30',{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.detail||'Token search unavailable');return (d.tokens||[]).map(t=>({...t,type:'TOKEN',source:'LIVE TOKEN MARKET'}))}),
-     fetch(API_BASE+'/crawler/x-search?q='+encodeURIComponent(q)+'&limit=20',{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.detail||'X search unavailable');return (d.posts||[]).map(p=>({...p,type:'X POST',source:'PUBLIC X'}))})
+     apiFetch(API_BASE+'/crawler/search?q='+encodeURIComponent(q)+'&chain=all&limit=30',{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.detail||'Token search unavailable');return (d.tokens||[]).map(t=>({...t,type:'TOKEN',source:'LIVE TOKEN MARKET'}))}),
+     apiFetch(API_BASE+'/crawler/x-search?q='+encodeURIComponent(q)+'&limit=20',{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.detail||'X search unavailable');return (d.posts||[]).map(p=>({...p,type:'X POST',source:'PUBLIC X'}))})
     ]);
     const rows=[];jobs.forEach(j=>{if(j.status==='fulfilled')rows.push(...j.value)});
     if(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(q)){
-     const r=await fetch(API_BASE+'/wallet/solana/'+encodeURIComponent(q),{cache:'no-store'}),d=await r.json();
+     const r=await apiFetch(API_BASE+'/wallet/solana/'+encodeURIComponent(q),{cache:'no-store'}),d=await r.json();
      if(r.ok)rows.push(...(d.tokenHoldings||[]).map(t=>({...t,type:'WALLET ASSET',source:'PUBLIC SOLANA WALLET'})),...(d.recentTransactions||[]).map(t=>({...t,type:'WALLET TRANSACTION',source:'PUBLIC SOLANA WALLET'})));
     }
     sendModuleCrawler('global',rows);
@@ -244,7 +244,7 @@ async function fetchTokens(){
  button.disabled=true;status.textContent=q?'SEARCHING LIVE TOKEN / CONTRACT…':mode==='new'?'SCANNING NEW PAIRS…':'SCANNING MULTI-CHAIN TOKEN FEEDS…';
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
  try{
-  const url=q?API_BASE+'/crawler/search?q='+encodeURIComponent(q)+'&chain=all&limit=120':mode==='new'?API_BASE+'/crawler/new-launches?limit=120&chain=all&max_age_hours=24':API_BASE+'/crawler/scan?limit=120&chain=all';
+  const url=q?API_BASE+'/crawler/search?q='+encodeURIComponent(q)+'&chain=all&limit=120':mode==='new'?API_BASE+'/crawler/new-launches?limit=120&chain=all&max_age_hours=24':API_BASE+'/crawler/scan?limit=120&chain=all&sort='+mode;
   const response=await apiFetch(url,{cache:'no-store',headers:{Accept:'application/json'},signal:controller.signal});
   const data=await response.json();if(!response.ok)throw Error(response.status===401?'Sign in from the Account page to load your private HUNTX market feed.':(data.detail||'Market API HTTP '+response.status));
   tokens=Array.isArray(data.tokens)?data.tokens:[];lastScan=data;

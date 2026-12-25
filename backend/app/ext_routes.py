@@ -238,6 +238,8 @@ def settle_invoice(db, inv, signature, tx):
     reference, user_id = inv.reference, inv.user_id
     db.commit()
     _audit(user_id, "PAYMENT_VERIFIED", {"reference": reference, "signature": signature})
+    notify_user(user_id, "system", "HUNTX Premium active", "Your payment was verified. Premium access is on.",
+                {"event": "subscription_activated"})
     return True
 
 
@@ -322,6 +324,27 @@ def push_register(payload: dict = Body(...), identity: dict = Depends(current_us
     return {"ok": True}
 
 
+def forget_tokens(tokens):
+    if tokens:
+        with Session(engine) as db:
+            db.query(PushToken).filter(PushToken.token.in_(list(tokens))).delete(synchronize_session=False)
+            db.commit()
+
+
+def _after_send(result):
+    """Drop dead devices and keep receipts to check. Never affects the send itself."""
+    try:
+        forget_tokens(result.get("invalid_tokens"))
+        if result.get("tickets"):
+            from app.reminders import PushTicket
+            with Session(engine) as db:
+                for ticket_id, token in result["tickets"]:
+                    db.merge(PushTicket(ticket_id=str(ticket_id), token=token))
+                db.commit()
+    except Exception:
+        pass
+
+
 def notify_user(user_id, category, title, body, data=None):
     """Send a best-effort category-filtered push after a verified server-side event."""
     if category not in PUSH_CATEGORIES:
@@ -337,7 +360,9 @@ def notify_user(user_id, category, title, body, data=None):
                     prefs = {}
                 devices.append((row.token, prefs))
         from app.push import send
-        return send(devices, category, title, body, data or {})
+        result = send(devices, category, title, body, data or {})
+        _after_send(result)
+        return result
     except Exception as exc:
         return {"attempted": 0, "accepted": 0, "errors": [str(exc)[:120]], "invalid_tokens": []}
 

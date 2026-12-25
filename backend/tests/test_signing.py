@@ -68,10 +68,13 @@ class CustodyTests(unittest.TestCase):
         banned = ("Keypair", "from_mnemonic", "from_seed", "sign_message", "sign_transaction", "eth_sendTransaction",
                   "eth_sign", "private_key")
         root = pathlib.Path(__file__).resolve().parents[1] / "app"
+        # turnkey.py asks a provider to sign and holds only the delegated API user's key, never a wallet key.
+        allowed = {"turnkey.py": {"sign_transaction", "private_key"}}
         for path in root.rglob("*.py"):
             text = path.read_text(encoding="utf-8")
             for word in banned:
-                self.assertNotIn(word, text, f"{path.name}: {word}")
+                if word not in allowed.get(path.name, set()):
+                    self.assertNotIn(word, text, f"{path.name}: {word}")
 
     def test_no_table_has_a_column_for_wallet_secrets(self):
         for table in m.Base.metadata.tables.values():

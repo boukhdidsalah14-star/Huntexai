@@ -239,6 +239,21 @@ class ComposeTests(FlowCase):
         with self.assertRaises(HTTPException):
             self.order("BUY")  # 100 USD exceeds the saved 50
 
+    def test_pending_buy_consumes_open_position_limit(self):
+        m.update_my_risk_settings({"max_trade_usd": 500, "max_open_positions": 1,
+                                   "daily_loss_limit_usd": 50, "daily_profit_target_usd": 500}, ME)
+        self.order("BUY")
+        with self.assertRaises(HTTPException) as ctx:
+            self.order("BUY")
+        self.assertEqual(ctx.exception.status_code, 409)
+        self.assertIn("MAX_OPEN_POSITIONS_REACHED", ctx.exception.detail["risk"]["reasons"])
+
+    def test_emergency_stop_still_allows_sell_orders(self):
+        m.set_emergency_stop({"active": True}, ME)
+        order = self.order("SELL")
+        self.assertEqual(order["side"], "SELL")
+        self.assertEqual(order["network"], "solana-mainnet")
+
     def test_failing_simulation_creates_no_order(self):
         self.sim_error = "InsufficientFundsForRent"
         with self.assertRaises(HTTPException):
@@ -381,6 +396,38 @@ class MigrationTests(unittest.TestCase):
         with engine.begin() as c:
             self.assertEqual(c.exec_driver_sql("SELECT status, native_asset FROM trade_fee_ledger").fetchone(),
                              ("ACCRUED_NOT_COLLECTED", None))
+
+class TradeSummaryCase(unittest.TestCase):
+    def setUp(self):
+        self.engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+        m.Base.metadata.create_all(self.engine)
+        self.patch = mock.patch.object(m, "engine", self.engine)
+        self.patch.start()
+        now = datetime.now(timezone.utc)
+        with Session(self.engine) as db:
+            db.add(m.User(id="paid", email="p@example.test", paid_until=now + timedelta(days=5)))
+            db.add(m.User(id="other", email="o@example.test", paid_until=now + timedelta(days=5)))
+            for side, status, pnl, closed, owner in (("BUY", "OPEN", None, None, "paid"), ("SELL", "CLOSED", 12.5, now, "paid"),
+                                                     ("SELL", "CLOSED", -2.5, now - timedelta(days=3), "paid"),
+                                                     ("SELL", "CLOSED", None, now, "paid"), ("SELL", "CLOSED", 99.0, now, "other")):
+                db.add(m.TradeRecord(user_id=owner, symbol="T", side=side, status=status, pnl_usd=pnl, closed_at=closed))
+            db.commit()
+
+    def tearDown(self):
+        self.patch.stop()
+        self.engine.dispose()
+
+    def test_summary_counts_only_this_users_priced_sells(self):
+        out = m.my_trade_summary({"id": "paid"})
+        self.assertEqual(out["realized_pnl_usd"], 10.0)
+        self.assertEqual(out["realized_today_usd"], 12.5)
+        self.assertEqual((out["sells"], out["winning_sells"], out["losing_sells"], out["sells_without_cost_basis"]), (3, 1, 1, 1))
+        self.assertEqual(out["open_positions"], 1)
+
+    def test_summary_requires_premium(self):
+        with self.assertRaises(HTTPException) as caught:
+            m.my_trade_summary({"id": "nobody"})
+        self.assertEqual(caught.exception.status_code, 403)
 
 
 if __name__ == "__main__":

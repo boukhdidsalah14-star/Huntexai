@@ -19,6 +19,19 @@ MAX_REQUEST_BODY_BYTES = int(os.getenv("MAX_REQUEST_BODY_BYTES", str(1024 * 1024
 MAX_TRADING_BODY_BYTES = int(os.getenv("MAX_TRADING_BODY_BYTES", str(64 * 1024)))
 WINDOW_SECONDS = 60
 _MAX_KEYS = 20000
+# Behind a reverse proxy the socket peer is the proxy, so every user would share one IP bucket.
+# Set this to the number of proxies that append to X-Forwarded-For. 0 ignores the header,
+# which a client can otherwise forge.
+TRUSTED_PROXY_HOPS = int(os.getenv("TRUSTED_PROXY_HOPS", "0"))
+
+
+def client_ip(peer: str, forwarded_for: str, hops: int) -> str:
+    """Take the entry written by the outermost trusted proxy, counting from the right."""
+    if hops > 0:
+        entries = [part.strip() for part in forwarded_for.split(",") if part.strip()]
+        if len(entries) >= hops:
+            return entries[-hops]
+    return peer
 
 
 class RateLimiter:
@@ -124,9 +137,13 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if request.url.path == "/health" or request.method == "OPTIONS":
             return await call_next(request)
         bucket, limit = _limit_for(request.url.path)
-        client_ip = request.client.host if request.client else "unknown"
+        address = client_ip(
+            request.client.host if request.client else "unknown",
+            ",".join(request.headers.getlist("x-forwarded-for")),
+            TRUSTED_PROXY_HOPS,
+        )
         # Always enforce an IP bucket so rotating Authorization headers cannot bypass it.
-        if not limiter.allow(f"{bucket}:ip:{client_ip}", limit):
+        if not limiter.allow(f"{bucket}:ip:{address}", limit):
             return JSONResponse(
                 {"detail": "Too many requests. Slow down and try again shortly."},
                 status_code=429,

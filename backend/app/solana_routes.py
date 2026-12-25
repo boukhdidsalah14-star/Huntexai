@@ -179,6 +179,9 @@ def create_trading_order(payload: dict = Body(...), identity: dict = Depends(m.c
 
     with Session(m.engine) as db:
         slippage_bps = m._chain_slippage_bps(db, identity["id"], "solana")
+    cap = payload.get("max_slippage_bps")
+    if isinstance(cap, int) and not isinstance(cap, bool) and cap > 0:
+        slippage_bps = min(slippage_bps, cap)  # a caller may only tighten the account's setting
     params = {"inputMint": input_mint, "outputMint": output_mint, "amount": atomic, "taker": wallet,
               "slippageBps": slippage_bps, "maxAccounts": 56}
     fee_account = SOLANA_FEE_RECIPIENT
@@ -451,7 +454,8 @@ def _record(user_id, request_id, signature, tx):
         if side == "BUY":
             record = m.TradeRecord(**common, side="BUY", status="OPEN", entry_price=price)
         else:
-            buys = db.query(m.TradeRecord).filter(m.TradeRecord.user_id == user_id, m.TradeRecord.token_address == mint,
+            buys = db.query(m.TradeRecord).join(m.TradeIntent, m.TradeIntent.request_id == m.TradeRecord.external_id) \
+                .filter(m.TradeIntent.wallet_address == wallet, m.TradeRecord.user_id == user_id, m.TradeRecord.token_address == mint,
                                                   m.TradeRecord.side == "BUY", m.TradeRecord.status == "OPEN", m.TradeRecord.quantity > 0) \
                 .order_by(m.TradeRecord.opened_at.asc()).with_for_update().all()
             remaining, cost, matched = qty, 0.0, 0.0

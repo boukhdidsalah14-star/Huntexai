@@ -85,8 +85,8 @@ def _sources():
         jobs = {pool.submit(_get, path): name for name, path in paths.items()}
         for network in gecko_networks:
             base_url = "https://api.geckoterminal.com/api/v2/networks/" + quote(network, safe="")
-            jobs[pool.submit(_get_url, base_url + "/new_pools?page=1")] = "gecko_new_pools:" + network
-            jobs[pool.submit(_get_url, base_url + "/trending_pools?page=1")] = "gecko_trending_pools:" + network
+            jobs[pool.submit(_get_url, base_url + "/new_pools?include=base_token&page=1")] = "gecko_new_pools:" + network
+            jobs[pool.submit(_get_url, base_url + "/trending_pools?include=base_token&page=1")] = "gecko_trending_pools:" + network
         for future in as_completed(jobs):
             name = jobs[future]
             try:
@@ -133,6 +133,48 @@ def _normalise_profile(p, source):
         "url": p.get("url"),
         "source": source,
     }
+
+
+def _clean_logo(value):
+    """Only real image URLs; providers send placeholders such as 'missing.png'."""
+    url = str(value or "").strip()
+    return url if url.startswith("https://") and not url.endswith("missing.png") else None
+
+
+def _liquidity(token):
+    try:
+        return float((token.get("liquidity") or {}).get("usd") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _number(value):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number == number and abs(number) != float("inf") else None
+
+
+_POOL_FIELDS = ("pairAddress", "dexId", "url", "liquidity", "priceUsd", "priceChange", "volume", "txns",
+                "marketCap", "fdv", "pairCreatedAt")
+
+
+def _rank(tokens, sort):
+    """Order the whole scan before the response limit is applied."""
+    if sort in ("gain", "loss"):
+        movers = []
+        for t in tokens:
+            change = _number(t.get("change24h"))
+            if change is None or (_number(t.get("liquidityUsd")) or 0) < 5000:
+                continue
+            if (change > 0) if sort == "gain" else (change < 0):
+                movers.append((change, t))
+        movers.sort(key=lambda item: item[0], reverse=sort == "gain")
+        return [t for _, t in movers]
+    if sort == "trending":
+        return sorted(tokens, key=lambda t: _number(t.get("volume24h")) or 0, reverse=True)
+    return tokens
 
 
 def _score_token(t):
@@ -187,7 +229,7 @@ def crawler_status():
     ], "supportedChains": list(_CHAIN_ORDER), "mode": "live scan on request", "lastScan": None}
 
 @router.get("/scan")
-def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: str = Query("")):
+def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: str = Query(""), sort: str = Query("")):
     chain = _normalise_chain_filter(chain)
     started = time.time()
     cached = _SCAN_CACHE.get("payload")
@@ -198,6 +240,7 @@ def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: st
         if q.strip():
             term = q.strip().lower()
             cached_tokens = [t for t in cached_tokens if term in (str(t.get("name", "")) + " " + str(t.get("symbol", "")) + " " + str(t.get("tokenAddress", ""))).lower()]
+        cached_tokens = _rank(cached_tokens, sort)
         return {**cached, "count": len(cached_tokens[:limit]), "tokens": cached_tokens[:limit], "cacheHit": True, "dataState": "CACHED"}
     feeds, errors = _sources()
     tokens = {}
@@ -210,7 +253,16 @@ def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: st
         key = (chain_id, str(address).lower())
         existing = tokens.get(key, {})
         # Prefer actual pair market data, but retain profile image/source metadata.
-        merged = {**existing, **{k:v for k,v in token.items() if v not in (None, "", {})}}
+        fresh = {k: v for k, v in token.items() if v not in (None, "", {})}
+        logo = _clean_logo(fresh.pop("logo", None))
+        if logo:
+            fresh["logo"] = logo
+        # A token has many pools; keep price, chart and volume from the deepest one.
+        if existing.get("pairAddress") and fresh.get("pairAddress") != existing["pairAddress"] \
+                and _liquidity(fresh) < _liquidity(existing):
+            fresh = {k: v for k, v in fresh.items() if k not in _POOL_FIELDS}
+        merged = {**existing, **fresh}
+        merged.setdefault("logo", None)
         merged["sources"] = sorted(set(existing.get("sources", []) + [source]))
         tokens[key] = merged
 
@@ -355,6 +407,7 @@ def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: st
     if q.strip():
         term = q.strip().lower()
         selected = [t for t in selected if term in (str(t.get("name", "")) + " " + str(t.get("symbol", "")) + " " + str(t.get("tokenAddress", ""))).lower()]
+    selected = _rank(selected, sort)
     return {**payload, "count": len(selected[:limit]), "tokens": selected[:limit]}
 
 
@@ -370,7 +423,7 @@ def research_search(q: str = Query(..., min_length=2, max_length=120), chain: st
     results_by_key, errors = {}, {}
     urls = {
         "dexscreener": BASE + "/latest/dex/search?q=" + quote(query, safe=""),
-        "geckoterminal": "https://api.geckoterminal.com/api/v2/search/pools?query=" + quote(query, safe="") + "&page=1",
+        "geckoterminal": "https://api.geckoterminal.com/api/v2/search/pools?query=" + quote(query, safe="") + "&include=base_token&page=1",
     }
     with ThreadPoolExecutor(max_workers=2) as pool:
         jobs = {pool.submit(_get_url, url): name for name, url in urls.items()}
@@ -430,7 +483,7 @@ def research_search(q: str = Query(..., min_length=2, max_length=120), chain: st
             "chainId": chain_id, "tokenAddress": address,
             "name": token_attrs.get("name") or attrs.get("name") or "Unknown token",
             "symbol": token_attrs.get("symbol") or "",
-            "logo": token_attrs.get("image_url"),
+            "logo": _clean_logo(token_attrs.get("image_url")),
             "priceUsd": attrs.get("base_token_price_usd"),
             "priceChange": changes, "change24h": changes.get("h24"),
             "volume": volume, "volume24h": volume.get("h24"),
@@ -612,7 +665,7 @@ _TRADER_CACHE = {}
 @router.get("/new-launches")
 def new_launches(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), max_age_hours: int = Query(24, ge=1, le=168)):
     """Return recently-created pools from the same live multi-chain public scan."""
-    result = scan(limit=150, chain=chain, q="")
+    result = scan(limit=1000, chain=chain, q="", sort="")
     cutoff = max_age_hours * 60
     launches = [t for t in result.get("tokens", [])
                 if t.get("ageMinutes") is not None and t["ageMinutes"] <= cutoff]
@@ -791,7 +844,7 @@ def live_technical_signals(
     premium_user: str = Depends(_require_active_premium),
 ):
     """Scan real OHLCV data for a recent SMA 9/21 crossover; this is not a forecast."""
-    market = scan(limit=150, chain="all", q="")
+    market = scan(limit=150, chain="all", q="", sort="")
     candidates = []
     for token in market.get("tokens", []):
         try:

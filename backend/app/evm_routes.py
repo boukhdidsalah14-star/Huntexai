@@ -364,9 +364,14 @@ def confirm_evm(user_id, request_id):
             db.rollback()
             raise HTTPException(409, "This transaction was already recorded.")
         db.refresh(record)
-        return {"ok": True, "trade_id": record.id, "side": record.side, "status": record.status, "tx_signature": tx_hash,
-                "explorer_url": cfg["explorer"] + tx_hash, "pnl_usd": record.pnl_usd,
-                "huntx_fee": {"status": status, "asset": cfg["asset"], "fee_amount_wei": str(fee_wei), "recipient": recipient}}
+        out = {"ok": True, "trade_id": record.id, "side": record.side, "status": record.status, "tx_signature": tx_hash,
+               "explorer_url": cfg["explorer"] + tx_hash, "pnl_usd": record.pnl_usd,
+               "huntx_fee": {"status": status, "asset": cfg["asset"], "fee_amount_wei": str(fee_wei), "recipient": recipient}}
+        symbol = record.symbol
+    from app.ext_routes import notify_user
+    notify_user(user_id, "trade_execution", "HUNTX trade confirmed", f"{out['side']} {symbol} · finalized on {chain}",
+                {"event": "trade_execution", "trade_id": out["trade_id"], "chain": chain})
+    return out
 
 
 def reconcile_evm(user_id, limit=3):

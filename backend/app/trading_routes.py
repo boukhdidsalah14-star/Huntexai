@@ -9,6 +9,7 @@ from sqlalchemy import DateTime, Float, Integer, String
 from sqlalchemy.orm import Session, mapped_column
 
 from app import trading_engine as te
+from app import turnkey
 from app.launch.scoring import evaluate
 from app.main import Base, EmergencyStop, _audit, current_user, engine
 from app import ext_routes as ext
@@ -59,17 +60,75 @@ class TradingAuthorization(Base):
     updated_at = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
 
+class AutoWallet(Base):
+    """Which provider-managed wallet the worker may ask to sign for. Public identifiers only."""
+    __tablename__ = "auto_wallets"
+    user_id = mapped_column(String, primary_key=True)
+    organization_id = mapped_column(String, nullable=False)
+    wallet_address = mapped_column(String, nullable=False, unique=True)
+    updated_at = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class AutoJob(Base):
+    """One row per intended automatic order. The unique key is what prevents a duplicate trade."""
+    __tablename__ = "auto_jobs"
+    id = mapped_column(Integer, primary_key=True, autoincrement=True)
+    job_key = mapped_column(String, unique=True, nullable=False)
+    user_id = mapped_column(String, index=True, nullable=False)
+    side = mapped_column(String, nullable=False)
+    mint = mapped_column(String, nullable=False)
+    signal_id = mapped_column(String, nullable=True)
+    amount_usd = mapped_column(Float, nullable=True)
+    token_amount = mapped_column(Float, nullable=True)
+    status = mapped_column(String, nullable=False, default="QUEUED")  # QUEUED RUNNING SUBMITTED DONE FAILED
+    request_id = mapped_column(String, nullable=True)
+    detail = mapped_column(String, nullable=True)
+    attempts = mapped_column(Integer, nullable=False, default=0)
+    created_at = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class WorkerHeartbeat(Base):
+    __tablename__ = "worker_heartbeats"
+    name = mapped_column(String, primary_key=True)
+    seen_at = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 Base.metadata.create_all(engine)
 
 CFG_FIELDS = {"max_trade_usd": float, "daily_spend_limit_usd": float, "max_open_positions": int, "max_slippage_bps": int,
               "min_liquidity_usd": float, "min_score": float, "stop_loss_pct": float, "take_profit_pct": float}
 
 
-def _auto_enabled():
-    # Fail closed: this repository has no production delegated-signer adapter
-    # or monitored real-execution worker. An environment flag alone must never
-    # enable unattended real-money trading.
-    return False
+HEARTBEAT_MAX_AGE = timedelta(minutes=3)
+
+
+def _bound_wallet(user_id):
+    """(organization_id, wallet_address) the operator assigned to this account, or None.
+    AUTO_TRADING_WALLETS = "userId=organizationId=solanaAddress,..." and is the only source of ownership:
+    the server's signing user could otherwise be pointed at another customer's wallet."""
+    rows = [x.strip().split("=") for x in os.getenv("AUTO_TRADING_WALLETS", "").split(",") if x.strip()]
+    rows = [tuple(p.strip() for p in row) for row in rows if len(row) == 3]
+    mine = [row for row in rows if row[0] == user_id]
+    if len(mine) != 1 or sum(row[2] == mine[0][2] for row in rows) != 1:
+        return None
+    return mine[0][1], mine[0][2]
+
+
+def _auto_permitted(user_id):
+    """Operator switch, signer credentials and an operator-assigned wallet. All three, or nothing."""
+    return bool(_bound_wallet(user_id) and os.getenv("AUTO_TRADING_ENABLED", "").strip().lower() == "true" and turnkey.configured())
+
+
+def _worker_alive():
+    with Session(engine) as db:
+        beat = db.get(WorkerHeartbeat, "auto-trading")
+        return bool(beat and datetime.now(timezone.utc) - _utc(beat.seen_at) < HEARTBEAT_MAX_AGE)
+
+
+def _auto_enabled(user_id=None):
+    # Fail closed: an environment flag alone never enables unattended trading.
+    return bool(user_id and _auto_permitted(user_id) and _worker_alive())
 
 
 def _cfg(auth):
@@ -192,9 +251,19 @@ def paper_check_exits(identity: dict = Depends(current_user)):
 def auto_get(identity: dict = Depends(current_user)):
     with Session(engine) as db:
         a = db.get(TradingAuthorization, identity["id"])
-        return {"engine_enabled": _auto_enabled(), "status": a.status if a else "INACTIVE", "session_wallet": a.session_wallet if a else None,
+        wallet = db.get(AutoWallet, identity["id"])
+        jobs = db.query(AutoJob).filter_by(user_id=identity["id"]).order_by(AutoJob.id.desc()).limit(20).all()
+        enabled = _auto_enabled(identity["id"])
+        status = a.status if a else "INACTIVE"
+        if status in ("ACTIVE", "PAUSED") and (not a.expires_at or _utc(a.expires_at) <= datetime.now(timezone.utc)):
+            status = "EXPIRED"
+        return {"engine_enabled": enabled, "status": status, "session_wallet": a.session_wallet if a else None,
+                "linked_wallet": wallet.wallet_address if wallet else None,
+                "expires_at": _utc(a.expires_at).isoformat() if a and a.expires_at else None,
+                "jobs": [{"id": j.id, "side": j.side, "mint": j.mint, "status": j.status, "detail": j.detail} for j in jobs],
                 "config": _cfg(a) if a else None,
-                "notice": "Automated real-money execution is disabled until the signing and execution flow has been fully tested. Paper trading is available."}
+                "notice": "Automatic trading is available for this account. Token checks cannot rule out every scam, and you can lose money."
+                          if enabled else "Automated real-money execution is not available for this account right now. Paper trading is available."}
 
 
 @router.put("/me/auto-trading/config")
@@ -209,6 +278,9 @@ def auto_config(payload: dict = Body(...), identity: dict = Depends(current_user
             if not math.isfinite(v) or v <= 0 or v > 1_000_000_000_000:
                 raise HTTPException(400, f"{k} must be a positive finite number.")
             updates[k] = v
+    for k in ("take_profit_pct", "min_score"):
+        if k in payload and payload[k] is None:
+            updates[k] = None
     mode = payload.get("mode")
     if mode is not None and mode not in ("EARLY_LAUNCH", "CONFIRMED_OPPORTUNITY"):
         raise HTTPException(400, "Invalid mode.")
@@ -226,10 +298,36 @@ def auto_config(payload: dict = Body(...), identity: dict = Depends(current_user
     return {"ok": True}
 
 
+@router.put("/me/auto-trading/wallet")
+def auto_link_wallet(payload: dict = Body(...), identity: dict = Depends(current_user)):
+    """Allowlisted accounts only. The wallet and its signing policy are created in the Turnkey dashboard."""
+    ext._require_premium(identity["id"])
+    if not _auto_permitted(identity["id"]):
+        raise HTTPException(503, "Delegated signing is not enabled for this account.")
+    organization = str(payload.get("organization_id") or "").strip()
+    wallet = str(payload.get("wallet_address") or "").strip()
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}", organization) or not ADDR.fullmatch(wallet):
+        raise HTTPException(400, "Provide the Turnkey organization ID and the public Solana address. Never send a private key.")
+    if _bound_wallet(identity["id"]) != (organization, wallet):
+        raise HTTPException(403, "This wallet is not the one assigned to your account.")
+    with Session(engine) as db:
+        if db.query(AutoWallet).filter(AutoWallet.wallet_address == wallet, AutoWallet.user_id != identity["id"]).first():
+            raise HTTPException(409, "This wallet is linked to another account.")
+        row = db.get(AutoWallet, identity["id"]) or AutoWallet(user_id=identity["id"])
+        row.organization_id, row.wallet_address, row.updated_at = organization, wallet, datetime.now(timezone.utc)
+        db.add(row)
+        a = db.get(TradingAuthorization, identity["id"])
+        if a and a.status in ("ACTIVE", "PAUSED"):
+            a.status, a.session_wallet = "INACTIVE", None  # a new wallet needs a new activation
+        db.commit()
+    _audit(identity["id"], "AUTO_WALLET_LINKED", {"wallet": wallet})
+    return {"ok": True, "linked_wallet": wallet}
+
+
 @router.post("/me/auto-trading/activate")
 def auto_activate(payload: dict = Body(...), identity: dict = Depends(current_user)):
     ext._require_premium(identity["id"])
-    if not _auto_enabled():
+    if not _auto_enabled(identity["id"]):
         raise HTTPException(503, "Automated real-money trading is disabled on this deployment until its signing and execution flow has passed safe testing.")
     wallet = str(payload.get("session_wallet") or "")
     if not ADDR.fullmatch(wallet):
@@ -237,8 +335,11 @@ def auto_activate(payload: dict = Body(...), identity: dict = Depends(current_us
     if payload.get("acknowledge_risk") is not True:
         raise HTTPException(400, "You must explicitly acknowledge the risks to activate.")
     with Session(engine) as db:
+        linked = db.get(AutoWallet, identity["id"])
+        if not linked or linked.wallet_address != wallet:
+            raise HTTPException(409, "Link this wallet for delegated signing before activating it.")
         a = db.get(TradingAuthorization, identity["id"])
-        if not a or any(getattr(a, k) is None for k in ("max_trade_usd", "daily_spend_limit_usd", "max_open_positions", "max_slippage_bps", "min_liquidity_usd")):
+        if not a or any(getattr(a, k) is None for k in ("max_trade_usd", "daily_spend_limit_usd", "max_open_positions", "max_slippage_bps", "min_liquidity_usd", "stop_loss_pct")):
             raise HTTPException(409, "Set every risk limit yourself before activating.")
         a.status, a.session_wallet = "ACTIVE", wallet
         a.expires_at = datetime.now(timezone.utc) + timedelta(days=7)
@@ -270,9 +371,13 @@ def auto_resume(identity: dict = Depends(current_user)):
 
 @router.post("/me/auto-trading/revoke")
 def auto_revoke(identity: dict = Depends(current_user)):
-    out = _set_status(identity["id"], ("ACTIVE", "PAUSED", "INACTIVE"), "REVOKED", "AUTO_REVOKED")
+    out = _set_status(identity["id"], ("ACTIVE", "PAUSED", "INACTIVE", "EXPIRED"), "REVOKED", "AUTO_REVOKED")
     with Session(engine) as db:
         a = db.get(TradingAuthorization, identity["id"])
         a.session_wallet = None
+        linked = db.get(AutoWallet, identity["id"])
+        if linked:
+            db.delete(linked)
+        db.query(AutoJob).filter_by(user_id=identity["id"], status="QUEUED").update({"status": "FAILED", "detail": "Access revoked."})
         db.commit()
     return out

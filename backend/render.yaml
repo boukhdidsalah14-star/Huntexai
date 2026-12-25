@@ -45,3 +45,14 @@ services:
         sync: false
       - key: NEON_AUTH_JWKS_URL
         sync: false
+      - key: TRUSTED_PROXY_HOPS
+        sync: false
+      # Unattended trading. Leave unset until the Turnkey policy is reviewed and you approve a live test.
+      - key: AUTO_TRADING_ENABLED
+        sync: false
+      - key: AUTO_TRADING_WALLETS
+        sync: false
+      - key: TURNKEY_API_PUBLIC_KEY
+        sync: false
+      - key: TURNKEY_API_PRIVATE_KEY
+        sync: false

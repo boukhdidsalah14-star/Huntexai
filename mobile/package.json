@@ -9,7 +9,9 @@
     "ios": "expo run:ios",
     "sync:crawler": "node scripts/sync-crawler.js",
     "check:crawler": "node scripts/sync-crawler.js --check",
-    "check:jsx": "node scripts/check-jsx.js"
+    "check:jsx": "node scripts/check-jsx.js",
+    "check:spider-wallet": "node scripts/check-spider-wallet.js",
+    "check:trial-reminders": "node scripts/check-trial-reminders.js"
   },
   "dependencies": {
     "expo": "~52.0.0",
@@ -33,7 +35,9 @@
     "expo-notifications": "~0.29.14",
     "expo-speech": "~12.0.2",
     "expo-speech-recognition": "1.1.1",
-    "expo-local-authentication": "~15.0.2"
+    "expo-local-authentication": "~15.0.2",
+    "expo-font": "~13.0.4",
+    "@expo-google-fonts/space-grotesk": "0.2.3"
   },
   "devDependencies": {
     "typescript": "~5.3.3"
