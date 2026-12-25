@@ -137,6 +137,8 @@ function AppContent(){
  const [authOpen,setAuthOpen]=useState(false),[authUrl,setAuthUrl]=useState(AUTH_URL);
  const [authToken,setAuthToken]=useState(""),[authUser,setAuthUser]=useState(null),[authStatus,setAuthStatus]=useState("Sign in to start your secure 10-day research trial.");
  const [billingBusy,setBillingBusy]=useState(false),[billingStatus,setBillingStatus]=useState("SUBSCRIPTION BILLING NOT CHECKED");
+ const [spiderWallet,setSpiderWallet]=useState(null),[spiderAutomation,setSpiderAutomation]=useState(false),[spiderTimeframe,setSpiderTimeframe]=useState("1h");
+ const [spiderWalletStatus,setSpiderWalletStatus]=useState("SPIDER WALLET NOT CREATED"),[spiderWalletBusy,setSpiderWalletBusy]=useState(false),[spiderWalletConsent,setSpiderWalletConsent]=useState(false);
  async function enableNotifications(){
    try{
      let permission=await Notifications.getPermissionsAsync();
@@ -252,6 +254,38 @@ function AppContent(){
    }catch(error){setBillingStatus(String(error.message||"Could not open subscription management."));}
    finally{setBillingBusy(false);}
  }
+ async function loadSpiderWallet(){
+   if(!authToken||!paid)return;
+   try{
+     const response=await fetch(API_BASE+"/me/spider-wallet",{headers:{Authorization:"Bearer "+authToken,Accept:"application/json"},cache:"no-store"});
+     const data=await response.json();if(!response.ok)throw new Error(data.detail||"Spider Wallet status unavailable.");
+     setSpiderWallet(data.wallet||null);setSpiderAutomation(!!data.automation?.enabled);setSpiderTimeframe(data.automation?.timeframe||"1h");
+     setSpiderWalletStatus(data.wallet?(data.automation?.enabled?"AUTONOMOUS MODE ENABLED · WORKER STATUS "+(data.worker_configured?"CONFIGURED":"NOT CONFIGURED"):"WALLET READY · AUTOMATION PAUSED"):(data.provider_configured?"READY TO CREATE YOUR SEPARATE SPIDER WALLET":"PROVIDER OR SOLANA POLICY SETUP REQUIRED"));
+   }catch(error){setSpiderWalletStatus(String(error.message||"Spider Wallet status unavailable."));}
+ }
+ async function createSpiderWallet(){
+   if(!authToken||!paid||!spiderWalletConsent){setSpiderWalletStatus("PREMIUM SIGN-IN AND EXPLICIT MANAGED-WALLET CONSENT ARE REQUIRED.");return;}
+   setSpiderWalletBusy(true);setSpiderWalletStatus("CREATING YOUR SEPARATE SPIDER WALLET…");
+   try{
+     const response=await fetch(API_BASE+"/me/spider-wallet/create",{method:"POST",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({accept_managed_wallet_terms:true})});
+     const data=await response.json();if(!response.ok)throw new Error(data.detail||"Spider Wallet creation failed.");
+     setSpiderWallet(data.wallet||null);setSpiderWalletConsent(false);setSpiderWalletStatus("SPIDER WALLET CREATED · "+String(data.wallet?.address||"ADDRESS UNAVAILABLE"));
+     await loadSpiderWallet();
+   }catch(error){setSpiderWalletStatus(String(error.message||"Spider Wallet creation failed."));}
+   finally{setSpiderWalletBusy(false);}
+ }
+ async function configureSpiderAutomation(enabled){
+   if(!authToken||!paid||!spiderWallet){setSpiderWalletStatus("CREATE YOUR SPIDER WALLET AND SIGN IN TO PREMIUM FIRST.");return;}
+   setSpiderWalletBusy(true);setSpiderWalletStatus(enabled?"REQUESTING AUTONOMOUS TRADING ENABLE…":"PAUSING SPIDER WALLET…");
+   try{
+     const endpoint=enabled?"/me/spider-wallet/automation":"/me/spider-wallet/pause";
+     const response=await fetch(API_BASE+endpoint,{method:enabled?"PUT":"POST",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:enabled?JSON.stringify({enabled:true,timeframe:spiderTimeframe,confirm_risk:true}):JSON.stringify({})});
+     const data=await response.json();if(!response.ok)throw new Error(data.detail||"Could not update Spider Wallet automation.");
+     setSpiderAutomation(!!data.enabled);setSpiderWalletStatus(data.enabled?"AUTONOMOUS TRADING ENABLED · CHECK WORKER MONITORING":"SPIDER WALLET AUTOMATION PAUSED");
+     await loadSpiderWallet();
+   }catch(error){setSpiderWalletStatus(String(error.message||"Could not update Spider Wallet automation."));}
+   finally{setSpiderWalletBusy(false);}
+ }
  async function handleAuthMessage(event){
    try{
      const message=JSON.parse(event.nativeEvent.data||"{}");
@@ -269,6 +303,7 @@ function AppContent(){
      if(alive){setAuthToken(token);await loadEntitlements(token);}
    }catch(error){if(alive){await SecureStore.deleteItemAsync("huntx_auth_token");setAuthToken("");setAuthUser(null);setPaid(false);setTrial(false);setDaysLeft(0);setAuthStatus("Your session expired. Sign in again.");}}
  })();return()=>{alive=false}},[]);
+ useEffect(()=>{if(activeTab==="auto"&&authToken&&paid)loadSpiderWallet();},[activeTab,authToken,paid]);
  useEffect(()=>{AsyncStorage.getItem("huntx_portfolio_v1").then(raw=>{if(raw){const parsed=JSON.parse(raw);if(Array.isArray(parsed))setPortfolio(parsed)}}).catch(()=>{});},[]);
  useEffect(()=>{AsyncStorage.getItem("huntx_risk_settings_v1").then(raw=>{if(!raw)return;const v=JSON.parse(raw);if(Number.isFinite(v.maxTradeUsd)&&v.maxTradeUsd>0)setMaxTradeUsd(v.maxTradeUsd);if(Number.isInteger(v.maxOpenPositions)&&v.maxOpenPositions>=1)setMaxOpenPositions(v.maxOpenPositions);if(Number.isFinite(v.dailyLossLimitUsd)&&v.dailyLossLimitUsd>0)setDailyLossLimitUsd(v.dailyLossLimitUsd);if(Number.isFinite(v.dailyProfitTargetUsd)&&v.dailyProfitTargetUsd>0)setDailyProfitTargetUsd(v.dailyProfitTargetUsd);}).catch(()=>{});},[]);
  useEffect(()=>{setRiskDraft({maxTradeUsd:String(maxTradeUsd),maxOpenPositions:String(maxOpenPositions),dailyLossLimitUsd:String(dailyLossLimitUsd),dailyProfitTargetUsd:String(dailyProfitTargetUsd)});},[maxTradeUsd,maxOpenPositions,dailyLossLimitUsd,dailyProfitTargetUsd]);
