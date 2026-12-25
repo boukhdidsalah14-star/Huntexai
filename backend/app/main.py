@@ -835,8 +835,8 @@ def unregister_push_device(payload:dict=Body(...),identity:dict=Depends(current_
 def assistant_chat(payload:dict=Body(...),identity:dict=Depends(current_user)):
     message_list=payload.get("messages")
     persona=str(payload.get("persona") or "jarvis").lower()
-    if persona not in ("jarvis","ultron","analyst"):
-        raise HTTPException(400,"Choose jarvis, ultron or analyst persona.")
+    if persona not in ("command","sentinel","analyst"):
+        raise HTTPException(400,"Choose command, sentinel or analyst persona.")
     if not isinstance(message_list,list) or not message_list or len(message_list)>12:
         raise HTTPException(400,"Provide between 1 and 12 recent chat messages.")
     clean=[]
@@ -852,8 +852,8 @@ def assistant_chat(payload:dict=Body(...),identity:dict=Depends(current_user)):
         raise HTTPException(503,"HUNTX AI assistant provider is not configured.")
     model_name=os.getenv("OPENAI_MODEL","gpt-6-luna").strip() or "gpt-6-luna"
     personas={
-        "jarvis":"Speak like a composed, helpful futuristic operations assistant: calm, polished, concise and proactive.",
-        "ultron":"Speak with a bold, confident, high-energy science-fiction assistant style. Stay respectful and never threaten or glorify harm.",
+        "command":"Speak like a composed, helpful futuristic operations assistant: calm, polished, concise and proactive.",
+        "sentinel":"Speak with a bold, confident, high-energy science-fiction assistant style. Stay respectful and never threaten or glorify harm.",
         "analyst":"Speak like a precise, evidence-first crypto market analyst. Separate facts, assumptions and uncertainty."
     }
     instructions=("You are the HUNTX AI in-app assistant. "+personas[persona]+
