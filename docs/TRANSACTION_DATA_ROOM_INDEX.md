@@ -6,9 +6,9 @@ This index identifies the current engineering candidate and evidence for buyer r
 - Repository: https://github.com/boukhdidsalah14-star/Huntexai
 - Engineering branch: `feature/customer-ready-platform-2026-12-25`
 - Release baseline: `release/android-test-2026-12-25`
-- Candidate commit before this index update: `4485a7b04f508604c41fa99f1586c9380f8f6427`
+- Candidate commit before this index update: `73d515a1255e7461951659d0abab95d315e66336`
 - GitHub Actions: https://github.com/boukhdidsalah14-star/Huntexai/actions
-- Review PR: to be created against the release baseline after current checks complete.
+- Draft review PR: https://github.com/boukhdidsalah14-star/Huntexai/pull/15 (base: `release/android-test-2026-12-25`; not merged).
 
 ## Current feature implementation
 - Stripe hosted subscription checkout, signed webhooks, entitlement sync and billing portal.
