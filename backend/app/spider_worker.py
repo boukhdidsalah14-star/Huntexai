@@ -223,9 +223,36 @@ def _token_delta(tx, wallet_address, mint):
     return amount(meta.get("postTokenBalances"))-amount(meta.get("preTokenBalances"))
 
 
-def _record_confirmed_trade(user_id, wallet_address, signal, side, signature, amount_usd, tx):
+def _wallet_sol_delta(tx, wallet_address):
+    transaction=((tx or {}).get("transaction") or {})
+    message=transaction.get("message") or {}
+    keys=message.get("accountKeys") or []
+    key_strings=[item.get("pubkey") if isinstance(item,dict) else str(item) for item in keys]
+    if wallet_address not in key_strings:
+        raise RuntimeError("Confirmed transaction does not contain the Spider Wallet account")
+    index=key_strings.index(wallet_address)
+    meta=(tx or {}).get("meta") or {}
+    before=meta.get("preBalances") or []
+    after=meta.get("postBalances") or []
+    if index>=len(before) or index>=len(after):
+        raise RuntimeError("Confirmed transaction is missing Spider Wallet SOL balance effects")
+    return int(after[index])-int(before[index])
+
+
+def _record_confirmed_trade(user_id, wallet_address, signal, side, signature, amount_usd, tx, sol_price_usd):
     now=datetime.now(timezone.utc)
-    price=float(signal.get("priceUsd") or 0)
+    token_delta=_token_delta(tx,wallet_address,str(signal.get("tokenAddress") or ""))
+    if not math.isfinite(float(sol_price_usd)) or float(sol_price_usd)<=0:
+        raise RuntimeError("A verified SOL/USD reference is required to record the trade fill")
+    sol_delta=_wallet_sol_delta(tx,wallet_address)
+    network_fee=int(((tx or {}).get("meta") or {}).get("fee") or 0)
+    if side=="BUY":
+        fill_value_usd=float(amount_usd)
+        price=fill_value_usd/float(token_delta) if token_delta>0 else 0.0
+    else:
+        received_lamports=max(0,sol_delta+network_fee)
+        fill_value_usd=(received_lamports/1_000_000_000)*float(sol_price_usd)
+        price=fill_value_usd/float(abs(token_delta)) if token_delta<0 else 0.0
     delta=_token_delta(tx,wallet_address,str(signal.get("tokenAddress") or ""))
     with DbSession(engine) as db:
         if db.query(TradeRecord).filter_by(user_id=user_id,tx_signature=signature).first():
@@ -308,7 +335,7 @@ def _execute_signal(user_id, wallet, signal, policy):
                 existing_position=db.query(TradeRecord).filter_by(user_id=user_id,token_address=mint,status="OPEN").first()
                 if existing_position:
                     raise RuntimeError("An HUNTX-tracked position is already open for this token")
-                _,guard=_risk_guard(db,user_id,float(policy.max_trade_usd))
+                _,guard=_risk_guard(db,user_id,float(policy.max_trade_usd),exclude_spider_execution_id=execution_id)
                 if not guard["allowed"]:
                     raise RuntimeError("Risk guard blocked entry: "+",".join(guard["reasons"]))
             sol_price=_sol_usd_price()
@@ -370,7 +397,7 @@ def _execute_signal(user_id, wallet, signal, policy):
         if not tx or not tx.get("meta") or tx["meta"].get("err") is not None:
             raise RuntimeError("Confirmed transaction metadata is unavailable or reports an error")
         _record_confirmed_trade(user_id,wallet.public_address,signal,side,signature,
-                                float(policy.max_trade_usd if side=="BUY" else 0),tx)
+                                float(policy.max_trade_usd if side=="BUY" else 0),tx,float(sol_price))
         with DbSession(engine) as db:
             row=db.get(SpiderExecution,execution_id)
             row.status="CONFIRMED"
@@ -455,7 +482,7 @@ def reconcile_pending_executions():
             if not tx or not tx.get("meta") or tx["meta"].get("err") is not None:
                 continue
             signal=json.loads(item["signal_json"] or "{}")
-            _record_confirmed_trade(item["user_id"],item["wallet_address"],signal,item["side"],signature,item["amount_usd"],tx)
+            _record_confirmed_trade(item["user_id"],item["wallet_address"],signal,item["side"],signature,item["amount_usd"],tx,_sol_usd_price())
             with DbSession(engine) as db:
                 row=db.get(SpiderExecution,item["id"])
                 row.status="CONFIRMED"
