@@ -13,6 +13,7 @@ import time
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_DOWN
 from urllib.request import Request, urlopen
+from urllib.parse import urlencode
 
 from sqlalchemy.orm import Session
 
@@ -20,7 +21,7 @@ from app.crawler import live_technical_signals
 from app.main import (
     SpiderAutomation, SpiderExecution, SpiderWallet, PushDevice, SignalPushDelivery, PnlNotificationState,
     TrialSignalDelivery, TradeRecord, User, Session as DbSession, engine, entitlement,
-    _risk_guard, _sol_usd_price, _solana_rpc, _json_request, _high_priority_trial_signals,
+    _risk_guard, _sol_usd_price, _solana_rpc, _json_request, _privy_request, _high_priority_trial_signals,
     _trial_due_slots, SOL_MINT, JUPITER_SWAP_V2,
 )
 from zoneinfo import ZoneInfo
@@ -227,6 +228,8 @@ def _record_confirmed_trade(user_id, wallet_address, signal, side, signature, am
     price=float(signal.get("priceUsd") or 0)
     delta=_token_delta(tx,wallet_address,str(signal.get("tokenAddress") or ""))
     with DbSession(engine) as db:
+        if db.query(TradeRecord).filter_by(user_id=user_id,tx_signature=signature).first():
+            return
         if side=="BUY":
             if delta<=0:
                 raise RuntimeError("Confirmed BUY did not produce a positive token balance delta")
@@ -345,11 +348,13 @@ def _execute_signal(user_id, wallet, signal, policy):
             deviation=abs(routed_value/expected_value-Decimal("1")) if expected_value>0 else Decimal("999")
         if deviation>Decimal("0.05"):
             raise RuntimeError("Jupiter execution price differs from the live signal reference by more than 5%; no signature requested")
+        ref="huntx-"+hashlib.sha256((user_id+signal_id).encode()).hexdigest()[:40]
         with DbSession(engine) as db:
             row=db.get(SpiderExecution,execution_id)
             row.status="ORDERED"
+            row.provider_reference_id=ref
+            row.signal_json=json.dumps(signal)
             db.commit()
-        ref="huntx-"+hashlib.sha256((user_id+signal_id).encode()).hexdigest()[:40]
         signed=_privy_rpc(wallet.provider_wallet_id,order["transaction"],ref)
         data=signed.get("data") or {}
         signature=str(data.get("signature") or data.get("hash") or data.get("transaction_hash") or "")
@@ -384,14 +389,88 @@ def _execute_signal(user_id, wallet, signal, policy):
         with DbSession(engine) as db:
             row=db.get(SpiderExecution,execution_id)
             if row:
-                row.status="SUBMITTED_UNCONFIRMED" if row.tx_signature else "FAILED"
+                row.status="SUBMITTED_UNCONFIRMED" if row.tx_signature else ("ORDERED" if row.provider_reference_id else "FAILED")
                 row.error=str(exc)[:500]
                 row.updated_at=datetime.now(timezone.utc)
                 db.commit()
         raise
 
 
+def _find_privy_signature(reference_id):
+    result=_privy_request("GET","/v1/transactions?"+urlencode({"reference_id":reference_id}))
+    rows=result.get("data") or result.get("transactions") or result.get("items") or []
+    if isinstance(rows,dict): rows=[rows]
+    for item in rows if isinstance(rows,list) else []:
+        signature=item.get("transaction_hash") or item.get("signature") or item.get("hash")
+        if signature: return str(signature)
+    return None
+
+
+def reconcile_pending_executions():
+    with DbSession(engine) as db:
+        pending=db.query(SpiderExecution).filter(
+            SpiderExecution.status.in_(["ORDERED","SUBMITTED","SUBMITTED_UNCONFIRMED"])
+        ).all()
+        snapshots=[{
+            "id":x.id,"user_id":x.user_id,"wallet_address":x.wallet_address,"token_mint":x.token_mint,
+            "symbol":x.symbol,"side":x.side,"amount_usd":x.amount_usd,"signature":x.tx_signature,
+            "reference_id":x.provider_reference_id,"signal_json":x.signal_json,"created_at":x.created_at,
+        } for x in pending]
+    for item in snapshots:
+        try:
+            signature=item["signature"]
+            if not signature and item["reference_id"]:
+                signature=_find_privy_signature(item["reference_id"])
+                if signature:
+                    with DbSession(engine) as db:
+                        row=db.get(SpiderExecution,item["id"])
+                        row.tx_signature=signature
+                        row.status="SUBMITTED"
+                        db.commit()
+            if not signature:
+                created=item["created_at"]
+                if created and created.tzinfo is None: created=created.replace(tzinfo=timezone.utc)
+                if created and (datetime.now(timezone.utc)-created).total_seconds()>600:
+                    with DbSession(engine) as db:
+                        row=db.get(SpiderExecution,item["id"])
+                        row.status="FAILED"
+                        row.error="No provider transaction was found for the stored reference ID after 10 minutes; manual review required."
+                        db.commit()
+                continue
+            statuses=(_solana_rpc("getSignatureStatuses",[[signature],{"searchTransactionHistory":True}]) or {}).get("value") or []
+            status=statuses[0] if statuses else None
+            if not status:
+                continue
+            if status.get("err") is not None:
+                with DbSession(engine) as db:
+                    row=db.get(SpiderExecution,item["id"])
+                    row.status="FAILED"
+                    row.error=str(status["err"])[:500]
+                    db.commit()
+                _send_push(item["user_id"],"HUNTX · Spider Wallet trade failed","A submitted transaction failed on-chain.",{"type":"system_alert","signature":signature})
+                continue
+            if status.get("confirmationStatus") not in ("confirmed","finalized"):
+                continue
+            tx=_solana_rpc("getTransaction",[signature,{"encoding":"jsonParsed","commitment":"confirmed","maxSupportedTransactionVersion":0}])
+            if not tx or not tx.get("meta") or tx["meta"].get("err") is not None:
+                continue
+            signal=json.loads(item["signal_json"] or "{}")
+            _record_confirmed_trade(item["user_id"],item["wallet_address"],signal,item["side"],signature,item["amount_usd"],tx)
+            with DbSession(engine) as db:
+                row=db.get(SpiderExecution,item["id"])
+                row.status="CONFIRMED"
+                row.error=None
+                row.updated_at=datetime.now(timezone.utc)
+                db.commit()
+            _send_push(item["user_id"],"HUNTX · Spider Wallet trade confirmed",
+                item["side"]+" "+str(item["symbol"] or "TOKEN")+" · confirmed on Solana",
+                {"type":"spider_trade","signature":signature,"token_mint":item["token_mint"]})
+        except Exception as exc:
+            log.warning("Spider execution reconciliation failed for %s: %s",item["id"],str(exc)[:180])
+
+
 def run_once():
+    reconcile_pending_executions()
     with DbSession(engine) as db:
         rows=db.query(SpiderAutomation,SpiderWallet).join(
             SpiderWallet,SpiderWallet.user_id==SpiderAutomation.user_id
