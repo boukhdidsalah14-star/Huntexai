@@ -330,6 +330,8 @@ def _execute_signal(user_id, wallet, signal, policy):
         if decimals<0 or decimals>18: raise RuntimeError("Unsupported token decimal precision")
         signal_price=Decimal(str(signal.get("priceUsd") or "0"))
         if not signal_price.is_finite() or signal_price<=0: raise RuntimeError("Signal price is missing or invalid")
+        sol_price=Decimal(str(_sol_usd_price()))
+        buy_amount_usd=Decimal("0")
         if side=="BUY":
             with DbSession(engine) as db:
                 existing_position=db.query(TradeRecord).filter_by(user_id=user_id,token_address=mint,status="OPEN").first()
@@ -338,8 +340,8 @@ def _execute_signal(user_id, wallet, signal, policy):
                 _,guard=_risk_guard(db,user_id,float(policy.max_trade_usd),exclude_spider_execution_id=execution_id)
                 if not guard["allowed"]:
                     raise RuntimeError("Risk guard blocked entry: "+",".join(guard["reasons"]))
-            sol_price=_sol_usd_price()
-            lamports=int((Decimal(str(policy.max_trade_usd))/Decimal(str(sol_price))*Decimal(1_000_000_000)).to_integral_value(rounding=ROUND_DOWN))
+            lamports=int((Decimal(str(policy.max_trade_usd))/sol_price*Decimal(1_000_000_000)).to_integral_value(rounding=ROUND_DOWN))
+            buy_amount_usd=(Decimal(lamports)/Decimal(1_000_000_000))*sol_price
             balance=int((_solana_rpc("getBalance",[wallet.public_address,{"commitment":"confirmed"}]) or {}).get("value",0))
             if lamports<=0 or balance<lamports+RESERVE_LAMPORTS:
                 raise RuntimeError("Spider Wallet does not have enough SOL for this order and reserve")
@@ -361,12 +363,11 @@ def _execute_signal(user_id, wallet, signal, policy):
         order=_json_request(JUPITER_SWAP_V2+"/order?"+__import__("urllib.parse").parse.urlencode(params),headers=headers,timeout=30)
         if not order.get("transaction") or not order.get("requestId"):
             raise RuntimeError("Jupiter returned no executable swap route")
-        sol_price=Decimal(str(_sol_usd_price()))
         output_atomic=Decimal(str(order.get("outAmount") or "0"))
         if output_atomic<=0: raise RuntimeError("Jupiter route returned an empty output amount")
         if side=="BUY":
             output_tokens=output_atomic/(Decimal(10)**decimals)
-            implied_price=Decimal(str(policy.max_trade_usd))/output_tokens if output_tokens>0 else Decimal("0")
+            implied_price=buy_amount_usd/output_tokens if output_tokens>0 else Decimal("0")
             deviation=abs(implied_price/signal_price-Decimal("1")) if implied_price>0 else Decimal("999")
         else:
             input_tokens=Decimal(str(params["amount"]))/(Decimal(10)**decimals)
@@ -379,6 +380,7 @@ def _execute_signal(user_id, wallet, signal, policy):
         with DbSession(engine) as db:
             row=db.get(SpiderExecution,execution_id)
             row.status="ORDERED"
+            row.amount_usd=float(buy_amount_usd if side=="BUY" else Decimal("0"))
             row.provider_reference_id=ref
             row.signal_json=json.dumps(signal)
             db.commit()
@@ -397,7 +399,7 @@ def _execute_signal(user_id, wallet, signal, policy):
         if not tx or not tx.get("meta") or tx["meta"].get("err") is not None:
             raise RuntimeError("Confirmed transaction metadata is unavailable or reports an error")
         _record_confirmed_trade(user_id,wallet.public_address,signal,side,signature,
-                                float(policy.max_trade_usd if side=="BUY" else 0),tx,float(sol_price))
+                                float(buy_amount_usd if side=="BUY" else 0),tx,float(sol_price))
         with DbSession(engine) as db:
             row=db.get(SpiderExecution,execution_id)
             row.status="CONFIRMED"
