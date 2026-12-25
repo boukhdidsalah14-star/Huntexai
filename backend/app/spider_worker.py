@@ -372,6 +372,11 @@ def _execute_signal(user_id, wallet, signal, policy):
         _send_push(user_id,"HUNTX · Spider Wallet trade confirmed",
             side+" "+str(signal.get("symbol") or "TOKEN")+" · confirmed on Solana",
             {"type":"spider_trade","signature":signature,"token_mint":mint})
+        with DbSession(engine) as db:
+            automation=db.get(SpiderAutomation,user_id)
+            if automation:
+                automation.last_error=None
+                db.commit()
         return "CONFIRMED"
     except Exception as exc:
         with DbSession(engine) as db:
@@ -410,14 +415,15 @@ def run_once():
                 automation.enabled=False
                 automation.last_error="Premium subscription inactive; automation paused."
                 db.commit()
+                _send_push(user_id,"HUNTX · Spider Wallet paused","Premium subscription inactive. Automated trading has been paused.",{"type":"system_alert"})
                 continue
             policy=db.get(__import__("app.main",fromlist=["RiskPolicy"]).RiskPolicy,user_id)
             if not policy:
                 automation.last_error="Risk settings are not configured."
                 db.commit()
+                _send_push(user_id,"HUNTX · Spider Wallet paused","Risk settings are missing. Automation remains disabled until they are restored.",{"type":"system_alert"})
                 continue
             automation.last_scan_at=datetime.now(timezone.utc)
-            automation.last_error=None
             db.commit()
             detached_wallet=wallet
             detached_policy=policy
