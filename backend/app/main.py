@@ -1008,14 +1008,21 @@ def _sol_usd_price():
     if not math.isfinite(price) or price<=0: raise RuntimeError("Could not verify live SOL/USD price.")
     return price
 
-def _risk_guard(db,user_id,amount_usd,exclude_request_id=None):
+def _risk_guard(db,user_id,amount_usd,exclude_request_id=None,exclude_spider_execution_id=None):
     policy=_get_or_create_risk(db,user_id)
     now=datetime.now(timezone.utc)
     open_count=db.query(TradeRecord).filter(TradeRecord.user_id==user_id,TradeRecord.status=="OPEN").count()
-    pending_query=db.query(TradeIntent).filter(TradeIntent.user_id==user_id,TradeIntent.side=="BUY",TradeIntent.status=="ORDERED",TradeIntent.expires_at>now)
+    pending_manual_query=db.query(TradeIntent).filter(TradeIntent.user_id==user_id,TradeIntent.side=="BUY",TradeIntent.status=="ORDERED",TradeIntent.expires_at>now)
     if exclude_request_id:
-        pending_query=pending_query.filter(TradeIntent.request_id!=exclude_request_id)
-    pending=pending_query.count()
+        pending_manual_query=pending_manual_query.filter(TradeIntent.request_id!=exclude_request_id)
+    pending_auto_query=db.query(SpiderExecution).filter(
+        SpiderExecution.user_id==user_id,
+        SpiderExecution.side=="BUY",
+        SpiderExecution.status.in_(("QUEUED","ORDERED","SUBMITTED","SUBMITTED_UNCONFIRMED")),
+    )
+    if exclude_spider_execution_id:
+        pending_auto_query=pending_auto_query.filter(SpiderExecution.id!=exclude_spider_execution_id)
+    pending=pending_manual_query.count()+pending_auto_query.count()
     closed=db.query(TradeRecord).filter(TradeRecord.user_id==user_id,TradeRecord.side=="SELL",TradeRecord.closed_at.is_not(None)).all()
     realised=0.0
     for row in closed:
@@ -1036,9 +1043,36 @@ def _risk_guard(db,user_id,amount_usd,exclude_request_id=None):
 def trading_status(identity:dict=Depends(current_user)):
     with Session(engine) as db:
         _premium_user(db,identity["id"])
-        return {"ok":True,"chain":"solana-mainnet","router":"Jupiter Swap API v2","wallet_signing":"USER_APPROVAL_REQUIRED",
-            "automatic_background_execution":False,"execution_ready":True,
-            "notice":"HUNTX never stores wallet recovery phrases or private keys. Each swap must be approved and signed by the user's wallet. Unattended background trading is not enabled."}
+        wallet=db.get(SpiderWallet,identity["id"])
+        automation=db.get(SpiderAutomation,identity["id"])
+        heartbeat=db.get(WorkerHeartbeat,"huntx-background")
+        heartbeat_time=heartbeat.last_seen_at if heartbeat else None
+        if heartbeat_time and heartbeat_time.tzinfo is None:
+            heartbeat_time=heartbeat_time.replace(tzinfo=timezone.utc)
+        worker_healthy=bool(
+            heartbeat and heartbeat.spider_enabled and heartbeat_time and
+            (datetime.now(timezone.utc)-heartbeat_time).total_seconds()<=180
+        )
+        provider_configured=all(os.getenv(k,"").strip() for k in (
+            "PRIVY_APP_ID","PRIVY_APP_SECRET","PRIVY_SOLANA_POLICY_ID","JUPITER_API_KEY","SOLANA_RPC_URL"
+        ))
+        worker_enabled=os.getenv("SPIDER_WORKER_ENABLED","").lower()=="true"
+        wallet_ready=bool(wallet and wallet.status=="ACTIVE")
+        auto_ready=bool(provider_configured and worker_enabled and worker_healthy and wallet_ready)
+        return {
+            "ok":True,"chain":"solana-mainnet","router":"Jupiter Swap API v2",
+            "manual_wallet_signing":"PHANTOM_USER_APPROVAL_REQUIRED",
+            "manual_execution":"available_when_phantom_sdk_and_provider_access_are_configured",
+            "automatic_background_execution":bool(automation and automation.enabled and auto_ready),
+            "automatic_trading_enabled":bool(automation and automation.enabled),
+            "automatic_execution_ready":auto_ready,
+            "spider_wallet_ready":wallet_ready,
+            "provider_configured":provider_configured,
+            "worker_configured":worker_enabled,
+            "worker_healthy":worker_healthy,
+            "automation_enabled":bool(automation and automation.enabled),
+            "notice":"Manual Phantom swaps require explicit wallet approval. Spider Wallet automation is available only when its managed wallet, signing policy, provider credentials and healthy background worker are all verified. No trade is reported as confirmed until Solana on-chain effects are checked."
+        }
 
 @app.post("/me/trading/order")
 def create_trading_order(payload:dict=Body(...),identity:dict=Depends(current_user)):
