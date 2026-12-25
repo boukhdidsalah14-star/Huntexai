@@ -10,7 +10,7 @@ HUNTX AI is a Solana-focused memecoin research and trading application built wit
 - Separate managed Spider Wallet code for optional autonomous Solana trading, with configurable risk limits, explicit opt-in, pause control and SOL withdrawal.
 - Hosted Stripe subscription checkout and customer billing portal.
 - Remote Expo push notifications for signals, trial slots, confirmed Spider Wallet trades, system alerts and estimated position P/L.
-- Separate HUNTX AI assistant screen with Jarvis / Ultron / Analyst personas, orb / face modes and spoken replies.
+- Separate HUNTX AI assistant screen with Command / Sentinel / Analyst personas, orb / face modes and spoken replies.
 
 ## Engineering candidate
 - Active engineering branch: `feature/customer-ready-platform-2026-12-25`
