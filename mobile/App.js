@@ -5,7 +5,7 @@ import Constants from "expo-constants";
 import {PhantomProvider,usePhantom} from "@phantom/react-native-wallet-sdk";
 import {VersionedTransaction} from "@solana/web3.js";
 import React,{useState,useEffect,useRef} from "react";
-import {SafeAreaView,ScrollView,View,Text,Image,Pressable,TextInput,Linking,BackHandler,StyleSheet,Animated,Easing,Modal} from "react-native";
+import {SafeAreaView,ScrollView,View,Text,Image,Pressable,TextInput,Linking,BackHandler,StyleSheet,Animated,Easing,Modal,Alert} from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 import * as Notifications from "expo-notifications";
@@ -141,7 +141,7 @@ function AppContent(){
  const [billingBusy,setBillingBusy]=useState(false),[billingStatus,setBillingStatus]=useState("SUBSCRIPTION BILLING NOT CHECKED");
  const [spiderWallet,setSpiderWallet]=useState(null),[spiderAutomation,setSpiderAutomation]=useState(false),[spiderTimeframe,setSpiderTimeframe]=useState("1h");
  const [assistantMessages,setAssistantMessages]=useState([]),[assistantInput,setAssistantInput]=useState(""),[assistantBusy,setAssistantBusy]=useState(false),[assistantPersona,setAssistantPersona]=useState("jarvis"),[assistantAvatarMode,setAssistantAvatarMode]=useState("orb"),[assistantVoiceEnabled,setAssistantVoiceEnabled]=useState(true),[assistantStatus,setAssistantStatus]=useState("AI ASSISTANT READY");
- const [spiderWalletStatus,setSpiderWalletStatus]=useState("SPIDER WALLET NOT CREATED"),[spiderWalletBusy,setSpiderWalletBusy]=useState(false),[spiderWalletConsent,setSpiderWalletConsent]=useState(false);
+ const [spiderWalletStatus,setSpiderWalletStatus]=useState("SPIDER WALLET NOT CREATED"),[spiderWalletBusy,setSpiderWalletBusy]=useState(false),[spiderWalletConsent,setSpiderWalletConsent]=useState(false),[withdrawRecipient,setWithdrawRecipient]=useState(""),[withdrawAmount,setWithdrawAmount]=useState(""),[withdrawBusy,setWithdrawBusy]=useState(false);
  async function registerRemotePush(token=authToken){
    if(!token){setNotificationStatus("LOCAL ALERTS ENABLED · SIGN IN TO REGISTER REMOTE PUSH.");return false;}
    const projectId=Constants.easConfig?.projectId||Constants.expoConfig?.extra?.eas?.projectId||process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
@@ -273,7 +273,7 @@ function AppContent(){
    finally{setBillingBusy(false);}
  }
  async function loadSpiderWallet(){
-   if(!authToken||!paid)return;
+   if(!authToken)return;
    try{
      const response=await fetch(API_BASE+"/me/spider-wallet",{headers:{Authorization:"Bearer "+authToken,Accept:"application/json"},cache:"no-store"});
      const data=await response.json();if(!response.ok)throw new Error(data.detail||"Spider Wallet status unavailable.");
@@ -291,6 +291,22 @@ function AppContent(){
      await loadSpiderWallet();
    }catch(error){setSpiderWalletStatus(String(error.message||"Spider Wallet creation failed."));}
    finally{setSpiderWalletBusy(false);}
+ }
+ async function submitSpiderWithdrawal(){
+   if(!authToken||!spiderWallet||!withdrawRecipient.trim()||!withdrawAmount.trim()){setSpiderWalletStatus("ENTER A DESTINATION ADDRESS AND WITHDRAWAL AMOUNT.");return;}
+   Alert.alert("Confirm Spider Wallet withdrawal","Send "+withdrawAmount+" SOL from your separate Spider Wallet to:\n"+withdrawRecipient+"\n\nOnly continue if you control this destination address.",[
+     {text:"CANCEL",style:"cancel"},
+     {text:"CONFIRM WITHDRAWAL",style:"destructive",onPress:async()=>{
+       setWithdrawBusy(true);setSpiderWalletStatus("BUILDING AND SUBMITTING WITHDRAWAL…");
+       try{
+         const response=await fetch(API_BASE+"/me/spider-wallet/withdraw",{method:"POST",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({recipient:withdrawRecipient.trim(),amount_sol:withdrawAmount,confirm:true})});
+         const data=await response.json();if(!response.ok)throw new Error(data.detail||"Withdrawal failed.");
+         setSpiderWalletStatus("WITHDRAWAL "+String(data.status||"SUBMITTED")+" · "+String(data.signature||""));
+         setWithdrawAmount("");await loadSpiderWallet();
+       }catch(error){setSpiderWalletStatus(String(error.message||"Withdrawal failed."));}
+       finally{setWithdrawBusy(false);}
+     }}
+   ]);
  }
  async function configureSpiderAutomation(enabled){
    if(!authToken||!paid||!spiderWallet){setSpiderWalletStatus("CREATE YOUR SPIDER WALLET AND SIGN IN TO PREMIUM FIRST.");return;}
@@ -347,7 +363,7 @@ function AppContent(){
      if(alive){setAuthToken(token);await loadEntitlements(token);}
    }catch(error){if(alive){await SecureStore.deleteItemAsync("huntx_auth_token");setAuthToken("");setAuthUser(null);setPaid(false);setTrial(false);setDaysLeft(0);setAuthStatus("Your session expired. Sign in again.");}}
  })();return()=>{alive=false}},[]);
- useEffect(()=>{if(activeTab==="auto"&&authToken&&paid)loadSpiderWallet();},[activeTab,authToken,paid]);
+ useEffect(()=>{if(activeTab==="auto"&&authToken)loadSpiderWallet();},[activeTab,authToken]);
  useEffect(()=>{AsyncStorage.getItem("huntx_assistant_history_v1").then(raw=>{if(raw){const parsed=JSON.parse(raw);if(Array.isArray(parsed))setAssistantMessages(parsed.slice(-12));}}).catch(()=>{});},[]);
  useEffect(()=>{AsyncStorage.getItem("huntx_portfolio_v1").then(raw=>{if(raw){const parsed=JSON.parse(raw);if(Array.isArray(parsed))setPortfolio(parsed)}}).catch(()=>{});},[]);
  useEffect(()=>{AsyncStorage.getItem("huntx_risk_settings_v1").then(raw=>{if(!raw)return;const v=JSON.parse(raw);if(Number.isFinite(v.maxTradeUsd)&&v.maxTradeUsd>0)setMaxTradeUsd(v.maxTradeUsd);if(Number.isInteger(v.maxOpenPositions)&&v.maxOpenPositions>=1)setMaxOpenPositions(v.maxOpenPositions);if(Number.isFinite(v.dailyLossLimitUsd)&&v.dailyLossLimitUsd>0)setDailyLossLimitUsd(v.dailyLossLimitUsd);if(Number.isFinite(v.dailyProfitTargetUsd)&&v.dailyProfitTargetUsd>0)setDailyProfitTargetUsd(v.dailyProfitTargetUsd);}).catch(()=>{});},[]);
