@@ -45,8 +45,9 @@ The background worker is defined in `backend/render.yaml` as a separate Render w
 - Never fabricate market, social, signal, wallet, subscription or trade data. Surface unavailable or stale provider states clearly.
 
 ## Verification still required
-- Current code and tests must pass the latest Android, iOS and backend workflows.
-- The prior mobile dependency audit reported 28 vulnerabilities (1 critical, 8 high, 19 moderate); confirm the newest audit report and remediate all production-relevant findings.
+- Current code and tests must pass the latest Android, iOS and backend workflows on the PR #16 head commit.
+- Backend dependency audit: `pip-audit -r backend/requirements.txt` reports 0 known vulnerabilities after upgrading FastAPI to 0.168.5 and PyJWT to 2.15.1.
+- Mobile dependency audit after safe overrides (`@xmldom/xmldom`, `image-size`): 25 remaining findings (1 critical, 6 high, 18 moderate). They are in the Expo SDK 52 build toolchain (fix needs Expo 58, a major SDK migration) and in `@solana/web3.js` transitive packages (`bigint-buffer`, `jayson`, `rpc-websockets`, `uuid`) with no non-major fix available. They are tracked as residual risk and need a planned SDK upgrade plus build verification; do not treat the mobile audit as clean.
 - Test Stripe checkout, webhook replay/idempotency, renewal, failed payment, cancellation and entitlement revocation with a test account.
 - Test Privy wallet provisioning, Jupiter order, server signing policy, on-chain confirmation, emergency pause, risk stops and SOL withdrawal with a dedicated funded test wallet.
 - Test Phantom manual swaps with a controlled wallet.
@@ -73,3 +74,16 @@ This is a software asset / engineering candidate, not a claim of current revenue
 - Money unit: every `*_usd` value is USD in dollars (`200` = `$200.00`). The backend helper is `backend/app/money.py`; the mobile helper is `mobile/currency.js`. Tests: `backend/tests/test_money.py`, `npm run check:currency`.
 - The original spider crawler (`web/spider-crawler.html`, `mobile/crawlerHtml.js`) is byte-for-byte unchanged.
 - Buyer setup: see `.env.example` and [Buyer Configuration Guide](docs/BUYER_CONFIGURATION_GUIDE.md).
+
+## 2026-12-25 completion pass
+
+- SPIDER AI assistant replies now carry validated Solana mint addresses (`token_mints`, extracted server-side). The app loads live token details from `/crawler/search` and shows an inline token card inside the assistant message.
+- QUICK BUY appears on a token card only when the account is premium and signed in, Phantom is connected and the SDK key is configured, a positive buy amount is set at or below the saved per-trade maximum, the order is not busy, and the live market index returned the token. It only prepares a Jupiter order for Phantom approval; server risk limits still apply. Otherwise the card shows the exact blocker.
+- Candlestick chart markers: confirmed BUY / SELL records from `/me/trades` and saved LONG / EXIT signals from `/me/signals/history` are mapped to the nearest candle inside the visible time range. No marker is drawn without a matching account record.
+- Risk settings use a compact 2×2 grid. Daily loss and profit displays use `formatUsd` (for example `$10.00`).
+- `GET /me/trading/check` now uses the same risk guard as order creation, so pending BUY orders count toward the open-position limit.
+- WALLET adds SHARE / COPY ADDRESS through the device share sheet. Verified 24-hour P/L remains shown as unavailable because the backend has no verified source for it.
+- Android back button closes the auth modal, the selected trade chart, header screens (ALERTS / ACCOUNT and old RADAR subscreens) and the token chart overlay.
+- Misleading copy about Stripe and unattended automation was corrected to reflect real configuration requirements.
+- Backend tests: 24 passed (`backend/tests/test_core.py`, `test_money.py`). `pip-audit` clean. Mobile checks: prettier parse, `check-jsx`, `check-currency`, `sync-crawler --check` all pass.
+- Original crawler files stay byte-for-byte unchanged.

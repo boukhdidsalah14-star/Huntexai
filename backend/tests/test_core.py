@@ -11,13 +11,29 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.crawler import _pair_token, _normalise_profile, _score_token
-from app.main import Base, RiskPolicy, TradeIntent, SpiderExecution, TradeRecord, User, entitlement, _risk_guard, _trial_due_slots, _high_priority_trial_signals, _stripe_signature_ok, _build_unsigned_spider_transfer, app, health
+from app.main import Base, RiskPolicy, TradeIntent, SpiderExecution, TradeRecord, User, entitlement, _risk_guard, _trial_due_slots, _high_priority_trial_signals, _stripe_signature_ok, _build_unsigned_spider_transfer, app, health, _extract_solana_mints
 from app.spider_worker import _token_delta, _wallet_sol_delta, _record_confirmed_trade, _execute_signal
 from solders.hash import Hash
 from solders.keypair import Keypair
 from solders.pubkey import Pubkey
 from solders.transaction import Transaction
 import base64
+
+
+def _registered_routes(items):
+    """Collect routes from flat routers and Starlette 1.x lazy included routers."""
+    routes = set()
+    for route in items:
+        nested = getattr(route, "original_router", None)
+        if nested is not None:
+            routes |= _registered_routes(getattr(nested, "routes", None) or [])
+            continue
+        path = getattr(route, "path", None)
+        if not path or path.startswith(("/openapi", "/docs", "/redoc")):
+            continue
+        for method in (getattr(route, "methods", None) or set()):
+            routes.add((method, path))
+    return routes
 
 
 class CrawlerCoreTests(unittest.TestCase):
@@ -73,11 +89,7 @@ class ApiSmokeTests(unittest.TestCase):
         self.assertEqual(health(), {"ok": True, "service": "huntx-ai-api"})
 
     def test_important_routes_are_registered(self):
-        routes = {
-            (method, route.path)
-            for route in app.routes
-            for method in (getattr(route, "methods", None) or set())
-        }
+        routes = _registered_routes(app.routes)
         expected = {
             ("GET", "/health"),
             ("GET", "/crawler/scan"),
@@ -434,6 +446,21 @@ class ApiSmokeTests(unittest.TestCase):
         self.assertFalse(_stripe_signature_ok(payload+b" ",header,secret,now=timestamp))
         self.assertFalse(_stripe_signature_ok(payload,header,secret,now=timestamp+301))
         self.assertFalse(_stripe_signature_ok(payload,"t=bad,v1=no",secret,now=timestamp))
+
+
+    def test_assistant_mint_extraction_returns_unique_solana_mints_only(self):
+        self.assertEqual(_extract_solana_mints("No contract address was supplied."), [])
+        wrapped = "So11111111111111111111111111111111111111112"
+        self.assertEqual(_extract_solana_mints("Wrapped SOL " + wrapped), [])
+        mints = [
+            "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin",
+            "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+        ]
+        reply = "Check " + mints[0] + " and " + mints[1] + ", then " + mints[0] + " again."
+        self.assertEqual(_extract_solana_mints(reply), mints[:2])
+        many = " ".join(mints + ["DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN"])
+        self.assertEqual(_extract_solana_mints(many), mints + ["DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"])
 
 
 if __name__ == "__main__":

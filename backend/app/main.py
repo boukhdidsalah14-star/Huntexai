@@ -832,6 +832,16 @@ def unregister_push_device(payload:dict=Body(...),identity:dict=Depends(current_
         if device: db.delete(device);db.commit()
     return {"ok":True,"registered":False}
 
+SOLANA_MINT_RE=re.compile(r"(?<![1-9A-HJ-NP-Za-km-z])[1-9A-HJ-NP-Za-km-z]{32,44}(?![1-9A-HJ-NP-Za-km-z])")
+WRAPPED_SOL_MINT="So11111111111111111111111111111111111111112"
+def _extract_solana_mints(text,limit=4):
+    found=[]
+    for match in SOLANA_MINT_RE.findall(str(text or "")):
+        if match==WRAPPED_SOL_MINT or match in found: continue
+        found.append(match)
+        if len(found)>=limit: break
+    return found
+
 @app.post("/me/assistant/chat")
 def assistant_chat(payload:dict=Body(...),identity:dict=Depends(current_user)):
     message_list=payload.get("messages")
@@ -863,6 +873,7 @@ def assistant_chat(payload:dict=Body(...),identity:dict=Depends(current_user)):
         "Never ask for or accept a seed phrase, private key, password or payment secret. "+
         "Do not promise profits, invent signal accuracy, or present speculative market claims as facts. "+
         "Trading is risky; encourage users to verify contracts, liquidity, slippage and transaction details. "+
+        "When you mention a specific Solana token to the user, include its mint address only if the user supplied that exact address in the conversation; never invent or guess an address. "+
         "Do not provide individualized financial advice.")
     with Session(engine) as db:
         _premium_user(db,identity["id"])
@@ -893,7 +904,7 @@ def assistant_chat(payload:dict=Body(...),identity:dict=Depends(current_user)):
         reply="\n".join(fragments).strip()
     if not reply:
         raise HTTPException(502,"HUNTX assistant returned an empty response.")
-    return {"ok":True,"reply":reply,"persona":persona,"model":model_name,"remaining_daily_messages":remaining}
+    return {"ok":True,"reply":reply,"persona":persona,"model":model_name,"remaining_daily_messages":remaining,"token_mints":_extract_solana_mints(reply)}
 
 @app.get("/me/entitlements")
 def my_entitlements(identity: dict = Depends(current_user)):
@@ -961,25 +972,15 @@ def check_trade_risk(amount_usd:float=0,identity:dict=Depends(current_user)):
         raise HTTPException(400,"Trade amount must be a positive finite USD value.")
     with Session(engine) as db:
         _premium_user(db,identity["id"])
-        policy=_get_or_create_risk(db,identity["id"])
-        open_count=db.query(TradeRecord).filter(TradeRecord.user_id==identity["id"],TradeRecord.status=="OPEN").count()
-        today=datetime.now(timezone.utc).date()
-        closed=db.query(TradeRecord).filter(TradeRecord.user_id==identity["id"],TradeRecord.status!="OPEN",TradeRecord.closed_at.is_not(None)).all()
-        realised_today=0.0
-        for trade in closed:
-            closed_at=trade.closed_at
-            if closed_at and (closed_at.replace(tzinfo=timezone.utc) if closed_at.tzinfo is None else closed_at.astimezone(timezone.utc)).date()==today:
-                realised_today+=float(trade.pnl_usd or 0)
-        reasons=[]
-        if amount_usd>policy.max_trade_usd: reasons.append("TRADE_AMOUNT_EXCEEDS_USER_LIMIT")
-        if open_count>=policy.max_open_positions: reasons.append("MAX_OPEN_POSITIONS_REACHED")
-        if realised_today<=-policy.daily_loss_limit_usd: reasons.append("DAILY_LOSS_LIMIT_REACHED")
-        if realised_today>=policy.daily_profit_target_usd: reasons.append("DAILY_PROFIT_TARGET_REACHED")
-        return {"ok":True,"allowed":not reasons,"reasons":reasons,"open_positions":open_count,
-                "max_open_positions":policy.max_open_positions,"amount_usd":amount_usd,
-                "max_trade_usd":float(policy.max_trade_usd),"realised_pnl_today_usd":round(realised_today,8),
-                "daily_loss_limit_usd":policy.daily_loss_limit_usd,"daily_profit_target_usd":policy.daily_profit_target_usd,
-                "notice":"Pre-trade risk check only. The execution service must call this check immediately before every order; this endpoint does not execute trades."}
+        policy,guard=_risk_guard(db,identity["id"],amount_usd)
+        return {"ok":True,"allowed":guard["allowed"],"reasons":guard["reasons"],
+                "open_positions":guard["open_positions"],"pending_orders":guard["pending_orders"],
+                "max_open_positions":guard["max_open_positions"],"amount_usd":amount_usd,
+                "max_trade_usd":guard["max_trade_usd"],"realised_pnl_today_usd":guard["realised_pnl_today_usd"],
+                "daily_loss_limit_usd":guard["daily_loss_limit_usd"],"daily_profit_target_usd":guard["daily_profit_target_usd"],
+                "unit":"USD","display":{"amount":format_usd(amount_usd),"max_trade":format_usd(guard["max_trade_usd"]),
+                "daily_loss_limit":format_usd(guard["daily_loss_limit_usd"]),"daily_profit_target":format_usd(guard["daily_profit_target_usd"])},
+                "notice":"Pre-trade risk check only. Pending BUY orders count toward the open-position limit. The execution service must call this check immediately before every order; this endpoint does not execute trades."}
 
 
 SOL_MINT="So11111111111111111111111111111111111111112"

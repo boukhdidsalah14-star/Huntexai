@@ -52,5 +52,11 @@ Both workers default to off. Set `SPIDER_WORKER_ENABLED=true` and `PUSH_WORKER_E
 - iOS: `.github/workflows/ios-simulator.yml` produces a simulator build only.
 - Store signing, EAS credentials, Apple Developer and Google Play accounts are buyer-owned.
 
+## 14. Dependency audit status (as of the completion commit)
+- Backend: `pip-audit -r backend/requirements.txt` reports no known vulnerabilities with FastAPI 0.168.5, Starlette 1.11.2 and PyJWT 2.15.1.
+- Mobile: `npm audit` still reports 25 findings (1 critical, 6 high, 18 moderate) after the safe overrides in `mobile/package.json` (`@xmldom/xmldom`, `image-size`). The remaining findings are in the Expo SDK 52 build toolchain (the offered fix is a major upgrade to Expo 58) and in `@solana/web3.js` transitive packages with no non-major fix. Treat these as known residual risk. Plan an Expo SDK 58 migration and a Phantom / Solana SDK review, then re-run Android, iOS and `npm audit` before store release.
+
 ## What still needs external verification
 Real mainnet trading, live Stripe payments, physical-device push delivery, TestFlight/Play Store release and an independent security audit are **not** verified by code or unit tests. Complete those with funded test accounts before enabling real money.
+
+Mobile quick-buy eligibility and chart markers were verified by JS/JSX checks and backend unit tests only; they were **not** viewed on a device or emulator. Check them on Android and iOS before release.

@@ -20,6 +20,7 @@ import {
   Easing,
   Modal,
   Alert,
+  Share,
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
@@ -110,6 +111,21 @@ const featuredCoins = [
     logo: "https://assets.coingecko.com/coins/images/33566/large/dogwifhat.jpg",
   },
 ];
+
+const SOL_MINT_PATTERN = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const WRAPPED_SOL_MINT = "So11111111111111111111111111111111111111112";
+function extractSolanaMints(text) {
+  const found = String(text || "").match(/[1-9A-HJ-NP-Za-km-z]{32,44}/g) || [];
+  return [...new Set(found)]
+    .filter((m) => SOL_MINT_PATTERN.test(m) && m !== WRAPPED_SOL_MINT)
+    .slice(0, 4);
+}
+function candleTimeMs(value) {
+  if (value == null) return NaN;
+  if (typeof value === "number") return value < 1e12 ? value * 1000 : value;
+  const parsed = Date.parse(String(value));
+  return Number.isFinite(parsed) ? parsed : NaN;
+}
 
 function BrandLogo() {
   return (
@@ -398,7 +414,8 @@ function AppContent() {
     [assistantPersona, setAssistantPersona] = useState("command"),
     [assistantAvatarMode, setAssistantAvatarMode] = useState("orb"),
     [assistantVoiceEnabled, setAssistantVoiceEnabled] = useState(true),
-    [assistantStatus, setAssistantStatus] = useState("AI ASSISTANT READY");
+    [assistantStatus, setAssistantStatus] = useState("AI ASSISTANT READY"),
+    [assistantTokens, setAssistantTokens] = useState({});
   const [spiderWalletStatus, setSpiderWalletStatus] = useState(
       "SPIDER WALLET NOT CREATED",
     ),
@@ -976,6 +993,49 @@ function AppContent() {
       setSpiderWalletBusy(false);
     }
   }
+  async function loadAssistantTokens(mints) {
+    if (!Array.isArray(mints) || !mints.length) return;
+    const results = await Promise.all(
+      mints.map(async (mint) => {
+        try {
+          const r = await fetch(
+            API_BASE +
+              "/crawler/search?q=" +
+              encodeURIComponent(mint) +
+              "&chain=all&limit=8",
+            { headers: { Accept: "application/json" }, cache: "no-store" },
+          );
+          const d = await r.json();
+          if (!r.ok) throw new Error(d.detail || "Token lookup failed");
+          const rows = Array.isArray(d.tokens) ? d.tokens : [];
+          const match =
+            rows.find(
+              (t) =>
+                String(t.tokenAddress || "").toLowerCase() ===
+                mint.toLowerCase(),
+            ) ||
+            rows[0] ||
+            null;
+          return [
+            mint,
+            match
+              ? { status: "FOUND", token: match }
+              : { status: "NOT_INDEXED", token: null },
+          ];
+        } catch (error) {
+          return [
+            mint,
+            {
+              status: "UNAVAILABLE",
+              token: null,
+              error: String(error.message || "lookup failed"),
+            },
+          ];
+        }
+      }),
+    );
+    setAssistantTokens((prev) => ({ ...prev, ...Object.fromEntries(results) }));
+  }
   async function sendAssistantMessage() {
     const message = assistantInput.trim();
     if (!message || assistantBusy) return;
@@ -1015,6 +1075,10 @@ function AppContent() {
         "huntx_assistant_history_v1",
         JSON.stringify(completed),
       );
+      const mints = Array.isArray(data.token_mints)
+        ? data.token_mints
+        : extractSolanaMints(data.reply);
+      loadAssistantTokens(mints);
       setAssistantStatus(
         "ONLINE · " +
           String(data.model || "HUNTX AI").toUpperCase() +
@@ -1047,6 +1111,7 @@ function AppContent() {
   async function clearAssistantHistory() {
     await Speech.stop();
     setAssistantMessages([]);
+    setAssistantTokens({});
     await AsyncStorage.removeItem("huntx_assistant_history_v1");
     setAssistantStatus("CONVERSATION CLEARED");
   }
@@ -1671,7 +1736,13 @@ function AppContent() {
       setTradeHistoryStatus(String(e.message || "Trade history unavailable"));
     }
   }
-  async function executeWalletOrder(side) {
+  async function executeWalletOrder(side, options = {}) {
+    const orderMint = String(options.tokenMint || tradeTokenMint).trim();
+    const buyAmountUsd =
+      options.amountUsd != null
+        ? Number(options.amountUsd)
+        : Number(tradeAmountUsd);
+    if (options.tokenMint) setTradeTokenMint(orderMint);
     if (TEST_MODE) {
       setTradeOrderStatus(
         "TRADING DISABLED IN THIS TEST BUILD · No wallet transaction will be signed or submitted.",
@@ -1696,22 +1767,21 @@ function AppContent() {
       setTradeOrderStatus("No Solana account was returned by Phantom.");
       return;
     }
-    if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(tradeTokenMint.trim())) {
+    if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(orderMint)) {
       setTradeOrderStatus("Enter a valid Solana token mint address.");
       return;
     }
     if (
       side === "BUY" &&
-      (!(Number(tradeAmountUsd) > 0) ||
-        !Number.isFinite(Number(tradeAmountUsd)))
+      (!(buyAmountUsd > 0) || !Number.isFinite(buyAmountUsd))
     ) {
       setTradeOrderStatus("Enter a positive USD buy amount.");
       return;
     }
-    if (side === "BUY" && Number(tradeAmountUsd) > maxTradeUsd) {
+    if (side === "BUY" && buyAmountUsd > maxTradeUsd) {
       setTradeOrderStatus(
-        "BUY BLOCKED · Your amount exceeds your saved per-trade maximum of $" +
-          maxTradeUsd.toFixed(2) +
+        "BUY BLOCKED · Your amount exceeds your saved per-trade maximum of " +
+          formatUsd(maxTradeUsd) +
           ". Update your risk settings or lower the order amount.",
       );
       return;
@@ -1741,9 +1811,9 @@ function AppContent() {
         headers,
         body: JSON.stringify({
           wallet_address: walletAddress,
-          token_mint: tradeTokenMint.trim(),
+          token_mint: orderMint,
           side,
-          amount_usd: side === "BUY" ? Number(tradeAmountUsd) : undefined,
+          amount_usd: side === "BUY" ? buyAmountUsd : undefined,
           token_amount: side === "SELL" ? Number(tradeTokenAmount) : undefined,
         }),
       });
@@ -2234,6 +2304,104 @@ function AppContent() {
     );
     return () => subscription.remove();
   }, [selectedToken]);
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener(
+      "hardwareBackPress",
+      () => {
+        if (authOpen) {
+          setAuthOpen(false);
+          return true;
+        }
+        if (selectedTrade) {
+          setSelectedTrade(null);
+          return true;
+        }
+        if (
+          ["alerts", "account", "twitter", "global", "home"].includes(activeTab)
+        ) {
+          setActiveTab("market");
+          return true;
+        }
+        return false;
+      },
+    );
+    return () => subscription.remove();
+  }, [authOpen, selectedTrade, activeTab]);
+  const chartMarkers = (() => {
+    if (!selectedToken || !chartCandles.length) return [];
+    const mint = String(selectedToken.tokenAddress || "");
+    const chain = String(selectedToken.chainId || "");
+    if (!mint) return [];
+    const times = chartCandles.map((c) => candleTimeMs(c.time));
+    const valid = times.filter((t) => Number.isFinite(t)).sort((a, b) => a - b);
+    if (!valid.length) return [];
+    const gaps = valid
+      .slice(1)
+      .map((t, i) => t - valid[i])
+      .filter((g) => g > 0)
+      .sort((a, b) => a - b);
+    const spacing = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 3600000;
+    const tolerance = Math.max(spacing * 1.5, 1);
+    const raw = [];
+    (tradeHistory || []).forEach((t) => {
+      if (
+        String(t.token_address || "") !== mint ||
+        String(t.chain_id || "") !== chain
+      )
+        return;
+      const opened = candleTimeMs(t.opened_at || t.created_at);
+      if (Number(t.entry_price) > 0 && Number.isFinite(opened))
+        raw.push({
+          ms: opened,
+          price: Number(t.entry_price),
+          label: "▲ BUY",
+          color: "#00F5A0",
+        });
+      const closed = candleTimeMs(t.closed_at);
+      if (Number(t.exit_price) > 0 && Number.isFinite(closed))
+        raw.push({
+          ms: closed,
+          price: Number(t.exit_price),
+          label: "▼ SELL",
+          color: "#FF3B6B",
+        });
+    });
+    (signalHistory || []).forEach((sig) => {
+      if (
+        String(sig.token_address || "") !== mint ||
+        String(sig.chain_id || "") !== chain
+      )
+        return;
+      const detected = candleTimeMs(sig.detected_at || sig.created_at);
+      if (Number(sig.reference_price) > 0 && Number.isFinite(detected))
+        raw.push({
+          ms: detected,
+          price: Number(sig.reference_price),
+          label:
+            sig.setup === "EXIT_SETUP" ? "⚑ EXIT SIGNAL" : "⚡ LONG SIGNAL",
+          color: "#F59E0B",
+        });
+    });
+    return raw
+      .filter(
+        (m) =>
+          m.ms >= valid[0] - tolerance &&
+          m.ms <= valid[valid.length - 1] + tolerance,
+      )
+      .map((m) => {
+        let index = 0;
+        let best = Infinity;
+        times.forEach((t, i) => {
+          if (!Number.isFinite(t)) return;
+          const diff = Math.abs(t - m.ms);
+          if (diff < best) {
+            best = diff;
+            index = i;
+          }
+        });
+        return { ...m, index };
+      });
+  })();
   return (
     <SafeAreaView style={s.root}>
       <View style={{ flex: 1, minHeight: 0 }}>
@@ -2498,7 +2666,10 @@ function AppContent() {
                         onChangeText={setSpiderQuery}
                         placeholder="Token name, symbol or contract"
                         placeholderTextColor={C.muted}
-                        style={[s.input, { flex: 1, marginTop: 0, marginBottom: 0 }]}
+                        style={[
+                          s.input,
+                          { flex: 1, marginTop: 0, marginBottom: 0 },
+                        ]}
                       />
                     )}
                     {radarSearchMode === "wallets" && (
@@ -2508,7 +2679,10 @@ function AppContent() {
                         autoCapitalize="none"
                         placeholder="Public Solana wallet address"
                         placeholderTextColor={C.muted}
-                        style={[s.input, { flex: 1, marginTop: 0, marginBottom: 0 }]}
+                        style={[
+                          s.input,
+                          { flex: 1, marginTop: 0, marginBottom: 0 },
+                        ]}
                       />
                     )}
                     {radarSearchMode === "x" && (
@@ -2517,7 +2691,10 @@ function AppContent() {
                         onChangeText={setXQuery}
                         placeholder="Search recent public X posts"
                         placeholderTextColor={C.muted}
-                        style={[s.input, { flex: 1, marginTop: 0, marginBottom: 0 }]}
+                        style={[
+                          s.input,
+                          { flex: 1, marginTop: 0, marginBottom: 0 },
+                        ]}
                       />
                     )}
                     <Pressable
@@ -2537,7 +2714,9 @@ function AppContent() {
                         pressed && { transform: [{ scale: 0.97 }] },
                         ((radarSearchMode === "tokens" && crawlerBusy) ||
                           (radarSearchMode === "wallets" && walletBusy) ||
-                          (radarSearchMode === "x" && xBusy)) && { opacity: 0.5 },
+                          (radarSearchMode === "x" && xBusy)) && {
+                          opacity: 0.5,
+                        },
                       ]}
                     >
                       <LinearGradient
@@ -2561,8 +2740,9 @@ function AppContent() {
                   {radarSearchMode === "wallets" && walletData && (
                     <View style={s.resultBox}>
                       <Text style={s.mutedSmall}>
-                        SOL balance · {Number(walletData.solBalance || 0).toFixed(4)} · Tokens ·{" "}
-                        {walletData.tokenCount ?? "—"} · Value ·{" "}
+                        SOL balance ·{" "}
+                        {Number(walletData.solBalance || 0).toFixed(4)} · Tokens
+                        · {walletData.tokenCount ?? "—"} · Value ·{" "}
                         {formatUsd(walletData.tokenPortfolioValueUsd)}
                       </Text>
                       <Pressable
@@ -2573,7 +2753,9 @@ function AppContent() {
                         }}
                         style={s.linkRow}
                       >
-                        <Text style={s.linkText}>OPEN FULL WALLET RESEARCH →</Text>
+                        <Text style={s.linkText}>
+                          OPEN FULL WALLET RESEARCH →
+                        </Text>
                       </Pressable>
                     </View>
                   )}
@@ -2588,7 +2770,8 @@ function AppContent() {
                             {String(p.text || p.title || "").slice(0, 180)}
                           </Text>
                           <Text style={s.mutedSmall}>
-                            {p.source || "X"} · {p.createdAt || p.time || "time unavailable"}
+                            {p.source || "X"} ·{" "}
+                            {p.createdAt || p.time || "time unavailable"}
                           </Text>
                         </View>
                       ))}
@@ -2736,6 +2919,10 @@ function AppContent() {
                           onPress={() => {
                             setSelectedToken(t);
                             setSelectedTimeframe("1h");
+                            if (authToken) {
+                              loadTradeHistory(authToken);
+                              loadSignalHistory(authToken);
+                            }
                           }}
                           style={{
                             width: 68,
@@ -3033,12 +3220,48 @@ function AppContent() {
                                     borderRadius: 1,
                                   }}
                                 />
+                                {chartMarkers
+                                  .filter((m) => m.index === i)
+                                  .map((m, mi) => (
+                                    <View
+                                      key={m.label + mi}
+                                      pointerEvents="none"
+                                      style={{
+                                        position: "absolute",
+                                        left: -4,
+                                        right: -4,
+                                        top: Math.max(
+                                          0,
+                                          Math.min(96, y(m.price) - 8),
+                                        ),
+                                        alignItems: "center",
+                                      }}
+                                    >
+                                      <Text
+                                        style={{
+                                          color: m.color,
+                                          fontSize: 7,
+                                          fontWeight: "900",
+                                          backgroundColor: "#06060A",
+                                          paddingHorizontal: 1,
+                                        }}
+                                      >
+                                        {m.label}
+                                      </Text>
+                                    </View>
+                                  ))}
                               </View>
                             );
                           })}
                         </ScrollView>
                       )}
                     </View>
+                    <Text style={s.mutedSmall}>
+                      Markers: green ▲ buy and red ▼ sell come from your
+                      confirmed trade records. Amber signals come from your
+                      saved signal history. No marker is drawn without a
+                      matching record in the candle time range.
+                    </Text>
                     <Text style={s.mutedSmall}>
                       Real OHLCV data from the public market-data provider.
                       Missing history is shown as unavailable; no candles are
@@ -3119,6 +3342,31 @@ function AppContent() {
                   <Text selectable style={[s.feature, { fontSize: 12 }]}>
                     {spiderWallet.address}
                   </Text>
+                  <Pressable
+                    onPress={async () => {
+                      try {
+                        await Share.share({
+                          message: String(spiderWallet.address || ""),
+                        });
+                      } catch (error) {
+                        setSpiderWalletStatus(
+                          "Could not open the device share sheet.",
+                        );
+                      }
+                    }}
+                    style={[
+                      s.button,
+                      {
+                        marginTop: 8,
+                        backgroundColor: "#141420",
+                        borderColor: "#1F1F2E",
+                      },
+                    ]}
+                  >
+                    <Text style={[s.btnText, { color: "#F8FAFC" }]}>
+                      SHARE / COPY ADDRESS
+                    </Text>
+                  </Pressable>
                   <Text style={s.section}>BALANCE</Text>
                   <Text style={[s.walletStatValue, { fontSize: 22 }]}>
                     {spiderWallet.balance_sol == null
@@ -3531,10 +3779,7 @@ function AppContent() {
                 predict returns.
               </Text>
               <View
-                style={[
-                  s.statusPanel,
-                  !paid && { borderColor: "#F59E0B" },
-                ]}
+                style={[s.statusPanel, !paid && { borderColor: "#F59E0B" }]}
               >
                 <Text style={s.statusEyebrow}>SIGNAL ENGINE</Text>
                 <Text style={[s.statusTitle, !paid && { color: "#F59E0B" }]}>
@@ -4059,6 +4304,160 @@ function AppContent() {
                     >
                       {item.content}
                     </Text>
+                    {item.role === "assistant" &&
+                      extractSolanaMints(item.content).map((mint) => {
+                        const info = assistantTokens[mint];
+                        const token = info?.token || null;
+                        const quickBuyBlocker =
+                          !authToken || !paid
+                            ? "PREMIUM SIGN-IN REQUIRED"
+                            : !phantomSdkReady
+                              ? "PHANTOM SDK KEY NEEDED"
+                              : !isLoggedIn || !walletAddress
+                                ? "CONNECT PHANTOM WALLET"
+                                : !(Number(tradeAmountUsd) > 0) ||
+                                    !Number.isFinite(Number(tradeAmountUsd))
+                                  ? "SET A BUY AMOUNT IN AUTO"
+                                  : Number(tradeAmountUsd) > maxTradeUsd
+                                    ? "ABOVE YOUR PER-TRADE LIMIT"
+                                    : tradeOrderBusy
+                                      ? "ORDER IN PROGRESS"
+                                      : !info
+                                        ? "CHECKING LIVE MARKET"
+                                        : !token
+                                          ? "TOKEN NOT VERIFIED IN LIVE MARKET INDEX"
+                                          : "";
+                        const canQuickBuy = !quickBuyBlocker;
+                        return (
+                          <View
+                            key={mint}
+                            style={{
+                              marginTop: 9,
+                              padding: 10,
+                              borderRadius: 10,
+                              borderWidth: 1,
+                              borderColor: "#1F1F2E",
+                              backgroundColor: "#0E0E16",
+                            }}
+                          >
+                            <Text
+                              style={{
+                                color: "#F8FAFC",
+                                fontSize: 12,
+                                fontWeight: "900",
+                              }}
+                            >
+                              {token
+                                ? token.symbol || token.name || "TOKEN"
+                                : info
+                                  ? info.status === "NOT_INDEXED"
+                                    ? "TOKEN NOT INDEXED"
+                                    : "MARKET LOOKUP UNAVAILABLE"
+                                  : "CHECKING LIVE MARKET…"}
+                            </Text>
+                            <Text
+                              selectable
+                              style={{
+                                color: "#64748B",
+                                fontSize: 9,
+                                marginTop: 2,
+                              }}
+                            >
+                              {mint}
+                            </Text>
+                            {token ? (
+                              <Text
+                                style={{
+                                  color: "#00D9F5",
+                                  fontSize: 10,
+                                  marginTop: 4,
+                                }}
+                              >
+                                {token.name || "Token"} · Price{" "}
+                                {token.priceUsd
+                                  ? "$" + Number(token.priceUsd).toPrecision(7)
+                                  : "not indexed"}{" "}
+                                · Liq{" "}
+                                {token.liquidityUsd
+                                  ? "$" +
+                                    Number(token.liquidityUsd).toLocaleString()
+                                  : "—"}
+                              </Text>
+                            ) : null}
+                            {token && canQuickBuy ? (
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={
+                                  "Quick buy " +
+                                  String(token.symbol || "token") +
+                                  " with Phantom approval"
+                                }
+                                onPress={() =>
+                                  executeWalletOrder("BUY", { tokenMint: mint })
+                                }
+                                style={{
+                                  minHeight: 36,
+                                  marginTop: 8,
+                                  borderRadius: 10,
+                                  backgroundColor: "#7C3AED",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  paddingHorizontal: 10,
+                                }}
+                              >
+                                <Text
+                                  style={{
+                                    color: "#F8FAFC",
+                                    fontSize: 10,
+                                    fontWeight: "900",
+                                  }}
+                                >
+                                  QUICK BUY ·{" "}
+                                  {formatUsd(Number(tradeAmountUsd))} · PHANTOM
+                                  APPROVAL
+                                </Text>
+                              </Pressable>
+                            ) : (
+                              <Text
+                                style={{
+                                  color: "#F59E0B",
+                                  fontSize: 9,
+                                  fontWeight: "800",
+                                  marginTop: 6,
+                                }}
+                              >
+                                QUICK BUY UNAVAILABLE ·{" "}
+                                {quickBuyBlocker || "NOT ELIGIBLE"}
+                              </Text>
+                            )}
+                            {authToken && paid ? (
+                              <Text
+                                style={{
+                                  color: "#64748B",
+                                  fontSize: 9,
+                                  marginTop: 4,
+                                }}
+                              >
+                                {tradeOrderBusy
+                                  ? "Checking limits and preparing the order…"
+                                  : tradeOrderStatus}
+                              </Text>
+                            ) : null}
+                            <Text
+                              style={{
+                                color: "#64748B",
+                                fontSize: 8,
+                                marginTop: 4,
+                              }}
+                            >
+                              Market data comes from the live crawler search.
+                              Quick buy only prepares a Jupiter order for your
+                              approval in Phantom. Server risk limits still
+                              apply.
+                            </Text>
+                          </View>
+                        );
+                      })}
                   </View>
                 ))}
                 {!assistantMessages.length && (
@@ -4511,187 +4910,153 @@ function AppContent() {
                 explicitly enabled.
               </Text>
               <Text style={s.section}>YOUR RISK SETTINGS</Text>
-              <View
-                style={{
-                  padding: 13,
-                  backgroundColor: "#0E0E16",
-                  borderWidth: 1,
-                  borderColor: "#1c435a",
-                  borderRadius: 13,
-                  marginBottom: 12,
-                }}
-              >
-                <View
-                  style={{
-                    flexDirection: "row",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                  }}
-                >
-                  <Text style={s.feature}>MAXIMUM PER TRADE</Text>
-                  <Text
+              <View style={s.riskGrid}>
+                <View style={s.riskCard}>
+                  <View
                     style={{
-                      color: "#00D9F5",
-                      fontSize: 18,
-                      fontWeight: "900",
+                      flexDirection: "row",
+                      justifyContent: "space-between",
+                      alignItems: "center",
                     }}
                   >
-                    {formatUsd(maxTradeUsd)}
+                    <Text style={s.feature}>MAXIMUM PER TRADE</Text>
+                    <Text
+                      style={{
+                        color: "#00D9F5",
+                        fontSize: 18,
+                        fontWeight: "900",
+                      }}
+                    >
+                      {formatUsd(maxTradeUsd)}
+                    </Text>
+                  </View>
+                  <Text style={s.mutedSmall}>
+                    Choose your own maximum USD amount for each trade. HUNTX
+                    enforces the limit you set.
+                  </Text>
+                  <TextInput
+                    value={riskDraft.maxTradeUsd}
+                    onChangeText={(v) => {
+                      setRiskDraft((d) => ({ ...d, maxTradeUsd: v }));
+                      setRiskSettingsSaved(false);
+                    }}
+                    keyboardType="decimal-pad"
+                    placeholder="Enter your maximum in USD"
+                    placeholderTextColor="#64748B"
+                    style={[s.input, { marginTop: 10, marginBottom: 0 }]}
+                  />
+                  <Text style={s.mutedSmall}>
+                    Enter the positive USD amount you want as your maximum per
+                    trade. Your available wallet balance and other risk checks
+                    still apply.
                   </Text>
                 </View>
-                <Text style={s.mutedSmall}>
-                  Choose your own maximum USD amount for each trade. HUNTX
-                  enforces the limit you set.
-                </Text>
-                <TextInput
-                  value={riskDraft.maxTradeUsd}
-                  onChangeText={(v) => {
-                    setRiskDraft((d) => ({ ...d, maxTradeUsd: v }));
-                    setRiskSettingsSaved(false);
-                  }}
-                  keyboardType="decimal-pad"
-                  placeholder="Enter your maximum in USD"
-                  placeholderTextColor="#64748B"
-                  style={[s.input, { marginTop: 10, marginBottom: 0 }]}
-                />
-                <Text style={s.mutedSmall}>
-                  Enter the positive USD amount you want as your maximum per
-                  trade. Your available wallet balance and other risk checks
-                  still apply.
-                </Text>
-              </View>
-              <View
-                style={{
-                  padding: 13,
-                  backgroundColor: "#0E0E16",
-                  borderWidth: 1,
-                  borderColor: "#1c435a",
-                  borderRadius: 13,
-                  marginBottom: 12,
-                }}
-              >
-                <View
-                  style={{
-                    flexDirection: "row",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                  }}
-                >
-                  <Text style={s.feature}>MAXIMUM OPEN POSITIONS</Text>
-                  <Text
+                <View style={s.riskCard}>
+                  <View
                     style={{
-                      color: "#00D9F5",
-                      fontSize: 18,
-                      fontWeight: "900",
+                      flexDirection: "row",
+                      justifyContent: "space-between",
+                      alignItems: "center",
                     }}
                   >
-                    {maxOpenPositions}
+                    <Text style={s.feature}>MAXIMUM OPEN POSITIONS</Text>
+                    <Text
+                      style={{
+                        color: "#00D9F5",
+                        fontSize: 18,
+                        fontWeight: "900",
+                      }}
+                    >
+                      {maxOpenPositions}
+                    </Text>
+                  </View>
+                  <Text style={s.mutedSmall}>
+                    Choose the number of simultaneous positions. No preset
+                    maximum is imposed by this setting.
                   </Text>
+                  <TextInput
+                    value={riskDraft.maxOpenPositions}
+                    onChangeText={(v) => {
+                      setRiskDraft((d) => ({ ...d, maxOpenPositions: v }));
+                      setRiskSettingsSaved(false);
+                    }}
+                    keyboardType="number-pad"
+                    placeholder="Maximum open positions"
+                    placeholderTextColor="#64748B"
+                    style={[s.input, { marginTop: 10, marginBottom: 0 }]}
+                  />
                 </View>
-                <Text style={s.mutedSmall}>
-                  Choose the number of simultaneous positions. No preset maximum
-                  is imposed by this setting.
-                </Text>
-                <TextInput
-                  value={riskDraft.maxOpenPositions}
-                  onChangeText={(v) => {
-                    setRiskDraft((d) => ({ ...d, maxOpenPositions: v }));
-                    setRiskSettingsSaved(false);
-                  }}
-                  keyboardType="number-pad"
-                  placeholder="Maximum open positions"
-                  placeholderTextColor="#64748B"
-                  style={[s.input, { marginTop: 10, marginBottom: 0 }]}
-                />
-              </View>
-              <View
-                style={{
-                  padding: 13,
-                  backgroundColor: "#0E0E16",
-                  borderWidth: 1,
-                  borderColor: "#1c435a",
-                  borderRadius: 13,
-                  marginBottom: 12,
-                }}
-              >
-                <View
-                  style={{
-                    flexDirection: "row",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                  }}
-                >
-                  <Text style={s.feature}>DAILY LOSS LIMIT</Text>
-                  <Text
+                <View style={s.riskCard}>
+                  <View
                     style={{
-                      color: "#ff9aab",
-                      fontSize: 18,
-                      fontWeight: "900",
+                      flexDirection: "row",
+                      justifyContent: "space-between",
+                      alignItems: "center",
                     }}
                   >
-                    {"$" + dailyLossLimitUsd}
+                    <Text style={s.feature}>DAILY LOSS LIMIT</Text>
+                    <Text
+                      style={{
+                        color: "#ff9aab",
+                        fontSize: 18,
+                        fontWeight: "900",
+                      }}
+                    >
+                      {formatUsd(dailyLossLimitUsd)}
+                    </Text>
+                  </View>
+                  <Text style={s.mutedSmall}>
+                    Choose the daily realised-loss amount at which HUNTX should
+                    stop opening trades. No preset dollar ceiling is imposed by
+                    this setting.
                   </Text>
+                  <TextInput
+                    value={riskDraft.dailyLossLimitUsd}
+                    onChangeText={(v) => {
+                      setRiskDraft((d) => ({ ...d, dailyLossLimitUsd: v }));
+                      setRiskSettingsSaved(false);
+                    }}
+                    keyboardType="decimal-pad"
+                    placeholder="Daily loss limit in USD"
+                    placeholderTextColor="#64748B"
+                    style={[s.input, { marginTop: 10, marginBottom: 0 }]}
+                  />
                 </View>
-                <Text style={s.mutedSmall}>
-                  Choose the daily realised-loss amount at which HUNTX should
-                  stop opening trades. No preset dollar ceiling is imposed by
-                  this setting.
-                </Text>
-                <TextInput
-                  value={riskDraft.dailyLossLimitUsd}
-                  onChangeText={(v) => {
-                    setRiskDraft((d) => ({ ...d, dailyLossLimitUsd: v }));
-                    setRiskSettingsSaved(false);
-                  }}
-                  keyboardType="decimal-pad"
-                  placeholder="Daily loss limit in USD"
-                  placeholderTextColor="#64748B"
-                  style={[s.input, { marginTop: 10, marginBottom: 0 }]}
-                />
-              </View>
-              <View
-                style={{
-                  padding: 13,
-                  backgroundColor: "#0E0E16",
-                  borderWidth: 1,
-                  borderColor: "#1c435a",
-                  borderRadius: 13,
-                  marginBottom: 12,
-                }}
-              >
-                <View
-                  style={{
-                    flexDirection: "row",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                  }}
-                >
-                  <Text style={s.feature}>DAILY PROFIT TARGET</Text>
-                  <Text
+                <View style={s.riskCard}>
+                  <View
                     style={{
-                      color: "#65efb1",
-                      fontSize: 18,
-                      fontWeight: "900",
+                      flexDirection: "row",
+                      justifyContent: "space-between",
+                      alignItems: "center",
                     }}
                   >
-                    {"$" + dailyProfitTargetUsd}
+                    <Text style={s.feature}>DAILY PROFIT TARGET</Text>
+                    <Text
+                      style={{
+                        color: "#65efb1",
+                        fontSize: 18,
+                        fontWeight: "900",
+                      }}
+                    >
+                      {formatUsd(dailyProfitTargetUsd)}
+                    </Text>
+                  </View>
+                  <Text style={s.mutedSmall}>
+                    Choose your own daily realised-profit target. When reached,
+                    HUNTX should stop opening new trades for the day.
                   </Text>
+                  <TextInput
+                    value={riskDraft.dailyProfitTargetUsd}
+                    onChangeText={(v) => {
+                      setRiskDraft((d) => ({ ...d, dailyProfitTargetUsd: v }));
+                      setRiskSettingsSaved(false);
+                    }}
+                    keyboardType="decimal-pad"
+                    placeholder="Daily profit target in USD"
+                    placeholderTextColor="#64748B"
+                    style={[s.input, { marginTop: 10, marginBottom: 0 }]}
+                  />
                 </View>
-                <Text style={s.mutedSmall}>
-                  Choose your own daily realised-profit target. When reached,
-                  HUNTX should stop opening new trades for the day.
-                </Text>
-                <TextInput
-                  value={riskDraft.dailyProfitTargetUsd}
-                  onChangeText={(v) => {
-                    setRiskDraft((d) => ({ ...d, dailyProfitTargetUsd: v }));
-                    setRiskSettingsSaved(false);
-                  }}
-                  keyboardType="decimal-pad"
-                  placeholder="Daily profit target in USD"
-                  placeholderTextColor="#64748B"
-                  style={[s.input, { marginTop: 10, marginBottom: 0 }]}
-                />
               </View>
               <Pressable
                 style={[s.button, { marginTop: 4 }]}
@@ -5029,7 +5394,7 @@ function AppContent() {
                 "Phantom must approve every transaction",
                 "Server checks user risk limits before each BUY order",
                 "SELL remains available to reduce exposure",
-                "Unattended background execution is disabled",
+                "Spider Wallet automation runs only while armed and verified server-side",
               ].map((x) => (
                 <View style={s.row} key={x}>
                   <Text style={s.check}>◈</Text>
@@ -5039,8 +5404,9 @@ function AppContent() {
               <Text style={s.mutedSmall}>
                 BUY risk checks run on the server before an order is prepared.
                 Trade history is written only after Jupiter reports success and
-                Solana confirms the signed transaction. Unattended trading is
-                not enabled.
+                Solana confirms the signed transaction. Unattended execution
+                needs a separate managed Spider Wallet, premium access and a
+                healthy configured backend worker.
               </Text>
             </View>
           )}
@@ -5053,10 +5419,7 @@ function AppContent() {
                   {notificationsEnabled ? "ALERTS ENABLED" : "ALERTS OFF"}
                 </Text>
                 <Text style={s.mutedSmall}>{notificationStatus}</Text>
-                <Pressable
-                  style={s.button}
-                  onPress={enableNotifications}
-                >
+                <Pressable style={s.button} onPress={enableNotifications}>
                   <Text style={s.btnText}>
                     {notificationsEnabled
                       ? "REFRESH REMOTE REGISTRATION"
@@ -5303,13 +5666,15 @@ function AppContent() {
               ))}
               <Text style={s.mutedSmall}>
                 Premium access is granted only after verified subscription
-                confirmation. Billing is not connected in this build.
+                confirmation from the Stripe webhook. Paid plans remain locked
+                until the backend Stripe keys and price ID are configured.
               </Text>
               <Text style={s.foot}>
                 The 10-day trial is tracked by the HUNTX backend after verified
-                email sign-in. Subscription billing is not connected.
-                Wallet-approved Jupiter swaps are available after Phantom SDK
-                setup; unattended background trading is not enabled.
+                email sign-in. Stripe subscriptions activate after the buyer
+                configures the Stripe keys. Wallet-approved Jupiter swaps need
+                the Phantom SDK key; unattended Spider Wallet trading needs
+                Privy, Jupiter API and worker configuration.
               </Text>
             </>
           )}
@@ -5724,9 +6089,20 @@ const s = StyleSheet.create({
   },
   iconBtnActive: { borderColor: "#00D9F5" },
   iconGlyph: { color: "#00D9F5", fontSize: 15, fontWeight: "900" },
-  iconLabel: { color: "#64748B", fontSize: 7, fontWeight: "900", letterSpacing: 0.4 },
+  iconLabel: {
+    color: "#64748B",
+    fontSize: 7,
+    fontWeight: "900",
+    letterSpacing: 0.4,
+  },
   radarBar: { marginBottom: 8 },
-  segmentRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 8, marginBottom: 4 },
+  segmentRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    marginTop: 8,
+    marginBottom: 4,
+  },
   segPill: {
     minHeight: 32,
     paddingHorizontal: 12,
@@ -5738,10 +6114,20 @@ const s = StyleSheet.create({
     justifyContent: "center",
   },
   segPillActive: { borderColor: "#00D9F5", backgroundColor: "#0E0E16" },
-  segPillText: { color: "#64748B", fontSize: 10, fontWeight: "900", letterSpacing: 0.6 },
+  segPillText: {
+    color: "#64748B",
+    fontSize: 10,
+    fontWeight: "900",
+    letterSpacing: 0.6,
+  },
   segPillTextActive: { color: "#F8FAFC" },
   quickLinks: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 8 },
-  ctaWrap: { minHeight: 44, borderRadius: 12, overflow: "hidden", justifyContent: "center" },
+  ctaWrap: {
+    minHeight: 44,
+    borderRadius: 12,
+    overflow: "hidden",
+    justifyContent: "center",
+  },
   ctaGrad: {
     minHeight: 44,
     paddingHorizontal: 16,
@@ -5749,7 +6135,12 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  ctaText: { color: "#F8FAFC", fontSize: 12, fontWeight: "900", letterSpacing: 0.8 },
+  ctaText: {
+    color: "#F8FAFC",
+    fontSize: 12,
+    fontWeight: "900",
+    letterSpacing: 0.8,
+  },
   resultBox: {
     marginTop: 8,
     padding: 10,
@@ -5760,7 +6151,12 @@ const s = StyleSheet.create({
   },
   linkRow: { minHeight: 32, justifyContent: "center" },
   linkText: { color: "#00D9F5", fontSize: 10, fontWeight: "900" },
-  chartTools: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 8 },
+  chartTools: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 8,
+  },
   chartToolBtn: {
     width: 34,
     height: 34,
@@ -5783,6 +6179,22 @@ const s = StyleSheet.create({
   armBannerOn: { borderColor: "#00F5A0" },
   armBannerOff: { borderColor: "#1F1F2E" },
   armTitle: { fontSize: 20, fontWeight: "900", letterSpacing: 2 },
+  riskGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    marginBottom: 4,
+  },
+  riskCard: {
+    width: "48.5%",
+    minWidth: 0,
+    padding: 11,
+    backgroundColor: "#0E0E16",
+    borderWidth: 1,
+    borderColor: "#1F1F2E",
+    borderRadius: 12,
+    marginBottom: 8,
+  },
   navWrap: {
     position: "absolute",
     left: 0,
@@ -6037,7 +6449,12 @@ const s = StyleSheet.create({
     borderRadius: 10,
     padding: 10,
   },
-  walletStatValue: { color: "#F8FAFC", fontSize: 18, fontWeight: "900", fontVariant: ["tabular-nums"] },
+  walletStatValue: {
+    color: "#F8FAFC",
+    fontSize: 18,
+    fontWeight: "900",
+    fontVariant: ["tabular-nums"],
+  },
   scanStatus: {
     color: "#00D9F5",
     fontSize: 10,
@@ -6062,7 +6479,12 @@ const s = StyleSheet.create({
     justifyContent: "center",
   },
   mutedSmall: { color: "#64748B", fontSize: 10, marginTop: 3 },
-  feature: { color: "#F8FAFC", fontWeight: "600", flex: 1, fontVariant: ["tabular-nums"] },
+  feature: {
+    color: "#F8FAFC",
+    fontWeight: "600",
+    flex: 1,
+    fontVariant: ["tabular-nums"],
+  },
   status: { color: "#64748B", fontSize: 9, fontWeight: "800" },
   lock: {
     padding: 16,
