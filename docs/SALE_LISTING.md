@@ -11,7 +11,7 @@ This is a substantial software product candidate, not a claim of current revenue
 - Android/iOS mobile application source and configuration.
 - Original spider crawler and embedded mobile version.
 - FastAPI backend, market-data and signal-analysis modules.
-- Public Solana wallet overview and research workflows.
+- Public Solana wallet overview and research workflows, with an in-app X search surface requiring buyer-owned X API credentials.
 - Ten-day research trial and local-time high-priority signal slots.
 - Phantom user-approved Jupiter swap and on-chain confirmation code.
 - Privy-managed Spider Wallet provisioning, Jupiter execution worker, user risk limits, emergency pause and SOL withdrawal code.
