@@ -599,6 +599,12 @@ def get_spider_wallet(identity:dict=Depends(current_user)):
                         if found:
                             item.tx_signature=found
                             item.status="SUBMITTED"
+                        else:
+                            created=item.created_at
+                            if created and created.tzinfo is None: created=created.replace(tzinfo=timezone.utc)
+                            if created and (datetime.now(timezone.utc)-created).total_seconds()>600:
+                                item.status="FAILED"
+                                item.error="No provider transaction was found for the saved reference ID after 10 minutes."
                     except Exception: pass
                 if item.tx_signature:
                     try:
