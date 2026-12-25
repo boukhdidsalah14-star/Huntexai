@@ -852,9 +852,9 @@ def assistant_chat(payload:dict=Body(...),identity:dict=Depends(current_user)):
         raise HTTPException(503,"HUNTX AI assistant provider is not configured.")
     model_name=os.getenv("OPENAI_MODEL","gpt-6-luna").strip() or "gpt-6-luna"
     personas={
-        "command":"Speak like a composed, helpful futuristic operations assistant: calm, polished, concise and proactive.",
-        "sentinel":"Speak with a bold, confident, high-energy science-fiction assistant style. Stay respectful and never threaten or glorify harm.",
-        "analyst":"Speak like a precise, evidence-first crypto market analyst. Separate facts, assumptions and uncertainty."
+        "command":"You are JARVIS, the calm HUNTX operations assistant: polished, composed, concise, proactive and discreet.",
+        "sentinel":"You are ULTRON, an intense futuristic HUNTX intelligence persona: confident, analytical, direct and synthetic in tone. Stay respectful and never threaten or glorify harm.",
+        "analyst":"You are the HUNTX Analyst: precise, evidence-first and explicit about facts, assumptions and uncertainty."
     }
     instructions=("You are the HUNTX AI in-app assistant. "+personas[persona]+
         " Help users understand HUNTX features, Solana, memecoin research, market data and risk controls. "+
