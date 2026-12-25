@@ -1,0 +1,42 @@
+name: Apply HUNTX redesign
+
+on:
+  push:
+    paths:
+      - 'scripts/apply-huntx-redesign.py'
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    if: "!contains(github.event.head_commit.message, '[skip redesign]')"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Apply redesign patch
+        run: |
+          npx --yes prettier@3.3.3 --parser babel mobile/App.js > /tmp/App.pretty.js
+          python3 scripts/apply-huntx-redesign.py
+      - name: Verify syntax and checks
+        run: |
+          cd mobile
+          npx --yes prettier@3.3.3 --parser babel App.js > /dev/null
+          node scripts/check-currency.js
+          node scripts/sync-crawler.js --check
+      - name: Commit result
+        run: |
+          git config user.name "boukhdidsalah14-star"
+          git config user.email "boukhdidsalah14@gmail.com"
+          rm -f scripts/apply-huntx-redesign.py .github/workflows/apply-huntx-redesign.yml
+          git add -A
+          git commit -m "feat(redesign): five-tab floating nav, HUNTX palette, RADAR research, canonical USD [skip redesign]"
+          git push
