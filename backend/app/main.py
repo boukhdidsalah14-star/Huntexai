@@ -1077,6 +1077,20 @@ def execute_trading_order(payload:dict=Body(...),identity:dict=Depends(current_u
     recorded=confirm_trading_order({"request_id":request_id,"signature":result["signature"]},identity)
     return {"ok":True,"execution":result,"record":recorded}
 
+def _send_push_to_user(user_id:str,title:str,body:str,data:dict|None=None):
+    try:
+        with Session(engine) as db:
+            tokens=[x.token for x in db.query(PushDevice).filter_by(user_id=user_id).all()]
+        if not tokens: return
+        messages=[{"to":token,"title":title,"body":body,"sound":"default","priority":"high","data":data or {}} for token in tokens]
+        headers={"Content-Type":"application/json","Accept":"application/json"}
+        access=os.getenv("EXPO_ACCESS_TOKEN","").strip()
+        if access: headers["Authorization"]="Bearer "+access
+        req=Request("https://exp.host/--/api/v2/push/send",data=json.dumps(messages).encode(),headers=headers,method="POST")
+        with urlopen(req,timeout=12): pass
+    except Exception:
+        return
+
 @app.post("/me/trading/confirm")
 def confirm_trading_order(payload:dict=Body(...),identity:dict=Depends(current_user)):
     request_id=str(payload.get("request_id") or "")
@@ -1182,9 +1196,13 @@ def confirm_trading_order(payload:dict=Body(...),identity:dict=Depends(current_u
         intent.status="CONFIRMED"
         db.commit()
         db.refresh(record)
-        return {"ok":True,"trade_id":record.id,"side":side,"status":record.status,"quantity":qty,
+        response={"ok":True,"trade_id":record.id,"side":side,"status":record.status,"quantity":qty,
             "entry_price":record.entry_price,"exit_price":record.exit_price,"pnl_usd":record.pnl_usd,
             "tx_signature":signature,"explorer_url":"https://solscan.io/tx/"+signature}
+        _send_push_to_user(identity["id"],"HUNTX · Phantom trade confirmed",
+            side+" "+str(record.symbol or "TOKEN")+" · confirmed on Solana",
+            {"type":"phantom_trade","signature":signature,"token_mint":mint})
+        return response
 
 @app.get("/me/signals/history")
 def my_signal_history(limit:int=100, identity:dict=Depends(current_user)):
