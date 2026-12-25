@@ -728,7 +728,7 @@ function AppContent(){
  </View>}
 {activeTab==="auto"&&<View style={s.hero}>
   <Text style={s.h2}>Automatic Trading</Text><Text style={s.muted}>You control your own risk settings. Choose the maximum amount per trade, how many positions can be open at once, and your daily loss stop.</Text>
-  <View style={s.statusPanel}><Text style={s.statusEyebrow}>EXECUTION STATUS</Text><Text style={s.statusTitle}>{isLoggedIn&&walletAddress?"WALLET CONNECTED · MANUAL SIGNING":"NO WALLET CONNECTED"}</Text><Text style={s.mutedSmall}>Your risk limits are configurable. Jupiter swaps require your Phantom approval. AUTOMATIC BACKGROUND EXECUTION IS NOT ACTIVE yet; HUNTX will not claim to auto-trade until secure delegated signing and live monitoring are implemented and tested.</Text></View>
+  <View style={s.statusPanel}><Text style={s.statusEyebrow}>EXECUTION STATUS</Text><Text style={s.statusTitle}>{isLoggedIn&&walletAddress?"WALLET CONNECTED · MANUAL SIGNING":"NO WALLET CONNECTED"}</Text><Text style={s.mutedSmall}>Phantom is for wallet-approved manual swaps. Spider Wallet is a separate managed wallet for optional autonomous trading. Automation stays disabled until provider policies, credentials and the background worker are configured and verified.</Text></View>
   <Text style={s.section}>SOLANA WALLET · PHANTOM</Text>
   <View style={s.statusPanel}>
    <Text style={s.statusEyebrow}>SELF-CUSTODY WALLET</Text>
@@ -744,7 +744,7 @@ function AppContent(){
   <TextInput value={tradeTokenAmount} onChangeText={setTradeTokenAmount} keyboardType="decimal-pad" placeholder="SELL token quantity" placeholderTextColor="#68839a" style={s.input}/>
   <Pressable disabled={tradeOrderBusy||!isLoggedIn||!paid||!phantomSdkReady} onPress={()=>executeWalletOrder("SELL")} style={[s.button,{marginTop:6,backgroundColor:"#18344a",opacity:(tradeOrderBusy||!isLoggedIn||!paid||!phantomSdkReady)?0.45:1}]}><Text style={[s.btnText,{color:"#d9f7ff"}]}>{tradeOrderBusy?"PROCESSING…":"SELL WITH PHANTOM · SOL"}</Text></Pressable>
   <Text style={s.scanStatus}>{tradeOrderStatus}</Text>
-  <Text style={s.mutedSmall}>Each swap requires your wallet's approval. HUNTX never asks for or stores a recovery phrase. These wallet-approved trades work while the app is active; unattended background trading is not enabled.</Text>
+  <Text style={s.mutedSmall}>Each Phantom swap requires your wallet's approval. HUNTX never asks for or stores a recovery phrase. Use Spider Wallet above for separate autonomous trading after it has been configured and explicitly enabled.</Text>
   <Text style={s.section}>YOUR RISK SETTINGS</Text>
   <View style={{padding:13,backgroundColor:"#100d24",borderWidth:1,borderColor:"#1c435a",borderRadius:13,marginBottom:12}}>
    <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center"}}><Text style={s.feature}>MAXIMUM PER TRADE</Text><Text style={{color:"#b8d8ff",fontSize:18,fontWeight:"900"}}>{"$"+maxTradeUsd.toFixed(2)}</Text></View>
