@@ -9,8 +9,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.crawler import _pair_token, _normalise_profile, _score_token
-from app.main import Base, RiskPolicy, TradeIntent, TradeRecord, User, entitlement, _risk_guard, _trial_due_slots, _high_priority_trial_signals, _stripe_signature_ok, _build_unsigned_spider_transfer, app, health
-from app.spider_worker import _token_delta
+from app.main import Base, RiskPolicy, TradeIntent, SpiderExecution, TradeRecord, User, entitlement, _risk_guard, _trial_due_slots, _high_priority_trial_signals, _stripe_signature_ok, _build_unsigned_spider_transfer, app, health
+from app.spider_worker import _token_delta, _wallet_sol_delta
 from solders.hash import Hash
 from solders.keypair import Keypair
 from solders.pubkey import Pubkey
@@ -160,6 +160,52 @@ class ApiSmokeTests(unittest.TestCase):
             self.assertIn("MAX_OPEN_POSITIONS_REACHED", ordinary["reasons"])
         test_engine.dispose()
 
+
+    def test_pending_spider_wallet_buys_count_against_open_position_limit(self):
+        test_engine = create_engine("sqlite://")
+        Base.metadata.create_all(test_engine)
+        with Session(test_engine) as db:
+            db.add(RiskPolicy(
+                user_id="spider-pending",
+                max_trade_usd=100.0,
+                max_open_positions=1,
+                daily_loss_limit_usd=20.0,
+                daily_profit_target_usd=30.0,
+            ))
+            db.add(SpiderExecution(
+                user_id="spider-pending",
+                signal_id="signal-1",
+                wallet_address="wallet",
+                token_mint="mint",
+                side="BUY",
+                status="QUEUED",
+                amount_usd=10.0,
+            ))
+            db.commit()
+            current_execution = db.query(SpiderExecution).filter_by(user_id="spider-pending").first()
+            _, current_guard = _risk_guard(
+                db, "spider-pending", 10.0,
+                exclude_spider_execution_id=current_execution.id,
+            )
+            _, next_guard = _risk_guard(db, "spider-pending", 10.0)
+            self.assertTrue(current_guard["allowed"])
+            self.assertEqual(current_guard["pending_orders"], 0)
+            self.assertFalse(next_guard["allowed"])
+            self.assertEqual(next_guard["pending_orders"], 1)
+            self.assertIn("MAX_OPEN_POSITIONS_REACHED", next_guard["reasons"])
+        test_engine.dispose()
+
+    def test_spider_sol_balance_delta_uses_the_wallet_account_index(self):
+        tx = {
+            "transaction": {"message": {"accountKeys": [
+                {"pubkey": "fee-payer", "signer": True},
+                {"pubkey": "spider-wallet", "signer": True},
+            ]}},
+            "meta": {"preBalances": [5000, 900000000], "postBalances": [4000, 700000000], "fee": 5000},
+        }
+        self.assertEqual(_wallet_sol_delta(tx, "spider-wallet"), -200000000)
+        with self.assertRaises(RuntimeError):
+            _wallet_sol_delta(tx, "unknown-wallet")
 
     def test_custom_trade_limit_is_user_defined_not_a_fixed_six_dollar_cap(self):
         test_engine = create_engine("sqlite://")
