@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.crawler import live_technical_signals
 from app.main import (
-    SpiderAutomation, SpiderExecution, SpiderWallet, PushDevice, SignalPushDelivery,
+    SpiderAutomation, SpiderExecution, SpiderWallet, PushDevice, SignalPushDelivery, PnlNotificationState,
     TrialSignalDelivery, TradeRecord, User, Session as DbSession, engine, entitlement,
     _risk_guard, _sol_usd_price, _solana_rpc, _json_request, _high_priority_trial_signals,
     _trial_due_slots, SOL_MINT, JUPITER_SWAP_V2,
@@ -56,6 +56,43 @@ def _send_push(user_id, title, body, data=None):
             db.query(PushDevice).filter(PushDevice.token.in_(invalid)).delete(synchronize_session=False)
             db.commit()
     return sum(1 for x in receipts if x.get("status")=="ok")
+
+
+def _send_pnl_notifications(user_id):
+    with DbSession(engine) as db:
+        trades=db.query(TradeRecord).filter_by(user_id=user_id,status="OPEN").all()
+        snapshots=[(x.id,x.token_address,x.symbol,float(x.entry_price or 0)) for x in trades]
+    for trade_id,mint,symbol,entry in snapshots:
+        if not mint or entry<=0:
+            continue
+        try:
+            pairs=_json_request("https://api.dexscreener.com/tokens/v1/solana/"+mint,timeout=12)
+            pair=max(pairs if isinstance(pairs,list) else [],key=lambda p:float((p.get("liquidity") or {}).get("usd") or 0),default=None)
+            price=float((pair or {}).get("priceUsd") or 0)
+            if not price or not math.isfinite(price):
+                continue
+            pnl_percent=((price-entry)/entry)*100
+            with DbSession(engine) as db:
+                state=db.query(PnlNotificationState).filter_by(user_id=user_id,trade_id=trade_id).first()
+                last=state.last_notified_at if state else None
+                if last and last.tzinfo is None: last=last.replace(tzinfo=timezone.utc)
+                due=(state is None or state.last_pnl_percent is None or
+                     abs(pnl_percent-float(state.last_pnl_percent))>=5.0 or
+                     (last is not None and (datetime.now(timezone.utc)-last).total_seconds()>=4*3600))
+                if not due:
+                    continue
+                sent=_send_push(user_id,"HUNTX · Estimated position P/L",
+                    str(symbol or "TOKEN")+" · "+("+" if pnl_percent>=0 else "")+f"{pnl_percent:.2f}% vs entry",
+                    {"type":"position_pnl","trade_id":trade_id,"pnl_percent":round(pnl_percent,2),"estimated":True})
+                if sent:
+                    if not state:
+                        state=PnlNotificationState(user_id=user_id,trade_id=trade_id)
+                        db.add(state)
+                    state.last_pnl_percent=pnl_percent
+                    state.last_notified_at=datetime.now(timezone.utc)
+                    db.commit()
+        except Exception as exc:
+            log.debug("P&L notification skipped for trade %s: %s",trade_id,str(exc)[:120])
 
 
 def run_notifications_once():
@@ -112,6 +149,7 @@ def run_notifications_once():
                                 delivery.push_sent=True
                                 db.commit()
                 elif access["paid"]:
+                    _send_pnl_notifications(user_id)
                     for signal in signals:
                         signal_id=":".join([str(signal.get("id")),str(signal.get("timeframe")),str(signal.get("candleTime")),str(signal.get("setup"))])
                         delivery=db.query(SignalPushDelivery).filter_by(user_id=user_id,signal_id=signal_id).first()
@@ -395,9 +433,12 @@ def run_once():
                 log.warning("Spider execution blocked for %s: %s",user_id,str(exc)[:220])
                 with DbSession(engine) as db:
                     automation=db.get(SpiderAutomation,user_id)
+                    previous=automation.last_error if automation else None
                     if automation:
                         automation.last_error=str(exc)[:500]
                         db.commit()
+                if not previous or previous!=str(exc)[:500]:
+                    _send_push(user_id,"HUNTX · Spider Wallet system alert",str(exc)[:180],{"type":"system_alert"})
 
 
 def main():
