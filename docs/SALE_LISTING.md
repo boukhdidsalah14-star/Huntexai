@@ -44,7 +44,7 @@ A software company, crypto product studio or developer seeking a developed head 
 
 ## Commercial and legal scope
 
-No revenue, paying customers, retention, profitability, signal win rate, store approval or security certification is asserted. Repository ownership, contributor assignments, third-party asset licenses, and applicable IP transfer rights must be verified before sale.
+No revenue, paying customers, retention, profitability, signal win rate, store approval or security certification is asserted. The GitHub repository is currently public; exclusive sale requires an agreed repository transfer/private-visibility plan. Repository ownership, contributor assignments, third-party asset licenses, and applicable IP transfer rights must be verified before sale.
 
 Hosting, domains, database, provider accounts, API credentials, app-store accounts, customer data and seller personal accounts are excluded unless individually listed in the signed asset purchase agreement.
 
