@@ -184,6 +184,17 @@ class PnlNotificationState(Base):
     trade_id=mapped_column(Integer,nullable=False)
     last_pnl_percent=mapped_column(Float,nullable=True)
     last_notified_at=mapped_column(DateTime(timezone=True),nullable=True)
+class SpiderWithdrawal(Base):
+    __tablename__="spider_withdrawals"
+    id=mapped_column(Integer,primary_key=True,autoincrement=True)
+    user_id=mapped_column(String,index=True,nullable=False)
+    recipient=mapped_column(String,nullable=False)
+    amount_lamports=mapped_column(Integer,nullable=False)
+    status=mapped_column(String,nullable=False,default="QUEUED")
+    tx_signature=mapped_column(String,nullable=True)
+    error=mapped_column(String,nullable=True)
+    created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+    updated_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),onupdate=lambda:datetime.now(timezone.utc))
 Base.metadata.create_all(engine)
 def _migrate_signal_history_outcomes():
     columns={"current_price":"FLOAT","return_percent":"FLOAT","outcome_status":"VARCHAR(40)"}
@@ -507,6 +518,20 @@ async def stripe_webhook(request:Request, stripe_signature:str|None=Header(defau
     return {"ok":True,"received":True}
 
 
+def _build_unsigned_spider_transfer(sender_address:str,recipient_address:str,lamports:int,blockhash:str)->str:
+    from solders.pubkey import Pubkey
+    from solders.hash import Hash
+    from solders.message import Message
+    from solders.system_program import TransferParams,transfer
+    from solders.transaction import Transaction
+    if lamports<=0: raise ValueError("Transfer amount must be positive.")
+    sender=Pubkey.from_string(sender_address)
+    recipient=Pubkey.from_string(recipient_address)
+    ix=transfer(TransferParams(from_pubkey=sender,to_pubkey=recipient,lamports=int(lamports)))
+    message=Message.new_with_blockhash([ix],sender,Hash.from_string(blockhash))
+    unsigned=Transaction.new_unsigned(message)
+    return base64.b64encode(bytes(unsigned)).decode("ascii")
+
 def _privy_request(method:str,path:str,payload:dict|None=None,idempotency_key:str|None=None):
     app_id=os.getenv("PRIVY_APP_ID","").strip()
     app_secret=os.getenv("PRIVY_APP_SECRET","").strip()
@@ -560,6 +585,76 @@ def create_spider_wallet(payload:dict=Body(...),identity:dict=Depends(current_us
             if existing: return {"ok":True,"wallet":{"address":existing.public_address,"status":existing.status},"created":False}
             raise HTTPException(409,"Spider Wallet was created externally but could not be linked. Contact support before retrying.")
         return {"ok":True,"wallet":{"address":address,"status":"ACTIVE"},"created":True}
+
+@app.post("/me/spider-wallet/withdraw")
+def withdraw_from_spider_wallet(payload:dict=Body(...),identity:dict=Depends(current_user)):
+    if payload.get("confirm") is not True:
+        raise HTTPException(400,"Explicit withdrawal confirmation is required.")
+    recipient=str(payload.get("recipient") or "").strip()
+    if not re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{32,44}",recipient):
+        raise HTTPException(400,"Enter a valid Solana destination address.")
+    try:
+        amount=Decimal(str(payload.get("amount_sol")))
+        if not amount.is_finite() or amount<=0 or amount.as_tuple().exponent < -9:
+            raise ValueError()
+        lamports=int(amount*Decimal(1_000_000_000))
+    except Exception:
+        raise HTTPException(400,"Enter a positive SOL amount with no more than 9 decimal places.")
+    with Session(engine) as db:
+        wallet=db.get(SpiderWallet,identity["id"])
+        if not wallet or wallet.status!="ACTIVE":
+            raise HTTPException(404,"No active Spider Wallet is linked to this account.")
+        balance=int((_solana_rpc("getBalance",[wallet.public_address,{"commitment":"confirmed"}]) or {}).get("value",0))
+        reserve=20_000_000
+        if lamports<=0 or balance<lamports+reserve:
+            raise HTTPException(409,"Insufficient Spider Wallet SOL balance after the network-fee reserve.")
+        latest=_solana_rpc("getLatestBlockhash",[{"commitment":"confirmed"}])
+        blockhash=latest["value"]["blockhash"]
+        transaction_b64=_build_unsigned_spider_transfer(wallet.public_address,recipient,lamports,blockhash)
+        withdrawal=SpiderWithdrawal(user_id=identity["id"],recipient=recipient,amount_lamports=lamports,status="QUEUED")
+        db.add(withdrawal)
+        db.commit()
+        withdrawal_id=withdrawal.id
+        try:
+            ref="huntx-withdraw-"+uuid.uuid4().hex[:32]
+            result=_privy_request("POST","/v1/wallets/"+wallet.provider_wallet_id+"/rpc",{
+                "method":"signAndSendTransaction","caip2":"solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+                "reference_id":ref,"params":{"transaction":transaction_b64,"encoding":"base64"}
+            },"huntx-withdraw-"+str(withdrawal_id))
+            data=result.get("data") or {}
+            signature=str(data.get("signature") or data.get("hash") or data.get("transaction_hash") or "")
+            if not signature: raise RuntimeError("Wallet provider did not return a transaction signature.")
+            withdrawal.status="SUBMITTED"
+            withdrawal.tx_signature=signature
+            db.commit()
+        except Exception as exc:
+            withdrawal.status="FAILED"
+            withdrawal.error=str(exc)[:500]
+            db.commit()
+            raise HTTPException(502,"Spider Wallet withdrawal was not submitted: "+str(exc)[:160])
+        signature=withdrawal.tx_signature
+        db.expunge(withdrawal)
+    confirmed=False
+    for _ in range(15):
+        status=(_solana_rpc("getSignatureStatuses",[[signature],{"searchTransactionHistory":True}]) or {}).get("value") or []
+        item=status[0] if status else None
+        if item and item.get("err") is not None:
+            with Session(engine) as db:
+                row=db.get(SpiderWithdrawal,withdrawal_id)
+                row.status="FAILED"
+                row.error=str(item["err"])[:500]
+                db.commit()
+            raise HTTPException(502,"Spider Wallet withdrawal failed on-chain.")
+        if item and item.get("confirmationStatus") in ("confirmed","finalized"):
+            confirmed=True
+            break
+        time.sleep(2)
+    with Session(engine) as db:
+        row=db.get(SpiderWithdrawal,withdrawal_id)
+        row.status="CONFIRMED" if confirmed else "SUBMITTED_UNCONFIRMED"
+        db.commit()
+    return {"ok":True,"status":"CONFIRMED" if confirmed else "SUBMITTED_UNCONFIRMED","signature":signature,
+            "recipient":recipient,"amount_sol":str(amount),"message":"A submitted withdrawal is not safe to retry unless its signature is checked on-chain."}
 
 @app.put("/me/spider-wallet/automation")
 def configure_spider_automation(payload:dict=Body(...),identity:dict=Depends(current_user)):
