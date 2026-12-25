@@ -22,7 +22,9 @@ jobs:
       - name: Apply completion patch
         run: |
           set -euo pipefail
-          cat scripts/huntx-patch/part-*.txt | base64 -d | gunzip > /tmp/huntx-completion.patch
+          ls -l scripts/huntx-patch/
+          cat scripts/huntx-patch/part-*.txt | gunzip > /tmp/huntx-completion.patch
+          wc -c /tmp/huntx-completion.patch
           git apply --check /tmp/huntx-completion.patch
           git apply /tmp/huntx-completion.patch
           rm -rf scripts/huntx-patch .github/workflows/apply-huntx-completion.yml
