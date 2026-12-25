@@ -309,7 +309,7 @@ function AppContent(){
    ]);
  }
  async function configureSpiderAutomation(enabled){
-   if(!authToken||!paid||!spiderWallet){setSpiderWalletStatus("CREATE YOUR SPIDER WALLET AND SIGN IN TO PREMIUM FIRST.");return;}
+   if(!authToken||!spiderWallet|| (enabled&&!paid)){setSpiderWalletStatus("CREATE YOUR SPIDER WALLET; PREMIUM IS REQUIRED ONLY TO ENABLE AUTOMATION.");return;}
    setSpiderWalletBusy(true);setSpiderWalletStatus(enabled?"REQUESTING AUTONOMOUS TRADING ENABLE…":"PAUSING SPIDER WALLET…");
    try{
      const endpoint=enabled?"/me/spider-wallet/automation":"/me/spider-wallet/pause";
