@@ -1,0 +1,276 @@
+"""HUNTX Spider Wallet background executor.
+
+Runs as a single Render background worker. Wallet keys remain in Privy's managed
+wallet infrastructure; this process only holds server API credentials.
+"""
+import base64
+import hashlib
+import json
+import logging
+import os
+import time
+from datetime import datetime, timezone
+from decimal import Decimal, ROUND_DOWN
+from urllib.request import Request, urlopen
+
+from sqlalchemy.orm import Session
+
+from app.crawler import live_technical_signals
+from app.main import (
+    BillingSubscription, SpiderAutomation, SpiderExecution, SpiderWallet,
+    TradeRecord, User, Session as DbSession, engine, entitlement, _risk_guard,
+    _sol_usd_price, _solana_rpc, _json_request, SOL_MINT, JUPITER_SWAP_V2,
+)
+
+logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
+log=logging.getLogger("huntx.spider")
+POLL_SECONDS=max(20,int(os.getenv("SPIDER_POLL_SECONDS","60")))
+MIN_LIQUIDITY_USD=float(os.getenv("SPIDER_MIN_LIQUIDITY_USD","50000"))
+MIN_VOLUME_24H=float(os.getenv("SPIDER_MIN_VOLUME_24H","50000"))
+RESERVE_LAMPORTS=20_000_000
+SOLANA_CAIP2="solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
+
+
+def _privy_rpc(wallet_id, transaction_b64, reference_id):
+    app_id=os.getenv("PRIVY_APP_ID","").strip()
+    app_secret=os.getenv("PRIVY_APP_SECRET","").strip()
+    if not app_id or not app_secret:
+        raise RuntimeError("Privy server wallet credentials are not configured")
+    auth=base64.b64encode((app_id+":"+app_secret).encode()).decode()
+    payload={
+        "method":"signAndSendTransaction",
+        "caip2":SOLANA_CAIP2,
+        "reference_id":reference_id[:64],
+        "params":{"transaction":transaction_b64,"encoding":"base64"},
+    }
+    req=Request(
+        "https://api.privy.io/v1/wallets/"+wallet_id+"/rpc",
+        data=json.dumps(payload).encode(),
+        headers={"Authorization":"Basic "+auth,"privy-app-id":app_id,
+                 "Content-Type":"application/json","Accept":"application/json"},
+        method="POST",
+    )
+    with urlopen(req,timeout=40) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def _wait_for_confirmation(signature, attempts=18, delay=2):
+    for _ in range(attempts):
+        result=_solana_rpc("getSignatureStatuses",[[signature],{"searchTransactionHistory":True}])
+        values=(result or {}).get("value") or []
+        status=values[0] if values else None
+        if status:
+            if status.get("err") is not None:
+                raise RuntimeError("Solana transaction failed on-chain: "+str(status["err"])[:160])
+            if status.get("confirmationStatus") in ("confirmed","finalized"):
+                return status
+        time.sleep(delay)
+    raise RuntimeError("Transaction was submitted but did not reach confirmed status before the worker timeout")
+
+
+def _token_delta(tx, wallet_address, mint):
+    meta=(tx or {}).get("meta") or {}
+    def amount(rows):
+        total=Decimal("0")
+        for row in rows or []:
+            if row.get("owner")==wallet_address and row.get("mint")==mint:
+                info=row.get("uiTokenAmount") or {}
+                try: total+=Decimal(str(info.get("uiAmountString") or "0"))
+                except Exception: pass
+        return total
+    return amount(meta.get("postTokenBalances"))-amount(meta.get("preTokenBalances"))
+
+
+def _record_confirmed_trade(user_id, wallet_address, signal, side, signature, amount_usd, tx):
+    now=datetime.now(timezone.utc)
+    price=float(signal.get("priceUsd") or 0)
+    delta=_token_delta(tx,wallet_address,str(signal.get("tokenAddress") or ""))
+    with DbSession(engine) as db:
+        if side=="BUY":
+            if delta<=0:
+                raise RuntimeError("Confirmed BUY did not produce a positive token balance delta")
+            db.add(TradeRecord(
+                user_id=user_id,external_id=signature,symbol=str(signal.get("symbol") or "TOKEN"),
+                name=signal.get("name"),logo=signal.get("logo"),chain_id="solana",
+                token_address=signal.get("tokenAddress"),pool_address=signal.get("poolAddress"),
+                side="BUY",status="OPEN",entry_price=price,quantity=float(delta),
+                tx_signature=signature,opened_at=now,
+            ))
+        else:
+            if delta>=0:
+                raise RuntimeError("Confirmed SELL did not reduce the token balance")
+            open_rows=db.query(TradeRecord).filter_by(
+                user_id=user_id,token_address=signal.get("tokenAddress"),status="OPEN"
+            ).all()
+            if not open_rows:
+                raise RuntimeError("No tracked open position exists for this EXIT signal")
+            remaining_sold=abs(delta)
+            for row in open_rows:
+                if remaining_sold<=0: break
+                row_quantity=Decimal(str(row.quantity or 0))
+                close_qty=min(row_quantity,remaining_sold)
+                fraction=float(close_qty/row_quantity) if row_quantity else 1.0
+                row.status="CLOSED"
+                row.exit_price=price
+                row.pnl_usd=(price-float(row.entry_price or 0))*float(close_qty)
+                row.quantity=float(close_qty)
+                row.tx_signature=signature
+                row.closed_at=now
+                remaining_sold-=close_qty
+        db.commit()
+
+
+def _execute_signal(user_id, wallet, signal, policy):
+    mint=str(signal.get("tokenAddress") or "")
+    if not mint or signal.get("chainId")!="solana" or signal.get("riskFlags"):
+        return "SKIPPED"
+    side="BUY" if signal.get("setup")=="LONG_SETUP" else "SELL"
+    signal_id=":".join([str(signal.get("id")),str(signal.get("timeframe")),str(signal.get("candleTime")),side])
+    with DbSession(engine) as db:
+        existing=db.query(SpiderExecution).filter_by(user_id=user_id,signal_id=signal_id).first()
+        if existing:
+            return "DUPLICATE"
+        execution=SpiderExecution(
+            user_id=user_id,signal_id=signal_id,wallet_address=wallet.public_address,
+            token_mint=mint,symbol=str(signal.get("symbol") or "TOKEN"),side=side,
+            status="QUEUED",amount_usd=float(policy.max_trade_usd if side=="BUY" else 0),
+        )
+        db.add(execution)
+        try: db.commit()
+        except Exception:
+            db.rollback()
+            return "DUPLICATE"
+        execution_id=execution.id
+
+    try:
+        if side=="BUY":
+            with DbSession(engine) as db:
+                _,guard=_risk_guard(db,user_id,float(policy.max_trade_usd))
+                if not guard["allowed"]:
+                    raise RuntimeError("Risk guard blocked entry: "+",".join(guard["reasons"]))
+            sol_price=_sol_usd_price()
+            lamports=int((Decimal(str(policy.max_trade_usd))/Decimal(str(sol_price))*Decimal(1_000_000_000)).to_integral_value(rounding=ROUND_DOWN))
+            balance=int((_solana_rpc("getBalance",[wallet.public_address,{"commitment":"confirmed"}]) or {}).get("value",0))
+            if lamports<=0 or balance<lamports+RESERVE_LAMPORTS:
+                raise RuntimeError("Spider Wallet does not have enough SOL for this order and reserve")
+            params={"inputMint":SOL_MINT,"outputMint":mint,"amount":str(lamports),"taker":wallet.public_address}
+        else:
+            pair=_json_request("https://api.dexscreener.com/tokens/v1/solana/"+mint,timeout=12)
+            supply=_solana_rpc("getTokenSupply",[mint,{"commitment":"confirmed"}])
+            decimals=int(supply["value"]["decimals"])
+            accounts=_solana_rpc("getTokenAccountsByOwner",[wallet.public_address,{"mint":mint},{"encoding":"jsonParsed","commitment":"confirmed"}])
+            raw=sum(int(x["account"]["data"]["parsed"]["info"]["tokenAmount"].get("amount") or "0") for x in (accounts or {}).get("value",[]))
+            if raw<=0: raise RuntimeError("No Spider Wallet token balance to sell")
+            params={"inputMint":mint,"outputMint":SOL_MINT,"amount":str(raw),"taker":wallet.public_address}
+
+        headers={"x-api-key":os.getenv("JUPITER_API_KEY","")}
+        headers={k:v for k,v in headers.items() if v}
+        order=_json_request(JUPITER_SWAP_V2+"/order?"+__import__("urllib.parse").parse.urlencode(params),headers=headers,timeout=30)
+        if not order.get("transaction") or not order.get("requestId"):
+            raise RuntimeError("Jupiter returned no executable swap route")
+        with DbSession(engine) as db:
+            row=db.get(SpiderExecution,execution_id)
+            row.status="ORDERED"
+            db.commit()
+        ref="huntx-"+hashlib.sha256((user_id+signal_id).encode()).hexdigest()[:40]
+        signed=_privy_rpc(wallet.provider_wallet_id,order["transaction"],ref)
+        data=signed.get("data") or {}
+        signature=str(data.get("signature") or data.get("hash") or data.get("transaction_hash") or "")
+        if not signature:
+            raise RuntimeError("Privy did not return a transaction signature")
+        with DbSession(engine) as db:
+            row=db.get(SpiderExecution,execution_id)
+            row.status="SUBMITTED"
+            row.tx_signature=signature
+            db.commit()
+        _wait_for_confirmation(signature)
+        tx=_solana_rpc("getTransaction",[signature,{"encoding":"jsonParsed","commitment":"confirmed","maxSupportedTransactionVersion":0}])
+        if not tx or not tx.get("meta") or tx["meta"].get("err") is not None:
+            raise RuntimeError("Confirmed transaction metadata is unavailable or reports an error")
+        _record_confirmed_trade(user_id,wallet.public_address,signal,side,signature,
+                                float(policy.max_trade_usd if side=="BUY" else 0),tx)
+        with DbSession(engine) as db:
+            row=db.get(SpiderExecution,execution_id)
+            row.status="CONFIRMED"
+            row.updated_at=datetime.now(timezone.utc)
+            db.commit()
+        return "CONFIRMED"
+    except Exception as exc:
+        with DbSession(engine) as db:
+            row=db.get(SpiderExecution,execution_id)
+            if row:
+                row.status="FAILED"
+                row.error=str(exc)[:500]
+                row.updated_at=datetime.now(timezone.utc)
+                db.commit()
+        raise
+
+
+def run_once():
+    with DbSession(engine) as db:
+        rows=db.query(SpiderAutomation,SpiderWallet).join(
+            SpiderWallet,SpiderWallet.user_id==SpiderAutomation.user_id
+        ).filter(SpiderAutomation.enabled.is_(True),SpiderWallet.status=="ACTIVE").all()
+        targets=[(a.user_id,a.timeframe) for a,w in rows]
+    if not targets:
+        return
+    by_timeframe={}
+    for _,timeframe in targets:
+        if timeframe not in by_timeframe:
+            by_timeframe[timeframe]=live_technical_signals(
+                limit=30,timeframe=timeframe,min_liquidity_usd=MIN_LIQUIDITY_USD,
+                min_volume_24h=MIN_VOLUME_24H,premium_user="spider-worker"
+            )
+    for user_id,timeframe in targets:
+        with DbSession(engine) as db:
+            user=db.get(User,user_id)
+            automation=db.get(SpiderAutomation,user_id)
+            wallet=db.get(SpiderWallet,user_id)
+            if not user or not automation or not automation.enabled or not wallet:
+                continue
+            if not entitlement(user)["premium_access"]:
+                automation.enabled=False
+                automation.last_error="Premium subscription inactive; automation paused."
+                db.commit()
+                continue
+            policy=db.get(__import__("app.main",fromlist=["RiskPolicy"]).RiskPolicy,user_id)
+            if not policy:
+                automation.last_error="Risk settings are not configured."
+                db.commit()
+                continue
+            automation.last_scan_at=datetime.now(timezone.utc)
+            automation.last_error=None
+            db.commit()
+            detached_wallet=wallet
+            detached_policy=policy
+        signals=(by_timeframe.get(timeframe) or {}).get("signals") or []
+        for signal in signals:
+            if signal.get("setup") not in ("LONG_SETUP","EXIT_SETUP"):
+                continue
+            if float(signal.get("liquidityUsd") or 0)<MIN_LIQUIDITY_USD or float(signal.get("volume24h") or 0)<MIN_VOLUME_24H:
+                continue
+            try:
+                _execute_signal(user_id,detached_wallet,signal,detached_policy)
+            except Exception as exc:
+                log.warning("Spider execution blocked for %s: %s",user_id,str(exc)[:220])
+                with DbSession(engine) as db:
+                    automation=db.get(SpiderAutomation,user_id)
+                    if automation:
+                        automation.last_error=str(exc)[:500]
+                        db.commit()
+
+
+def main():
+    if os.getenv("SPIDER_WORKER_ENABLED","").lower()!="true":
+        log.warning("SPIDER_WORKER_ENABLED is not true; worker will remain idle.")
+    while True:
+        try:
+            if os.getenv("SPIDER_WORKER_ENABLED","").lower()=="true":
+                run_once()
+        except Exception:
+            log.exception("Spider worker iteration failed")
+        time.sleep(POLL_SECONDS)
+
+
+if __name__=="__main__":
+    main()
