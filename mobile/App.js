@@ -282,6 +282,7 @@ function AppContent(){
    }catch(error){setSpiderWalletStatus(String(error.message||"Spider Wallet status unavailable."));}
  }
  async function createSpiderWallet(){
+   if(TEST_MODE){setSpiderWalletStatus("TEST APK · LIVE WALLET CREATION IS DISABLED. Use a buyer-configured production build for real-money wallet actions.");return;}
    if(!authToken||!paid||!spiderWalletConsent){setSpiderWalletStatus("PREMIUM SIGN-IN AND EXPLICIT MANAGED-WALLET CONSENT ARE REQUIRED.");return;}
    setSpiderWalletBusy(true);setSpiderWalletStatus("CREATING YOUR SEPARATE SPIDER WALLET…");
    try{
@@ -293,6 +294,7 @@ function AppContent(){
    finally{setSpiderWalletBusy(false);}
  }
  async function submitSpiderWithdrawal(){
+   if(TEST_MODE){setSpiderWalletStatus("TEST APK · LIVE WITHDRAWALS ARE DISABLED.");return;}
    if(!authToken||!spiderWallet||!withdrawRecipient.trim()||!withdrawAmount.trim()){setSpiderWalletStatus("ENTER A DESTINATION ADDRESS AND WITHDRAWAL AMOUNT.");return;}
    Alert.alert("Confirm Spider Wallet withdrawal","Send "+withdrawAmount+" SOL from your separate Spider Wallet to:\n"+withdrawRecipient+"\n\nOnly continue if you control this destination address.",[
      {text:"CANCEL",style:"cancel"},
@@ -309,6 +311,7 @@ function AppContent(){
    ]);
  }
  async function configureSpiderAutomation(enabled){
+   if(TEST_MODE&&enabled){setSpiderWalletStatus("TEST APK · LIVE AUTOMATIC TRADING IS DISABLED. Use a buyer-configured production build after provider and signing-policy verification.");return;}
    if(!authToken||!spiderWallet|| (enabled&&!paid)){setSpiderWalletStatus("CREATE YOUR SPIDER WALLET; PREMIUM IS REQUIRED ONLY TO ENABLE AUTOMATION.");return;}
    setSpiderWalletBusy(true);setSpiderWalletStatus(enabled?"REQUESTING AUTONOMOUS TRADING ENABLE…":"PAUSING SPIDER WALLET…");
    try{
