@@ -50,6 +50,10 @@ Preserve the original spider crawler. Do not replace it with a new visualization
 - Push worker shares the background worker process and remains disabled until `PUSH_WORKER_ENABLED=true`.
 - Buyer must create/configure an EAS project, APNs/FCM credentials and Expo access token as needed, then test physical devices.
 
+### X search
+- In-app X search route is present and reads `X_BEARER_TOKEN` from the backend environment.
+- Buyer must obtain authorized X API access and configure the bearer token in Render. Without it, the endpoint intentionally returns an integration-not-configured response.
+
 ### HUNTX AI assistant
 - Separate mobile assistant page with Command, Sentinel and Analyst personas.
 - Orb/face display modes.
