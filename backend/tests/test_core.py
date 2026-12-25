@@ -8,7 +8,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.crawler import _pair_token, _normalise_profile, _score_token
-from app.main import Base, RiskPolicy, TradeIntent, TradeRecord, _risk_guard, _trial_due_slots, _high_priority_trial_signals, _stripe_signature_ok, app, health
+from app.main import Base, RiskPolicy, TradeIntent, TradeRecord, User, entitlement, _risk_guard, _trial_due_slots, _high_priority_trial_signals, _stripe_signature_ok, app, health
 
 
 class CrawlerCoreTests(unittest.TestCase):
@@ -78,6 +78,7 @@ class ApiSmokeTests(unittest.TestCase):
             ("GET", "/me/entitlements"),
             ("POST", "/me/billing/checkout"),
             ("GET", "/me/billing/status"),
+            ("POST", "/me/billing/portal"),
             ("POST", "/webhooks/stripe"),
             ("GET", "/me/trial/recommendations"),
             ("GET", "/me/risk-settings"),
@@ -217,6 +218,15 @@ class ApiSmokeTests(unittest.TestCase):
             self.assertIn("DAILY_PROFIT_TARGET_REACHED", profit_guard["reasons"])
         test_engine.dispose()
 
+
+
+    def test_entitlement_handles_naive_database_timestamps(self):
+        user=User(id="naive-user",email="naive@example.test",
+                  trial_started_at=datetime.now()-timedelta(days=20),
+                  paid_until=datetime.now()+timedelta(days=2))
+        result=entitlement(user)
+        self.assertTrue(result["paid"])
+        self.assertFalse(result["trial_active"])
 
     def test_stripe_webhook_signature_accepts_valid_payload_and_rejects_tampering(self):
         payload=b'{"id":"evt_test","type":"invoice.paid"}'
