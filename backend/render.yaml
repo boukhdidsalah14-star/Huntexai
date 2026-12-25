@@ -50,7 +50,7 @@ services:
       # Unattended trading. Leave unset until the Turnkey policy is reviewed and you approve a live test.
       - key: AUTO_TRADING_ENABLED
         sync: false
-      - key: AUTO_TRADING_ALLOWED_USER_IDS
+      - key: AUTO_TRADING_WALLETS
         sync: false
       - key: TURNKEY_API_PUBLIC_KEY
         sync: false

@@ -32,6 +32,6 @@ Transfer: GitHub repository, Render, Neon, Expo/EAS, Google Play and Apple accou
 The buyer then: creates new provider keys (seller revokes the old ones), replaces fee and payment wallets, clears `HUNTX_OWNER_USER_IDS`, rotates `CRON_SECRET` and database credentials, and updates the API and auth URLs in `mobile/App.js` if the hosts change. The repository is currently public; make it private before sale if the code is part of what is sold.
 
 ## 6. What must not be claimed
-- Unattended auto trading (`AUTO_TRADING_DECISION.md`).
+- Unattended auto trading as verified or available (`AUTO_TRADING_DECISION.md`): built, never run with a real provider.
 - Live-money, real-device or store approval results that have not been run.
 - Guaranteed or predicted returns from signals.

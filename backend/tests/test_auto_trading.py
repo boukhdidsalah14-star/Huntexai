@@ -22,7 +22,7 @@ from test_trade_fee_recording import FlowCase, ME, MINT
 
 ORG = "11111111-2222-3333-4444-555555555555"
 KEY = ec.generate_private_key(ec.SECP256R1())
-ENV = {"AUTO_TRADING_ENABLED": "true", "AUTO_TRADING_ALLOWED_USER_IDS": "fee-user",
+ENV = {"AUTO_TRADING_ENABLED": "true", 
        "TURNKEY_API_PRIVATE_KEY": format(KEY.private_numbers().private_value, "064x"),
        "TURNKEY_API_PUBLIC_KEY": KEY.public_key().public_bytes(Encoding.X962, PublicFormat.CompressedPoint).hex()}
 LIMITS = {"max_trade_usd": 100, "daily_spend_limit_usd": 150, "max_open_positions": 2, "max_slippage_bps": 500,
@@ -56,7 +56,8 @@ class WorkerTests(FlowCase):
         self.facts = {"mint_authority_active": False, "freeze_authority_active": False, "top10_holder_percent": 20.0,
                       "liquidity_usd": 50000}
         self.signatures = 0
-        extra = [mock.patch.object(tr, "engine", self.engine), mock.patch.dict(os.environ, ENV),
+        extra = [mock.patch.object(tr, "engine", self.engine),
+                 mock.patch.dict(os.environ, {**ENV, "AUTO_TRADING_WALLETS": f"fee-user={ORG}={self.address}"}),
                  mock.patch.object(m, "_dex_pair", lambda mint: {"priceUsd": self.price, "liquidity": {"usd": 50000},
                                                                  "baseToken": {"address": self.base}}),
                  mock.patch.object(ext, "_facts_for", lambda mint, pair: self.facts),
@@ -163,6 +164,77 @@ class WorkerTests(FlowCase):
         with self.assertRaises(HTTPException) as caught:
             tr.auto_link_wallet({"organization_id": ORG, "wallet_address": self.address}, {"id": "intruder"})
         self.assertEqual(caught.exception.status_code, 503)
+
+    def job(self):
+        with Session(self.engine) as db:
+            return db.query(tr.AutoJob).order_by(tr.AutoJob.id.desc()).first()
+
+    def edit_job(self, **values):
+        with Session(self.engine) as db:
+            db.query(tr.AutoJob).update(values)
+            db.commit()
+
+    def test_only_the_assigned_wallet_can_be_linked(self):
+        with self.assertRaises(HTTPException) as caught:
+            tr.auto_link_wallet({"organization_id": ORG, "wallet_address": MINT}, ME)
+        self.assertEqual(caught.exception.status_code, 403)
+        with mock.patch.dict(os.environ, {"AUTO_TRADING_WALLETS": f"fee-user={ORG}={self.address},other={ORG}={self.address}"}):
+            self.assertIsNone(tr._bound_wallet("fee-user"))
+
+    def test_a_failing_stop_loss_is_retried_after_a_wait_forever(self):
+        worker.run_once()
+        self.price = 0.000001
+        worker.enqueue_exits("fee-user")
+        self.edit_job(status="FAILED", attempts=50)
+        worker.enqueue_exits("fee-user")
+        self.assertEqual(self.job().status, "FAILED")
+        self.edit_job(updated_at=datetime.now(timezone.utc) - timedelta(minutes=16))
+        worker.enqueue_exits("fee-user")
+        self.assertEqual(self.job().status, "QUEUED")
+
+    def test_a_queued_buy_obeys_the_limits_at_signing_time(self):
+        job = self.plan()[0]
+        tr.auto_config({"max_trade_usd": 1}, ME)
+        worker.run_job(job)
+        self.assertEqual((self.jobs(), self.signatures), ([("BUY", "FAILED")], 0))
+
+    def test_an_old_queued_buy_is_dropped(self):
+        job = self.plan()[0]
+        self.edit_job(created_at=datetime.now(timezone.utc) - timedelta(minutes=6))
+        worker.run_job(job)
+        self.assertEqual(self.signatures, 0)
+
+    def test_expiry_is_reported_not_hidden(self):
+        with Session(self.engine) as db:
+            db.query(tr.TradingAuthorization).update({"expires_at": datetime.now(timezone.utc) - timedelta(seconds=1)})
+            db.commit()
+        self.assertEqual(tr.auto_get(ME)["status"], "EXPIRED")
+        worker.expire_sessions()
+        self.assertEqual(tr.auto_get(ME)["status"], "EXPIRED")
+        tr.auto_revoke(ME)
+
+    def test_take_profit_can_be_removed(self):
+        tr.auto_config({"take_profit_pct": None}, ME)
+        self.assertIsNone(tr.auto_get(ME)["config"]["take_profit_pct"])
+
+    def test_a_sale_from_another_wallet_leaves_the_position_open(self):
+        worker.run_once()
+        with Session(self.engine) as db:
+            db.query(m.TradeIntent).update({"wallet_address": "a-different-wallet"})
+            db.commit()
+        order = self.order("SELL")
+        signed = self.sign(order)
+        self.onchain = self.chain_tx(signed, "SELL")
+        self.submit(order, signed)
+        with Session(self.engine) as db:
+            self.assertEqual(db.query(m.TradeRecord).filter_by(side="BUY").one().status, "OPEN")
+
+    def test_automation_slippage_caps_the_order(self):
+        urls = []
+        with mock.patch.object(m, "_json_request", lambda url, *a, **k: urls.append(url) or self.jupiter(url)):
+            tr.auto_config({"max_slippage_bps": 50}, ME)
+            worker.run_once()
+        self.assertIn("slippageBps=50", urls[0])
 
     def test_revoke_unlinks_the_wallet(self):
         tr.auto_revoke(ME)

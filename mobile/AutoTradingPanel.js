@@ -39,7 +39,7 @@ export default function AutoTradingPanel({api,authToken,paid,onConfirmIdentity})
   const body={};
   for(const [key,label] of LIMITS){
    const text=String(form[key]||"").trim();
-   if(!text)continue;
+   if(!text){if(key==="take_profit_pct"||key==="min_score")body[key]=null;continue}
    const value=Number(text);
    if(!Number.isFinite(value)||value<=0){setStatus(label+": enter a positive number.");return}
    body[key]=key==="max_slippage_bps"?Math.round(value*100):key==="max_open_positions"?Math.floor(value):value;
@@ -57,7 +57,7 @@ export default function AutoTradingPanel({api,authToken,paid,onConfirmIdentity})
   {!!status&&<Pressable style={p.secondary} onPress={load}><Text style={p.secondaryText}>RETRY</Text></Pressable>}
  </View>;
  const running=data.engine_enabled&&data.status==="ACTIVE";
- const headline=running?"ACTIVE":data.status==="PAUSED"?"PAUSED":data.status==="ACTIVE"?"NOT RUNNING":"OFF";
+ const headline=running?"ACTIVE":data.status==="PAUSED"?"PAUSED":data.status==="EXPIRED"?"EXPIRED":data.status==="ACTIVE"?"NOT RUNNING":"OFF";
  const action=(label,onPress,style=p.button,textStyle=p.buttonText,disabled=false)=>
   <Pressable disabled={busy||disabled} onPress={onPress} style={[style,(busy||disabled)&&p.disabled]}><Text style={textStyle}>{label}</Text></Pressable>;
  return <View>
@@ -67,6 +67,8 @@ export default function AutoTradingPanel({api,authToken,paid,onConfirmIdentity})
    <Text style={p.muted}>{data.notice}</Text>
    {data.status==="ACTIVE"&&!data.engine_enabled&&<Text style={p.warn}>Your authorisation is saved, but the server cannot execute right now. No automatic orders are being placed.</Text>}
    {data.status==="ACTIVE"&&!!data.expires_at&&<Text style={p.muted}>Authorisation ends {new Date(data.expires_at).toLocaleString()}.</Text>}
+   {data.status==="EXPIRED"&&<Text style={p.warn}>Authorisation ended. Stop-loss and take-profit are not running. Open positions stay in your wallet until you sell them or activate again.</Text>}
+   {(data.status==="ACTIVE"||data.status==="PAUSED")&&<Text style={p.muted}>Pause, revoke and expiry stop every automatic order, including stop-loss sells.</Text>}
    {data.status==="ACTIVE"&&action("PAUSE",()=>run(()=>call("/pause","POST"),"Paused."),p.secondary,p.secondaryText)}
    {data.status==="PAUSED"&&action("RESUME",()=>guarded(()=>call("/resume","POST"),"Resumed."))}
    {(data.status==="ACTIVE"||data.status==="PAUSED"||!!data.linked_wallet)&&action("REVOKE ACCESS",()=>run(()=>call("/revoke","POST"),"Access revoked. Also remove the API user in Turnkey."),p.danger,p.dangerText)}

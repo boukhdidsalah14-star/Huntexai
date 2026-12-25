@@ -103,10 +103,21 @@ CFG_FIELDS = {"max_trade_usd": float, "daily_spend_limit_usd": float, "max_open_
 HEARTBEAT_MAX_AGE = timedelta(minutes=3)
 
 
+def _bound_wallet(user_id):
+    """(organization_id, wallet_address) the operator assigned to this account, or None.
+    AUTO_TRADING_WALLETS = "userId=organizationId=solanaAddress,..." and is the only source of ownership:
+    the server's signing user could otherwise be pointed at another customer's wallet."""
+    rows = [x.strip().split("=") for x in os.getenv("AUTO_TRADING_WALLETS", "").split(",") if x.strip()]
+    rows = [tuple(p.strip() for p in row) for row in rows if len(row) == 3]
+    mine = [row for row in rows if row[0] == user_id]
+    if len(mine) != 1 or sum(row[2] == mine[0][2] for row in rows) != 1:
+        return None
+    return mine[0][1], mine[0][2]
+
+
 def _auto_permitted(user_id):
-    """Operator switch, signer credentials and an explicit account allowlist. All three, or nothing."""
-    allowed = {x.strip() for x in os.getenv("AUTO_TRADING_ALLOWED_USER_IDS", "").split(",") if x.strip()}
-    return bool(user_id in allowed and os.getenv("AUTO_TRADING_ENABLED", "").strip().lower() == "true" and turnkey.configured())
+    """Operator switch, signer credentials and an operator-assigned wallet. All three, or nothing."""
+    return bool(_bound_wallet(user_id) and os.getenv("AUTO_TRADING_ENABLED", "").strip().lower() == "true" and turnkey.configured())
 
 
 def _worker_alive():
@@ -243,7 +254,10 @@ def auto_get(identity: dict = Depends(current_user)):
         wallet = db.get(AutoWallet, identity["id"])
         jobs = db.query(AutoJob).filter_by(user_id=identity["id"]).order_by(AutoJob.id.desc()).limit(20).all()
         enabled = _auto_enabled(identity["id"])
-        return {"engine_enabled": enabled, "status": a.status if a else "INACTIVE", "session_wallet": a.session_wallet if a else None,
+        status = a.status if a else "INACTIVE"
+        if status in ("ACTIVE", "PAUSED") and (not a.expires_at or _utc(a.expires_at) <= datetime.now(timezone.utc)):
+            status = "EXPIRED"
+        return {"engine_enabled": enabled, "status": status, "session_wallet": a.session_wallet if a else None,
                 "linked_wallet": wallet.wallet_address if wallet else None,
                 "expires_at": _utc(a.expires_at).isoformat() if a and a.expires_at else None,
                 "jobs": [{"id": j.id, "side": j.side, "mint": j.mint, "status": j.status, "detail": j.detail} for j in jobs],
@@ -264,6 +278,9 @@ def auto_config(payload: dict = Body(...), identity: dict = Depends(current_user
             if not math.isfinite(v) or v <= 0 or v > 1_000_000_000_000:
                 raise HTTPException(400, f"{k} must be a positive finite number.")
             updates[k] = v
+    for k in ("take_profit_pct", "min_score"):
+        if k in payload and payload[k] is None:
+            updates[k] = None
     mode = payload.get("mode")
     if mode is not None and mode not in ("EARLY_LAUNCH", "CONFIRMED_OPPORTUNITY"):
         raise HTTPException(400, "Invalid mode.")
@@ -291,6 +308,8 @@ def auto_link_wallet(payload: dict = Body(...), identity: dict = Depends(current
     wallet = str(payload.get("wallet_address") or "").strip()
     if not re.fullmatch(r"[0-9a-fA-F-]{36}", organization) or not ADDR.fullmatch(wallet):
         raise HTTPException(400, "Provide the Turnkey organization ID and the public Solana address. Never send a private key.")
+    if _bound_wallet(identity["id"]) != (organization, wallet):
+        raise HTTPException(403, "This wallet is not the one assigned to your account.")
     with Session(engine) as db:
         if db.query(AutoWallet).filter(AutoWallet.wallet_address == wallet, AutoWallet.user_id != identity["id"]).first():
             raise HTTPException(409, "This wallet is linked to another account.")
@@ -352,7 +371,7 @@ def auto_resume(identity: dict = Depends(current_user)):
 
 @router.post("/me/auto-trading/revoke")
 def auto_revoke(identity: dict = Depends(current_user)):
-    out = _set_status(identity["id"], ("ACTIVE", "PAUSED", "INACTIVE"), "REVOKED", "AUTO_REVOKED")
+    out = _set_status(identity["id"], ("ACTIVE", "PAUSED", "INACTIVE", "EXPIRED"), "REVOKED", "AUTO_REVOKED")
     with Session(engine) as db:
         a = db.get(TradingAuthorization, identity["id"])
         a.session_wallet = None

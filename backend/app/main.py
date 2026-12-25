@@ -725,6 +725,7 @@ def _solana_rpc(method,params):
 def _dex_pair(mint):
     data=_json_request("https://api.dexscreener.com/tokens/v1/solana/"+mint,timeout=12)
     pairs=data if isinstance(data,list) else []
+    pairs=[p for p in pairs if (p.get("baseToken") or {}).get("address")==mint]  # priceUsd is the base token's
     return max(pairs,key=lambda p:float((p.get("liquidity") or {}).get("usd") or 0),default=None)
 
 def _sol_usd_price():

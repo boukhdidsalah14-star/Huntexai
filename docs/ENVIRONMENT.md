@@ -50,3 +50,12 @@ Never paste provider secrets into chat, source files, mobile app configuration, 
 | `OPENAI_MODEL`, `OPENAI_MODEL_<PERSONA>`, `OPENAI_REASONING_EFFORT` | Choose the assistant model. Check the provider offers the default before launch. |
 | `ASSISTANT_TRIAL_DAILY_LIMIT` | Daily assistant messages for trial users (default 20). |
 | `MAX_REQUEST_BODY_BYTES`, `MAX_TRADING_BODY_BYTES` | Request size limits (defaults 1 MiB and 64 KiB). |
+
+## Auto trading (leave unset until approved)
+
+| Variable | Purpose |
+|---|---|
+| `AUTO_TRADING_ENABLED` | Operator switch. `true` to allow. |
+| `AUTO_TRADING_WALLETS` | `userId=organizationId=solanaAddress` entries. The only source of wallet ownership. |
+| `TURNKEY_API_PUBLIC_KEY`, `TURNKEY_API_PRIVATE_KEY` | Delegated API user's P-256 key. |
+| `AUTO_WORKER_INTERVAL_SEC` | Worker cycle, default 30, minimum 10. |

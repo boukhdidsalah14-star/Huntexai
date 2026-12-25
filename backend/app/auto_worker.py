@@ -25,7 +25,8 @@ from app.launch.scoring import evaluate
 log = logging.getLogger("huntx.auto")
 SIGNAL_MAX_AGE = timedelta(minutes=20)
 STUCK_AFTER = timedelta(minutes=5)
-MAX_SELL_ATTEMPTS = 3
+BUY_JOB_MAX_AGE = timedelta(minutes=5)
+MAX_RETRY_WAIT = timedelta(minutes=15)
 
 
 def _now():
@@ -47,9 +48,24 @@ def _active_users():
         for a in db.query(tr.TradingAuthorization).filter_by(status="ACTIVE").all():
             wallet = db.get(tr.AutoWallet, a.user_id)
             if (tr._auto_permitted(a.user_id) and wallet and wallet.wallet_address == a.session_wallet
+                    and tr._bound_wallet(a.user_id) == (wallet.organization_id, wallet.wallet_address)
                     and a.expires_at and tr._utc(a.expires_at) > _now()):
                 out.append(a.user_id)
     return out
+
+
+def expire_sessions():
+    """Ending an authorisation also ends stop-loss protection, so say so once."""
+    with Session(m.engine) as db:
+        ended = [a for a in db.query(tr.TradingAuthorization).filter(tr.TradingAuthorization.status.in_(["ACTIVE", "PAUSED"])).all()
+                 if not a.expires_at or tr._utc(a.expires_at) <= _now()]
+        users = [a.user_id for a in ended]
+        for a in ended:
+            a.status = "EXPIRED"
+        db.commit()
+    for user_id in users:
+        m._audit(user_id, "AUTO_EXPIRED", {})
+        m._notify_failure(user_id, "Automatic trading has expired. Stop-loss and take-profit are no longer running.")
 
 
 def _pair(mint):
@@ -113,8 +129,10 @@ def enqueue_exits(user_id):
         with Session(m.engine) as db:
             job = db.query(tr.AutoJob).filter_by(job_key=key).first()
             if job:
-                # A failed exit is retried a few times; a sale that may be in flight is never repeated.
-                if job.status == "FAILED" and job.attempts < MAX_SELL_ATTEMPTS:
+                # The position is still open. Retry with a growing wait, or sell what a partial fill left;
+                # a sale that may be in flight is never repeated.
+                wait = min(timedelta(seconds=30 * 2 ** min(job.attempts, 10)), MAX_RETRY_WAIT)
+                if job.status == "DONE" or (job.status == "FAILED" and _now() - tr._utc(job.updated_at) >= wait):
                     job.status, job.token_amount, job.updated_at = "QUEUED", quantity, _now()
                     db.commit()
                 continue
@@ -132,9 +150,6 @@ def enqueue_entries(user_id):
                                                     m.SignalHistory.created_at >= _now() - SIGNAL_MAX_AGE).all()]
         size, daily, slots, floor = auth.max_trade_usd, auth.daily_spend_limit_usd, auth.max_open_positions, auth.min_liquidity_usd
         mode, min_score = auth.mode, auth.min_score
-        slippage_ok = m._chain_slippage_bps(db, user_id, "solana") <= auth.max_slippage_bps
-    if not slippage_ok:
-        return
     midnight = _now().replace(hour=0, minute=0, second=0, microsecond=0)
     for signal_id, mint in signals:
         try:
@@ -161,6 +176,28 @@ def enqueue_entries(user_id):
             _add_job(db, job_key=f"{user_id}:BUY:{signal_id}", user_id=user_id, side="BUY", mint=mint, signal_id=signal_id, amount_usd=size)
 
 
+def _buy_block(user_id, job_id):
+    with Session(m.engine) as db:
+        job, auth = db.get(tr.AutoJob, job_id), db.get(tr.TradingAuthorization, user_id)
+        if _now() - tr._utc(job.created_at) > BUY_JOB_MAX_AGE:
+            return "The buy signal is too old."
+        midnight = _now().replace(hour=0, minute=0, second=0, microsecond=0)
+        others = db.query(tr.AutoJob).filter(tr.AutoJob.user_id == user_id, tr.AutoJob.side == "BUY", tr.AutoJob.id != job_id).all()
+        spent = sum(float(j.amount_usd or 0) for j in others if j.status in ("RUNNING", "SUBMITTED", "DONE") and tr._utc(j.created_at) >= midnight)
+        held = db.query(m.TradeRecord).filter_by(user_id=user_id, side="BUY", status="OPEN").count()
+        in_flight = sum(1 for j in others if j.status in ("RUNNING", "SUBMITTED"))
+        if job.amount_usd > auth.max_trade_usd or spent + job.amount_usd > auth.daily_spend_limit_usd or held + in_flight >= auth.max_open_positions:
+            return "Your current limits no longer allow this buy."
+        mint, mode, min_score, floor = job.mint, auth.mode, auth.min_score, auth.min_liquidity_usd
+    try:
+        price, liquidity = _price_and_liquidity(mint)
+        if price <= 0 or liquidity < floor:
+            return "Liquidity is below your minimum."
+        return _safety_block(mint, mode, min_score)
+    except Exception:
+        return "The token could not be re-verified."
+
+
 def _finish(job_id, status, detail=None, request_id=None):
     with Session(m.engine) as db:
         job = db.get(tr.AutoJob, job_id)
@@ -178,7 +215,7 @@ def run_job(job_id):
         if claimed != 1:
             return
         job = db.get(tr.AutoJob, job_id)
-        user_id, side, mint = job.user_id, job.side, job.mint
+        user_id, side, mint, attempts = job.user_id, job.side, job.mint, job.attempts
         payload = {"token_mint": mint, "side": side}
         payload.update({"amount_usd": job.amount_usd, "signal_id": job.signal_id} if side == "BUY" else {"token_amount": job.token_amount})
     if user_id not in _active_users():
@@ -188,6 +225,12 @@ def run_job(job_id):
         organization, address = wallet.organization_id, wallet.wallet_address
         if side == "SELL" and db.query(m.TradeIntent).filter_by(user_id=user_id, token_mint=mint, side="SELL", status="SUBMITTED").first():
             return _finish(job_id, "FAILED", "An earlier sale of this token is still awaiting finality.")
+    blocked = _buy_block(user_id, job_id) if side == "BUY" else None
+    if blocked:
+        return _finish(job_id, "FAILED", blocked)
+    with Session(m.engine) as db:
+        cap = db.get(tr.TradingAuthorization, user_id).max_slippage_bps
+    payload["max_slippage_bps"] = cap
     identity = {"id": user_id}
     request_id = None
     try:
@@ -210,7 +253,8 @@ def run_job(job_id):
             sol.cancel_trading_order({"request_id": request_id}, identity)
         _finish(job_id, "FAILED", detail)
         m._audit(user_id, "AUTO_ORDER_FAILED", {"job": job_id, "side": side, "error": detail[:200]})
-        m._notify_failure(user_id, f"Automatic {side.lower()} was not completed. Open HUNTX to review.")
+        if attempts in (1, 3) or attempts % 12 == 0:  # do not send one alert per retry
+            m._notify_failure(user_id, f"Automatic {side.lower()} was not completed. Open HUNTX to review.")
         return
     pending = bool((result.get("record") or {}).get("pending"))
     _finish(job_id, "SUBMITTED" if pending else "DONE")
@@ -241,6 +285,7 @@ def settle():
 def run_once():
     beat()
     settle()
+    expire_sessions()
     for user_id in _active_users():
         try:
             enqueue_exits(user_id)
