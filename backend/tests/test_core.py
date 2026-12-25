@@ -9,8 +9,13 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.crawler import _pair_token, _normalise_profile, _score_token
-from app.main import Base, RiskPolicy, TradeIntent, TradeRecord, User, entitlement, _risk_guard, _trial_due_slots, _high_priority_trial_signals, _stripe_signature_ok, app, health
+from app.main import Base, RiskPolicy, TradeIntent, TradeRecord, User, entitlement, _risk_guard, _trial_due_slots, _high_priority_trial_signals, _stripe_signature_ok, _build_unsigned_spider_transfer, app, health
 from app.spider_worker import _token_delta
+from solders.hash import Hash
+from solders.keypair import Keypair
+from solders.pubkey import Pubkey
+from solders.transaction import Transaction
+import base64
 
 
 class CrawlerCoreTests(unittest.TestCase):
@@ -83,6 +88,7 @@ class ApiSmokeTests(unittest.TestCase):
             ("POST", "/me/billing/portal"),
             ("GET", "/me/spider-wallet"),
             ("POST", "/me/spider-wallet/create"),
+            ("POST", "/me/spider-wallet/withdraw"),
             ("PUT", "/me/spider-wallet/automation"),
             ("POST", "/me/spider-wallet/pause"),
             ("POST", "/me/push/register"),
@@ -229,6 +235,23 @@ class ApiSmokeTests(unittest.TestCase):
 
 
 
+
+
+    def test_spider_withdrawal_transaction_contains_only_expected_system_transfer(self):
+        sender=str(Keypair().pubkey())
+        recipient=str(Keypair().pubkey())
+        lamports=123456789
+        encoded=_build_unsigned_spider_transfer(sender,recipient,lamports,str(Hash.default()))
+        transaction=Transaction.from_bytes(base64.b64decode(encoded))
+        message=transaction.message
+        self.assertEqual(str(message.account_keys[0]),sender)
+        self.assertEqual(len(message.instructions),1)
+        instruction=message.instructions[0]
+        self.assertEqual(str(message.account_keys[instruction.program_id_index]),"11111111111111111111111111111111")
+        self.assertEqual(list(instruction.accounts),[0,1])
+        raw=bytes(instruction.data)
+        self.assertEqual(int.from_bytes(raw[:4],"little"),2)
+        self.assertEqual(int.from_bytes(raw[4:],"little"),lamports)
 
     def test_spider_wallet_token_delta_is_scoped_to_wallet_owner_and_mint(self):
         tx={"meta":{
