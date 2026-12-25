@@ -3,3 +3,4 @@ uvicorn[standard]==0.34.0
 SQLAlchemy==2.0.38
 psycopg[binary]==3.2.5
 PyJWT[crypto]==2.10.1
+solders==0.29.0
