@@ -567,6 +567,16 @@ def _privy_request(method:str,path:str,payload:dict|None=None,idempotency_key:st
     except Exception as exc:
         raise HTTPException(502,"Spider Wallet provider request failed: "+str(exc)[:160])
 
+
+def _privy_signature_by_reference(reference_id:str):
+    result=_privy_request("GET","/v1/transactions?"+urlencode({"reference_id":reference_id}))
+    rows=result.get("data") or result.get("transactions") or result.get("items") or []
+    if isinstance(rows,dict): rows=[rows]
+    for item in rows if isinstance(rows,list) else []:
+        signature=item.get("transaction_hash") or item.get("signature") or item.get("hash")
+        if signature: return str(signature)
+    return None
+
 @app.get("/me/spider-wallet")
 def get_spider_wallet(identity:dict=Depends(current_user)):
     with Session(engine) as db:
@@ -576,10 +586,38 @@ def get_spider_wallet(identity:dict=Depends(current_user)):
         if wallet:
             try: balance_sol=int((_solana_rpc("getBalance",[wallet.public_address,{"commitment":"confirmed"}]) or {}).get("value",0))/1_000_000_000
             except Exception: balance_sol=None
+        recent_withdrawals=[]
+        if wallet:
+            pending=db.query(SpiderWithdrawal).filter(
+                SpiderWithdrawal.user_id==identity["id"],
+                SpiderWithdrawal.status.in_(["QUEUED","SUBMITTED","SUBMITTED_UNCONFIRMED"])
+            ).order_by(SpiderWithdrawal.created_at.desc()).limit(5).all()
+            for item in pending:
+                if not item.tx_signature and item.provider_reference_id:
+                    try:
+                        found=_privy_signature_by_reference(item.provider_reference_id)
+                        if found:
+                            item.tx_signature=found
+                            item.status="SUBMITTED"
+                    except Exception: pass
+                if item.tx_signature:
+                    try:
+                        statuses=(_solana_rpc("getSignatureStatuses",[[item.tx_signature],{"searchTransactionHistory":True}]) or {}).get("value") or []
+                        status=statuses[0] if statuses else None
+                        if status and status.get("err") is not None:
+                            item.status="FAILED";item.error=str(status["err"])[:500]
+                        elif status and status.get("confirmationStatus") in ("confirmed","finalized"):
+                            item.status="CONFIRMED"
+                    except Exception: pass
+            db.commit()
+        history=db.query(SpiderWithdrawal).filter_by(user_id=identity["id"]).order_by(SpiderWithdrawal.created_at.desc()).limit(5).all()
+        recent_withdrawals=[{"status":x.status,"recipient":x.recipient,"amount_sol":x.amount_lamports/1_000_000_000,
+                             "signature":x.tx_signature,"created_at":x.created_at.isoformat() if x.created_at else None} for x in history]
         return {"ok":True,"wallet":None if not wallet else {"address":wallet.public_address,"status":wallet.status,"balance_sol":balance_sol,"created_at":wallet.created_at.isoformat() if wallet.created_at else None},
                 "automation":{"enabled":bool(automation and automation.enabled),"timeframe":automation.timeframe if automation else "1h",
                               "last_scan_at":automation.last_scan_at.isoformat() if automation and automation.last_scan_at else None,
                               "last_error":automation.last_error if automation else None},
+                "recent_withdrawals":recent_withdrawals,
                 "provider_configured":bool(os.getenv("PRIVY_APP_ID") and os.getenv("PRIVY_APP_SECRET") and os.getenv("PRIVY_SOLANA_POLICY_ID")),
                 "worker_configured":os.getenv("SPIDER_WORKER_ENABLED","").lower()=="true"}
 
@@ -628,6 +666,12 @@ def withdraw_from_spider_wallet(payload:dict=Body(...),identity:dict=Depends(cur
         wallet=db.get(SpiderWallet,identity["id"])
         if not wallet or wallet.status!="ACTIVE":
             raise HTTPException(404,"No active Spider Wallet is linked to this account.")
+        pending=db.query(SpiderWithdrawal).filter(
+            SpiderWithdrawal.user_id==identity["id"],
+            SpiderWithdrawal.status.in_(["QUEUED","SUBMITTED","SUBMITTED_UNCONFIRMED"])
+        ).first()
+        if pending:
+            raise HTTPException(409,"A previous withdrawal is still being reconciled. Refresh Spider Wallet status before starting another withdrawal.")
         balance=int((_solana_rpc("getBalance",[wallet.public_address,{"commitment":"confirmed"}]) or {}).get("value",0))
         reserve=20_000_000
         if lamports<=0 or balance<lamports+reserve:
