@@ -242,12 +242,14 @@ def auto_get(identity: dict = Depends(current_user)):
         a = db.get(TradingAuthorization, identity["id"])
         wallet = db.get(AutoWallet, identity["id"])
         jobs = db.query(AutoJob).filter_by(user_id=identity["id"]).order_by(AutoJob.id.desc()).limit(20).all()
-        return {"engine_enabled": _auto_enabled(identity["id"]), "status": a.status if a else "INACTIVE", "session_wallet": a.session_wallet if a else None,
+        enabled = _auto_enabled(identity["id"])
+        return {"engine_enabled": enabled, "status": a.status if a else "INACTIVE", "session_wallet": a.session_wallet if a else None,
                 "linked_wallet": wallet.wallet_address if wallet else None,
                 "expires_at": _utc(a.expires_at).isoformat() if a and a.expires_at else None,
                 "jobs": [{"id": j.id, "side": j.side, "mint": j.mint, "status": j.status, "detail": j.detail} for j in jobs],
                 "config": _cfg(a) if a else None,
-                "notice": "Automated real-money execution is disabled until the signing and execution flow has been fully tested. Paper trading is available."}
+                "notice": "Automatic trading is available for this account. Token checks cannot rule out every scam, and you can lose money."
+                          if enabled else "Automated real-money execution is not available for this account right now. Paper trading is available."}
 
 
 @router.put("/me/auto-trading/config")

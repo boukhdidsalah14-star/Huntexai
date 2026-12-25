@@ -14,11 +14,13 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app import ext_routes as ext
 from app import main as m
 from app import solana_routes as sol
 from app import trading_engine as te
 from app import trading_routes as tr
 from app import turnkey
+from app.launch.scoring import evaluate
 
 log = logging.getLogger("huntx.auto")
 SIGNAL_MAX_AGE = timedelta(minutes=20)
@@ -50,9 +52,36 @@ def _active_users():
     return out
 
 
-def _price_and_liquidity(mint):
+def _pair(mint):
+    """The deepest pool that prices this token itself. In a pool where it is the quote side, the price is the other token's."""
     pair = m._dex_pair(mint) or {}
+    return pair if (pair.get("baseToken") or {}).get("address") == mint else {}
+
+
+def _price_and_liquidity(mint):
+    pair = _pair(mint)
     return float(pair.get("priceUsd") or 0), float((pair.get("liquidity") or {}).get("usd") or 0)
+
+
+def _safety_block(mint, mode, min_score):
+    """Why an automatic buy is refused, or None. Sellability, transfer tax and liquidity history
+    have no data source yet, so this cannot rule out a honeypot."""
+    pair = _pair(mint)
+    facts = ext._facts_for(mint, {"liquidityUsd": (pair.get("liquidity") or {}).get("usd"),
+                                  "volume24h": (pair.get("volume") or {}).get("h24"),
+                                  "change1h": (pair.get("priceChange") or {}).get("h1"),
+                                  "buys24h": ((pair.get("txns") or {}).get("h24") or {}).get("buys"),
+                                  "sells24h": ((pair.get("txns") or {}).get("h24") or {}).get("sells")})
+    report = evaluate(facts, mode)
+    if report["critical"]:
+        return report["critical"][0]
+    missing = [name for key, name in (("mint_authority_active", "mint authority"), ("freeze_authority_active", "freeze authority"),
+                                      ("top10_holder_percent", "holder concentration")) if facts.get(key) is None]
+    if missing:
+        return "Could not verify " + ", ".join(missing) + "."
+    if min_score is not None and report["score"] < min_score:
+        return f"Safety score {report['score']:g} is below your minimum of {min_score:g}."
+    return None
 
 
 def _add_job(db, **values):
@@ -102,6 +131,7 @@ def enqueue_entries(user_id):
                                                     m.SignalHistory.chain_id == "solana",
                                                     m.SignalHistory.created_at >= _now() - SIGNAL_MAX_AGE).all()]
         size, daily, slots, floor = auth.max_trade_usd, auth.daily_spend_limit_usd, auth.max_open_positions, auth.min_liquidity_usd
+        mode, min_score = auth.mode, auth.min_score
         slippage_ok = m._chain_slippage_bps(db, user_id, "solana") <= auth.max_slippage_bps
     if not slippage_ok:
         return
@@ -112,6 +142,12 @@ def enqueue_entries(user_id):
         except Exception:
             continue
         if price <= 0 or liquidity < floor:
+            continue
+        try:
+            if _safety_block(mint, mode, min_score):
+                continue
+        except Exception:
+            log.warning("Safety check unavailable; no order planned")
             continue
         with Session(m.engine) as db:
             buys = db.query(tr.AutoJob).filter(tr.AutoJob.user_id == user_id, tr.AutoJob.side == "BUY").all()

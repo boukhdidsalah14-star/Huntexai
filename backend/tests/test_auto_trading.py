@@ -51,10 +51,15 @@ class SignerTests(unittest.TestCase):
 class WorkerTests(FlowCase):
     def setUp(self):
         super().setUp()
-        self.price = 1.0
+        self.price = 50.0  # matches the fake fill: $100 buys 2 tokens
+        self.base = MINT
+        self.facts = {"mint_authority_active": False, "freeze_authority_active": False, "top10_holder_percent": 20.0,
+                      "liquidity_usd": 50000}
         self.signatures = 0
         extra = [mock.patch.object(tr, "engine", self.engine), mock.patch.dict(os.environ, ENV),
-                 mock.patch.object(m, "_dex_pair", lambda mint: {"priceUsd": self.price, "liquidity": {"usd": 50000}}),
+                 mock.patch.object(m, "_dex_pair", lambda mint: {"priceUsd": self.price, "liquidity": {"usd": 50000},
+                                                                 "baseToken": {"address": self.base}}),
+                 mock.patch.object(ext, "_facts_for", lambda mint, pair: self.facts),
                  mock.patch.object(turnkey, "sign_solana_transaction", self.turnkey_sign)]
         for patch in extra:
             patch.start()
@@ -100,6 +105,19 @@ class WorkerTests(FlowCase):
         self.assertEqual(len(self.plan()), 1)
         self.plan()
         self.assertEqual(self.jobs(), [("BUY", "QUEUED")])
+
+    def test_unsafe_or_unverified_tokens_are_never_bought(self):
+        for bad in ({"mint_authority_active": True}, {"freeze_authority_active": None}, {"top10_holder_percent": 95.0}):
+            with mock.patch.dict(self.facts, bad):
+                self.assertEqual(self.plan(), [], bad)
+
+    def test_the_users_minimum_score_applies(self):
+        tr.auto_config({"min_score": 99}, ME)
+        self.assertEqual(self.plan(), [])
+
+    def test_a_price_for_the_other_side_of_the_pool_is_ignored(self):
+        self.base = "another-token"
+        self.assertEqual(self.plan(), [])
 
     def test_emergency_stop_blocks_new_entries(self):
         m.set_emergency_stop({"active": True}, ME)
