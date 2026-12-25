@@ -683,29 +683,34 @@ def withdraw_from_spider_wallet(payload:dict=Body(...),identity:dict=Depends(cur
         db.add(withdrawal)
         db.commit()
         withdrawal_id=withdrawal.id
+        ref="huntx-withdraw-"+hashlib.sha256((identity["id"]+str(withdrawal_id)).encode()).hexdigest()[:32]
+        withdrawal.provider_reference_id=ref
+        db.commit()
         try:
-            ref="huntx-withdraw-"+uuid.uuid4().hex[:32]
             result=_privy_request("POST","/v1/wallets/"+wallet.provider_wallet_id+"/rpc",{
                 "method":"signAndSendTransaction","caip2":"solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
                 "reference_id":ref,"params":{"transaction":transaction_b64,"encoding":"base64"}
             },"huntx-withdraw-"+str(withdrawal_id))
             data=result.get("data") or {}
             signature=str(data.get("signature") or data.get("hash") or data.get("transaction_hash") or "")
-            if not signature: raise RuntimeError("Wallet provider did not return a transaction signature.")
+            if not signature:
+                withdrawal.status="SUBMITTED_UNCONFIRMED"
+                withdrawal.error="Provider response did not include a transaction signature; reference ID is saved for reconciliation."
+                db.commit()
+                return {"ok":True,"status":"SUBMITTED_UNCONFIRMED","reference_id":ref,"message":"Do not retry until the previous withdrawal is reconciled."}
             withdrawal.status="SUBMITTED"
             withdrawal.tx_signature=signature
             db.commit()
         except Exception as exc:
-            withdrawal.status="FAILED"
+            withdrawal.status="SUBMITTED_UNCONFIRMED"
             withdrawal.error=str(exc)[:500]
             db.commit()
-            raise HTTPException(502,"Spider Wallet withdrawal was not submitted: "+str(exc)[:160])
+            return {"ok":True,"status":"SUBMITTED_UNCONFIRMED","reference_id":ref,"message":"Provider response was uncertain. Refresh Spider Wallet status before retrying."}
         signature=withdrawal.tx_signature
-        db.expunge(withdrawal)
     confirmed=False
     for _ in range(15):
-        status=(_solana_rpc("getSignatureStatuses",[[signature],{"searchTransactionHistory":True}]) or {}).get("value") or []
-        item=status[0] if status else None
+        statuses=(_solana_rpc("getSignatureStatuses",[[signature],{"searchTransactionHistory":True}]) or {}).get("value") or []
+        item=statuses[0] if statuses else None
         if item and item.get("err") is not None:
             with Session(engine) as db:
                 row=db.get(SpiderWithdrawal,withdrawal_id)
@@ -722,7 +727,7 @@ def withdraw_from_spider_wallet(payload:dict=Body(...),identity:dict=Depends(cur
         row.status="CONFIRMED" if confirmed else "SUBMITTED_UNCONFIRMED"
         db.commit()
     return {"ok":True,"status":"CONFIRMED" if confirmed else "SUBMITTED_UNCONFIRMED","signature":signature,
-            "recipient":recipient,"amount_sol":str(amount),"message":"A submitted withdrawal is not safe to retry unless its signature is checked on-chain."}
+            "recipient":recipient,"amount_sol":str(amount),"message":"If confirmation is pending, refresh Spider Wallet status before retrying."}
 
 @app.put("/me/spider-wallet/automation")
 def configure_spider_automation(payload:dict=Body(...),identity:dict=Depends(current_user)):
