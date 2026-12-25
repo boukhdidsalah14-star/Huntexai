@@ -1,4 +1,6 @@
 import unittest
+import hashlib
+import hmac
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -6,7 +8,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.crawler import _pair_token, _normalise_profile, _score_token
-from app.main import Base, RiskPolicy, TradeIntent, TradeRecord, _risk_guard, _trial_due_slots, _high_priority_trial_signals, app, health
+from app.main import Base, RiskPolicy, TradeIntent, TradeRecord, _risk_guard, _trial_due_slots, _high_priority_trial_signals, _stripe_signature_ok, app, health
 
 
 class CrawlerCoreTests(unittest.TestCase):
@@ -74,6 +76,9 @@ class ApiSmokeTests(unittest.TestCase):
             ("GET", "/crawler/chart/{chain_id}/{pool_address}"),
             ("GET", "/crawler/signals/live"),
             ("GET", "/me/entitlements"),
+            ("POST", "/me/billing/checkout"),
+            ("GET", "/me/billing/status"),
+            ("POST", "/webhooks/stripe"),
             ("GET", "/me/trial/recommendations"),
             ("GET", "/me/risk-settings"),
             ("PUT", "/me/risk-settings"),
@@ -211,6 +216,18 @@ class ApiSmokeTests(unittest.TestCase):
             self.assertFalse(profit_guard["allowed"])
             self.assertIn("DAILY_PROFIT_TARGET_REACHED", profit_guard["reasons"])
         test_engine.dispose()
+
+
+    def test_stripe_webhook_signature_accepts_valid_payload_and_rejects_tampering(self):
+        payload=b'{"id":"evt_test","type":"invoice.paid"}'
+        secret="whsec_test"
+        timestamp=1800000000
+        digest=hmac.new(secret.encode(),str(timestamp).encode()+b"."+payload,hashlib.sha256).hexdigest()
+        header=f"t={timestamp},v1={digest}"
+        self.assertTrue(_stripe_signature_ok(payload,header,secret,now=timestamp))
+        self.assertFalse(_stripe_signature_ok(payload+b" ",header,secret,now=timestamp))
+        self.assertFalse(_stripe_signature_ok(payload,header,secret,now=timestamp+301))
+        self.assertFalse(_stripe_signature_ok(payload,"t=bad,v1=no",secret,now=timestamp))
 
 
 if __name__ == "__main__":
