@@ -109,7 +109,15 @@ def _record_confirmed_trade(user_id, wallet_address, signal, side, signature, am
                 if remaining_sold<=0: break
                 row_quantity=Decimal(str(row.quantity or 0))
                 close_qty=min(row_quantity,remaining_sold)
-                fraction=float(close_qty/row_quantity) if row_quantity else 1.0
+                if close_qty<=0: continue
+                remaining_qty=row_quantity-close_qty
+                if remaining_qty>0:
+                    db.add(TradeRecord(
+                        user_id=user_id, symbol=row.symbol, name=row.name, logo=row.logo,
+                        chain_id=row.chain_id, token_address=row.token_address, pool_address=row.pool_address,
+                        side="BUY", status="OPEN", entry_price=row.entry_price,
+                        quantity=float(remaining_qty), opened_at=row.opened_at,
+                    ))
                 row.status="CLOSED"
                 row.exit_price=price
                 row.pnl_usd=(price-float(row.entry_price or 0))*float(close_qty)
@@ -117,6 +125,8 @@ def _record_confirmed_trade(user_id, wallet_address, signal, side, signature, am
                 row.tx_signature=signature
                 row.closed_at=now
                 remaining_sold-=close_qty
+            if remaining_sold>Decimal("0.00000001"):
+                raise RuntimeError("Sold amount exceeded HUNTX-tracked open position quantity")
         db.commit()
 
 
@@ -145,6 +155,9 @@ def _execute_signal(user_id, wallet, signal, policy):
     try:
         if side=="BUY":
             with DbSession(engine) as db:
+                existing_position=db.query(TradeRecord).filter_by(user_id=user_id,token_address=mint,status="OPEN").first()
+                if existing_position:
+                    raise RuntimeError("An HUNTX-tracked position is already open for this token")
                 _,guard=_risk_guard(db,user_id,float(policy.max_trade_usd))
                 if not guard["allowed"]:
                     raise RuntimeError("Risk guard blocked entry: "+",".join(guard["reasons"]))
@@ -160,8 +173,13 @@ def _execute_signal(user_id, wallet, signal, policy):
             decimals=int(supply["value"]["decimals"])
             accounts=_solana_rpc("getTokenAccountsByOwner",[wallet.public_address,{"mint":mint},{"encoding":"jsonParsed","commitment":"confirmed"}])
             raw=sum(int(x["account"]["data"]["parsed"]["info"]["tokenAmount"].get("amount") or "0") for x in (accounts or {}).get("value",[]))
-            if raw<=0: raise RuntimeError("No Spider Wallet token balance to sell")
-            params={"inputMint":mint,"outputMint":SOL_MINT,"amount":str(raw),"taker":wallet.public_address}
+            with DbSession(engine) as db:
+                open_rows=db.query(TradeRecord).filter_by(user_id=user_id,token_address=mint,status="OPEN").all()
+                tracked=sum(Decimal(str(x.quantity or 0)) for x in open_rows)
+            tracked_raw=int((tracked*(Decimal(10)**decimals)).to_integral_value(rounding=ROUND_DOWN))
+            sell_raw=min(raw,tracked_raw)
+            if sell_raw<=0: raise RuntimeError("No HUNTX-tracked Spider Wallet position to sell")
+            params={"inputMint":mint,"outputMint":SOL_MINT,"amount":str(sell_raw),"taker":wallet.public_address}
 
         headers={"x-api-key":os.getenv("JUPITER_API_KEY","")}
         headers={k:v for k,v in headers.items() if v}
@@ -199,7 +217,7 @@ def _execute_signal(user_id, wallet, signal, policy):
         with DbSession(engine) as db:
             row=db.get(SpiderExecution,execution_id)
             if row:
-                row.status="FAILED"
+                row.status="SUBMITTED_UNCONFIRMED" if row.tx_signature else "FAILED"
                 row.error=str(exc)[:500]
                 row.updated_at=datetime.now(timezone.utc)
                 db.commit()
