@@ -85,6 +85,8 @@ class ApiSmokeTests(unittest.TestCase):
             ("POST", "/me/spider-wallet/create"),
             ("PUT", "/me/spider-wallet/automation"),
             ("POST", "/me/spider-wallet/pause"),
+            ("POST", "/me/push/register"),
+            ("DELETE", "/me/push/register"),
             ("POST", "/webhooks/stripe"),
             ("GET", "/me/trial/recommendations"),
             ("GET", "/me/risk-settings"),
