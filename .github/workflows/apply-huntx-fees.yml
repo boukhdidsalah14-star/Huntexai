@@ -20,6 +20,7 @@ jobs:
           cat scripts/huntx-fee-patch/part-a?.txt | xz -dc > /tmp/huntx-fee.patch
           git apply --check /tmp/huntx-fee.patch
           git apply /tmp/huntx-fee.patch
+          git checkout HEAD -- .github/workflows/ios-simulator.yml
           git status --short
       - uses: actions/setup-python@v5
         with:
@@ -44,9 +45,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           rm -rf scripts/huntx-fee-patch
-          rm -f .github/workflows/apply-huntx-fees.yml
+          rm -f backend/huntx.db
           git checkout -- mobile/package-lock.json 2>/dev/null || true
           git add -A
           git commit -m "feat(fees): mandatory 1% platform fee on confirmed BUY/SELL for Solana, Ethereum and BSC"
-          git pull --rebase origin feature/huntx-redesign
           git push origin HEAD:feature/huntx-redesign
