@@ -7,7 +7,7 @@ function requireText(label, pattern) {
   if (!pattern.test(source)) failures.push(label);
 }
 requireText("Spider Wallet key is stored with Expo SecureStore", /SecureStore\.setItemAsync\("huntx_spider_wallet_secret_v1"/);
-requireText("Creating or importing never overwrites a stored key", /getItemAsync\("huntx_spider_wallet_secret_v1"\)\)\{await loadSpiderWallet\(\);return;\}[\s\S]*A Spider Wallet key is already stored/);
+requireText("Creating or importing never overwrites a stored key", /getItemAsync\("huntx_spider_wallet_secret_v1"\)\)\{await loadSpiderWallet\(\);return;\}[\s\S]*A Device Wallet key is already stored/);
 requireText("Spider Wallet restores the local key from SecureStore", /SecureStore\.getItemAsync\("huntx_spider_wallet_secret_v1"/);
 requireText("Spider Wallet derives its public key from the restored secret", /Keypair\.fromSecretKey\(Buffer\.from\(saved,"base64"\)\)/);
 requireText("Spider Wallet validates the key/address pair before signing", /keypair\.publicKey\.toBase58\(\)!==spiderWalletAddress/);

@@ -8,9 +8,11 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy import DateTime, Float, Integer, String
 from sqlalchemy.orm import Session, mapped_column
 
+from app import auto_policy as policy
 from app import trading_engine as te
 from app import turnkey
 from app.launch.scoring import evaluate
+from app import main as m
 from app.main import Base, EmergencyStop, _audit, current_user, engine
 from app import ext_routes as ext
 from app.market import providers as mp
@@ -45,7 +47,7 @@ class TradingAuthorization(Base):
     """Public-key-only record of a user's delegated trading session. Never stores private keys or seed phrases."""
     __tablename__ = "trading_authorizations"
     user_id = mapped_column(String, primary_key=True)
-    status = mapped_column(String, nullable=False, default="INACTIVE")  # INACTIVE ACTIVE PAUSED REVOKED
+    status = mapped_column(String, nullable=False, default="INACTIVE")  # states: app/auto_policy.py
     session_wallet = mapped_column(String, nullable=True)
     mode = mapped_column(String, nullable=False, default="CONFIRMED_OPPORTUNITY")
     max_trade_usd = mapped_column(Float, nullable=True)
@@ -110,7 +112,8 @@ def _bound_wallet(user_id):
     rows = [x.strip().split("=") for x in os.getenv("AUTO_TRADING_WALLETS", "").split(",") if x.strip()]
     rows = [tuple(p.strip() for p in row) for row in rows if len(row) == 3]
     mine = [row for row in rows if row[0] == user_id]
-    if len(mine) != 1 or sum(row[2] == mine[0][2] for row in rows) != 1:
+    # One Turnkey sub-organisation and one wallet per account.
+    if len(mine) != 1 or sum(row[2] == mine[0][2] for row in rows) != 1 or sum(row[1] == mine[0][1] for row in rows) != 1:
         return None
     return mine[0][1], mine[0][2]
 
@@ -129,6 +132,23 @@ def _worker_alive():
 def _auto_enabled(user_id=None):
     # Fail closed: an environment flag alone never enables unattended trading.
     return bool(user_id and _auto_permitted(user_id) and _worker_alive())
+
+
+def _expired(auth):
+    return not auth.expires_at or _utc(auth.expires_at) <= datetime.now(timezone.utc)
+
+
+def _effective(auth):
+    return policy.effective(auth.status, _expired(auth)) if auth else policy.INACTIVE
+
+
+def _open_positions(db, user_id, wallet):
+    """Open positions bought by this automatic wallet."""
+    if not wallet:
+        return 0
+    return (db.query(m.TradeRecord).join(m.TradeIntent, m.TradeIntent.request_id == m.TradeRecord.external_id)
+            .filter(m.TradeRecord.user_id == user_id, m.TradeRecord.side == "BUY", m.TradeRecord.status == "OPEN",
+                    m.TradeIntent.wallet_address == wallet).count())
 
 
 def _cfg(auth):
@@ -254,10 +274,11 @@ def auto_get(identity: dict = Depends(current_user)):
         wallet = db.get(AutoWallet, identity["id"])
         jobs = db.query(AutoJob).filter_by(user_id=identity["id"]).order_by(AutoJob.id.desc()).limit(20).all()
         enabled = _auto_enabled(identity["id"])
-        status = a.status if a else "INACTIVE"
-        if status in ("ACTIVE", "PAUSED") and (not a.expires_at or _utc(a.expires_at) <= datetime.now(timezone.utc)):
-            status = "EXPIRED"
-        return {"engine_enabled": enabled, "status": status, "session_wallet": a.session_wallet if a else None,
+        status = _effective(a)
+        positions = _open_positions(db, identity["id"], a.session_wallet if a else None)
+        return {"entries_active": enabled and policy.allows(status, "BUY"), "exits_active": enabled and policy.allows(status, "SELL"),
+                "open_positions": positions,
+                "engine_enabled": enabled, "status": status, "session_wallet": a.session_wallet if a else None,
                 "linked_wallet": wallet.wallet_address if wallet else None,
                 "expires_at": _utc(a.expires_at).isoformat() if a and a.expires_at else None,
                 "jobs": [{"id": j.id, "side": j.side, "mint": j.mint, "status": j.status, "detail": j.detail} for j in jobs],
@@ -313,12 +334,15 @@ def auto_link_wallet(payload: dict = Body(...), identity: dict = Depends(current
     with Session(engine) as db:
         if db.query(AutoWallet).filter(AutoWallet.wallet_address == wallet, AutoWallet.user_id != identity["id"]).first():
             raise HTTPException(409, "This wallet is linked to another account.")
+        a = db.get(TradingAuthorization, identity["id"])
+        changed = bool(a and a.session_wallet and a.session_wallet != wallet)
+        if changed and _open_positions(db, identity["id"], a.session_wallet):
+            raise HTTPException(409, "Close the open positions of the current wallet before linking another one.")
         row = db.get(AutoWallet, identity["id"]) or AutoWallet(user_id=identity["id"])
         row.organization_id, row.wallet_address, row.updated_at = organization, wallet, datetime.now(timezone.utc)
         db.add(row)
-        a = db.get(TradingAuthorization, identity["id"])
-        if a and a.status in ("ACTIVE", "PAUSED"):
-            a.status, a.session_wallet = "INACTIVE", None  # a new wallet needs a new activation
+        if changed:
+            a.status, a.session_wallet = policy.INACTIVE, None  # a new wallet needs a new activation
         db.commit()
     _audit(identity["id"], "AUTO_WALLET_LINKED", {"wallet": wallet})
     return {"ok": True, "linked_wallet": wallet}
@@ -348,36 +372,48 @@ def auto_activate(payload: dict = Body(...), identity: dict = Depends(current_us
     return {"ok": True, "status": "ACTIVE", "expires_in_days": 7}
 
 
-def _set_status(uid, allowed_from, new, event):
+def _transition(uid, event, audit, confirm_unprotected=None):
     with Session(engine) as db:
-        a = db.get(TradingAuthorization, uid)
-        if not a or a.status not in allowed_from:
-            raise HTTPException(409, f"Cannot {event.lower()} from the current state.")
+        a = db.query(TradingAuthorization).filter_by(user_id=uid).with_for_update().first()
+        state = _effective(a)
+        new = policy.next_state(state, event) if a else None
+        if not new:
+            raise HTTPException(409, f"Cannot {event.replace('_', ' ')} from the current state.")
+        if event == "resume" and new == policy.ACTIVE and _expired(a):
+            raise HTTPException(409, "The authorisation expired. Activate again.")
+        if event == "revoke":
+            held = _open_positions(db, uid, a.session_wallet)
+            if held and confirm_unprotected is not True:
+                raise HTTPException(409, f"{held} open position(s) would lose stop-loss protection. Confirm to revoke anyway, or stop new buys instead.")
+            a.session_wallet = None
+            linked = db.get(AutoWallet, uid)
+            if linked:
+                db.delete(linked)
+            db.query(AutoJob).filter_by(user_id=uid, status="QUEUED").update({"status": "FAILED", "detail": "Access revoked."})
         a.status = new
         db.commit()
-    _audit(uid, event)
+    _audit(uid, audit, {"from": state, "to": new})
     return {"ok": True, "status": new}
 
 
 @router.post("/me/auto-trading/pause")
 def auto_pause(identity: dict = Depends(current_user)):
-    return _set_status(identity["id"], ("ACTIVE",), "PAUSED", "AUTO_PAUSED")
+    """Stop new entries. Protective exits keep running."""
+    return _transition(identity["id"], "stop_entries", "AUTO_PAUSED")
 
 
 @router.post("/me/auto-trading/resume")
 def auto_resume(identity: dict = Depends(current_user)):
-    return _set_status(identity["id"], ("PAUSED",), "ACTIVE", "AUTO_RESUMED")
+    return _transition(identity["id"], "resume", "AUTO_RESUMED")
+
+
+@router.post("/me/auto-trading/halt")
+def auto_halt(identity: dict = Depends(current_user)):
+    """Emergency shutdown: nothing further is signed, including stop-loss sales."""
+    return _transition(identity["id"], "halt", "AUTO_HALTED")
 
 
 @router.post("/me/auto-trading/revoke")
-def auto_revoke(identity: dict = Depends(current_user)):
-    out = _set_status(identity["id"], ("ACTIVE", "PAUSED", "INACTIVE", "EXPIRED"), "REVOKED", "AUTO_REVOKED")
-    with Session(engine) as db:
-        a = db.get(TradingAuthorization, identity["id"])
-        a.session_wallet = None
-        linked = db.get(AutoWallet, identity["id"])
-        if linked:
-            db.delete(linked)
-        db.query(AutoJob).filter_by(user_id=identity["id"], status="QUEUED").update({"status": "FAILED", "detail": "Access revoked."})
-        db.commit()
-    return out
+def auto_revoke(payload: dict = Body(default={}), identity: dict = Depends(current_user)):
+    confirm = payload.get("confirm_unprotected") if isinstance(payload, dict) else None
+    return _transition(identity["id"], "revoke", "AUTO_REVOKED", confirm)

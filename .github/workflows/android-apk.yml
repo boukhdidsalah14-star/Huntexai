@@ -36,6 +36,12 @@ jobs:
         env:
           npm_config_cache: ${{ runner.temp }}/npm-cache-${{ github.run_id }}-${{ github.run_attempt }}
         run: npm install --no-audit --no-fund
+      - name: Dependency audit (report only)
+        working-directory: mobile
+        run: |
+          npm audit || true
+          echo "--- production dependencies only ---"
+          npm audit --omit=dev || true
       - name: Verify original crawler parses and is embedded in the app source
         working-directory: mobile
         run: npm run check:crawler

@@ -14,7 +14,9 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app import auto_policy as policy
 from app import ext_routes as ext
+from app import token_risk
 from app import main as m
 from app import solana_routes as sol
 from app import trading_engine as te
@@ -41,31 +43,39 @@ def beat():
         db.commit()
 
 
-def _active_users():
-    """Accounts whose own authorisation and the operator's switches both allow trading right now."""
-    out = []
+def _state_of(user_id):
+    """The account's effective state if the operator's switches and wallet binding still hold, else None."""
     with Session(m.engine) as db:
-        for a in db.query(tr.TradingAuthorization).filter_by(status="ACTIVE").all():
-            wallet = db.get(tr.AutoWallet, a.user_id)
-            if (tr._auto_permitted(a.user_id) and wallet and wallet.wallet_address == a.session_wallet
-                    and tr._bound_wallet(a.user_id) == (wallet.organization_id, wallet.wallet_address)
-                    and a.expires_at and tr._utc(a.expires_at) > _now()):
-                out.append(a.user_id)
-    return out
+        a, wallet = db.get(tr.TradingAuthorization, user_id), db.get(tr.AutoWallet, user_id)
+        if not (a and wallet and tr._auto_permitted(user_id) and wallet.wallet_address == a.session_wallet
+                and tr._bound_wallet(user_id) == (wallet.organization_id, wallet.wallet_address)):
+            return None
+        return tr._effective(a)
+
+
+def _may(user_id, side):
+    return policy.allows(_state_of(user_id), side)
+
+
+def _active_users():
+    """Accounts for which at least protective exits may run."""
+    with Session(m.engine) as db:
+        ids = [a.user_id for a in db.query(tr.TradingAuthorization).all()]
+    return [u for u in ids if _may(u, "SELL")]
 
 
 def expire_sessions():
-    """Ending an authorisation also ends stop-loss protection, so say so once."""
+    """Expiry ends new entries only. Say so once; protective exits keep running."""
     with Session(m.engine) as db:
-        ended = [a for a in db.query(tr.TradingAuthorization).filter(tr.TradingAuthorization.status.in_(["ACTIVE", "PAUSED"])).all()
-                 if not a.expires_at or tr._utc(a.expires_at) <= _now()]
+        ended = [a for a in db.query(tr.TradingAuthorization).filter(tr.TradingAuthorization.status.in_([policy.ACTIVE, policy.PAUSED])).all()
+                 if tr._expired(a)]
         users = [a.user_id for a in ended]
         for a in ended:
-            a.status = "EXPIRED"
+            a.status = policy.next_state(a.status, "expire")
         db.commit()
     for user_id in users:
         m._audit(user_id, "AUTO_EXPIRED", {})
-        m._notify_failure(user_id, "Automatic trading has expired. Stop-loss and take-profit are no longer running.")
+        m._notify_failure(user_id, "Automatic buying has expired. Stop-loss and take-profit stay on for open positions.")
 
 
 def _pair(mint):
@@ -110,13 +120,15 @@ def _add_job(db, **values):
         return False
 
 
-def enqueue_exits(user_id):
+def enqueue_exits(user_id, opened_before=None):
     with Session(m.engine) as db:
         auth = db.get(tr.TradingAuthorization, user_id)
         rows = (db.query(m.TradeRecord, m.TradeIntent).join(m.TradeIntent, m.TradeIntent.request_id == m.TradeRecord.external_id)
                 .filter(m.TradeRecord.user_id == user_id, m.TradeRecord.side == "BUY", m.TradeRecord.status == "OPEN",
                         m.TradeRecord.chain_id == "solana", m.TradeIntent.wallet_address == auth.session_wallet).all())
-        positions = [(r.id, r.token_address, float(r.entry_price or 0), float(r.quantity or 0)) for r, _ in rows]
+        # A buy confirmed during this cycle is not eligible for a sale until the next one.
+        positions = [(r.id, r.token_address, float(r.entry_price or 0), float(r.quantity or 0)) for r, _ in rows
+                     if not opened_before or not r.opened_at or tr._utc(r.opened_at) < opened_before]
         stop, take = auth.stop_loss_pct, auth.take_profit_pct
     for trade_id, mint, entry, quantity in positions:
         try:
@@ -132,14 +144,27 @@ def enqueue_exits(user_id):
                 # The position is still open. Retry with a growing wait, or sell what a partial fill left;
                 # a sale that may be in flight is never repeated.
                 wait = min(timedelta(seconds=30 * 2 ** min(job.attempts, 10)), MAX_RETRY_WAIT)
-                if job.status == "DONE" or (job.status == "FAILED" and _now() - tr._utc(job.updated_at) >= wait):
+                if job.status in ("DONE", "SKIPPED") or (job.status == "FAILED" and _now() - tr._utc(job.updated_at) >= wait):
                     job.status, job.token_amount, job.updated_at = "QUEUED", quantity, _now()
                     db.commit()
                 continue
             _add_job(db, job_key=key, user_id=user_id, side="SELL", mint=mint, token_amount=quantity)
 
 
+def _route_block(user_id, mint, amount_usd, user_floor):
+    """Independent buy and sell quotes plus mint restrictions. Any failure to read blocks the buy."""
+    try:
+        with Session(m.engine) as db:
+            wallet, cap = db.get(tr.AutoWallet, user_id).wallet_address, db.get(tr.TradingAuthorization, user_id).max_slippage_bps
+        facts = token_risk.gather(mint, amount_usd, wallet, cap, rpc=m._solana_rpc, build=sol._jupiter_build, sol_price=m._sol_usd_price)
+        return token_risk.assess(facts, _pair(mint), user_floor)
+    except Exception:
+        return "The sell route and token restrictions could not be verified."
+
+
 def enqueue_entries(user_id):
+    if not _may(user_id, "BUY"):
+        return
     with Session(m.engine) as db:
         auth = db.get(tr.TradingAuthorization, user_id)
         if m._emergency_stop_active(db, user_id) or not auth.stop_loss_pct:
@@ -159,7 +184,7 @@ def enqueue_entries(user_id):
         if price <= 0 or liquidity < floor:
             continue
         try:
-            if _safety_block(mint, mode, min_score):
+            if _safety_block(mint, mode, min_score) or _route_block(user_id, mint, size, floor):
                 continue
         except Exception:
             log.warning("Safety check unavailable; no order planned")
@@ -188,12 +213,12 @@ def _buy_block(user_id, job_id):
         in_flight = sum(1 for j in others if j.status in ("RUNNING", "SUBMITTED"))
         if job.amount_usd > auth.max_trade_usd or spent + job.amount_usd > auth.daily_spend_limit_usd or held + in_flight >= auth.max_open_positions:
             return "Your current limits no longer allow this buy."
-        mint, mode, min_score, floor = job.mint, auth.mode, auth.min_score, auth.min_liquidity_usd
+        mint, mode, min_score, floor, amount = job.mint, auth.mode, auth.min_score, auth.min_liquidity_usd, job.amount_usd
     try:
         price, liquidity = _price_and_liquidity(mint)
         if price <= 0 or liquidity < floor:
             return "Liquidity is below your minimum."
-        return _safety_block(mint, mode, min_score)
+        return _safety_block(mint, mode, min_score) or _route_block(user_id, mint, amount, floor)
     except Exception:
         return "The token could not be re-verified."
 
@@ -204,6 +229,27 @@ def _finish(job_id, status, detail=None, request_id=None):
         job.status, job.detail, job.updated_at = status, (detail or "")[:300] or None, _now()
         job.request_id = request_id or job.request_id
         db.commit()
+
+
+def _exit_recheck(user_id, job_id):
+    """(quantity, None) if this exit is still wanted right now, else (None, reason)."""
+    with Session(m.engine) as db:
+        job, auth = db.get(tr.AutoJob, job_id), db.get(tr.TradingAuthorization, user_id)
+        row = db.get(m.TradeRecord, int(job.job_key.rsplit(":", 1)[1]))
+        if not row or row.user_id != user_id or row.status != "OPEN" or row.token_address != job.mint or not row.quantity:
+            return None, "The position is no longer open."
+        intent = db.query(m.TradeIntent).filter_by(user_id=user_id, request_id=row.external_id).first()
+        if not intent or intent.wallet_address != auth.session_wallet:
+            return None, "The position belongs to another wallet."
+        mint, entry, quantity = job.mint, float(row.entry_price or 0), float(row.quantity)
+        stop, take = auth.stop_loss_pct, auth.take_profit_pct
+    try:
+        price, _ = _price_and_liquidity(mint)
+    except Exception:
+        price = 0
+    if not te.exit_reason(entry, price, stop, take):
+        return None, "The exit price is not currently met or could not be verified."
+    return quantity, None
 
 
 def run_job(job_id):
@@ -218,8 +264,13 @@ def run_job(job_id):
         user_id, side, mint, attempts = job.user_id, job.side, job.mint, job.attempts
         payload = {"token_mint": mint, "side": side}
         payload.update({"amount_usd": job.amount_usd, "signal_id": job.signal_id} if side == "BUY" else {"token_amount": job.token_amount})
-    if user_id not in _active_users():
-        return _finish(job_id, "FAILED", "Automation was paused, revoked or expired before the order.")
+    if not _may(user_id, side):
+        return _finish(job_id, "FAILED", "Automation was stopped before the order.")
+    if side == "SELL":
+        quantity, skip = _exit_recheck(user_id, job_id)
+        if skip:
+            return _finish(job_id, "SKIPPED", skip)
+        payload["token_amount"] = quantity
     with Session(m.engine) as db:
         wallet = db.get(tr.AutoWallet, user_id)
         organization, address = wallet.organization_id, wallet.wallet_address
@@ -233,12 +284,13 @@ def run_job(job_id):
     payload["max_slippage_bps"] = cap
     identity = {"id": user_id}
     request_id = None
+    token = policy.protective_exit.set(side == "SELL")
     try:
         order = sol.create_trading_order({**payload, "wallet_address": address}, identity)
         request_id = order["request_id"]
         _finish(job_id, "RUNNING", request_id=request_id)
         signed = turnkey.sign_solana_transaction(organization, address, order["transaction"])
-        if user_id not in _active_users():  # pause or revoke arrived while signing
+        if not _may(user_id, side):  # a stop arrived while signing
             sol.cancel_trading_order({"request_id": request_id}, identity)
             return _finish(job_id, "FAILED", "Automation was stopped before broadcast.")
         result = sol.execute_trading_order({"request_id": request_id, "signed_transaction": signed}, identity)
@@ -249,13 +301,17 @@ def run_job(job_id):
             state = intent.status if intent else None
         if state == "SUBMITTED":  # may be on chain: confirmation decides, never resend
             return _finish(job_id, "SUBMITTED", detail)
+        if state == "CONFIRMED":  # recorded from a finalized transaction before the error
+            return _finish(job_id, "DONE")
         if state == "ORDERED":
-            sol.cancel_trading_order({"request_id": request_id}, identity)
+            sol._set_status(user_id, request_id, "ORDERED", "CANCELLED")
         _finish(job_id, "FAILED", detail)
         m._audit(user_id, "AUTO_ORDER_FAILED", {"job": job_id, "side": side, "error": detail[:200]})
         if attempts in (1, 3) or attempts % 12 == 0:  # do not send one alert per retry
             m._notify_failure(user_id, f"Automatic {side.lower()} was not completed. Open HUNTX to review.")
         return
+    finally:
+        policy.protective_exit.reset(token)
     pending = bool((result.get("record") or {}).get("pending"))
     _finish(job_id, "SUBMITTED" if pending else "DONE")
     m._audit(user_id, "AUTO_ORDER_SENT", {"job": job_id, "side": side, "request_id": request_id, "finalized": not pending})
@@ -279,16 +335,19 @@ def settle():
         elif state == "SUBMITTED":
             _finish(job_id, "SUBMITTED")
         else:
+            if state == "ORDERED":  # a slow or restarted worker must not broadcast it later
+                sol._set_status(user_id, request_id, "ORDERED", "CANCELLED")
             _finish(job_id, "FAILED", "The order did not reach the chain.")
 
 
 def run_once():
+    cycle_start = _now()
     beat()
     settle()
     expire_sessions()
     for user_id in _active_users():
         try:
-            enqueue_exits(user_id)
+            enqueue_exits(user_id, cycle_start)
             enqueue_entries(user_id)
         except Exception:
             log.exception("Could not plan orders for one account")

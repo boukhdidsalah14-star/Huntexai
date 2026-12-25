@@ -315,14 +315,14 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  const [spiderWalletSecret,setSpiderWalletSecret]=useState("");
  const [spiderWalletBalance,setSpiderWalletBalance]=useState(null);
  const [spiderWalletBusy,setSpiderWalletBusy]=useState(false);
- const [spiderWalletStatus,setSpiderWalletStatus]=useState("SPIDER WALLET NOT CREATED ON THIS DEVICE");
+ const [spiderWalletStatus,setSpiderWalletStatus]=useState("DEVICE WALLET NOT CREATED ON THIS DEVICE");
  const [spiderWalletShowKey,setSpiderWalletShowKey]=useState(false);
  const [spiderWalletData,setSpiderWalletData]=useState(null);
  const [spiderTradeMint,setSpiderTradeMint]=useState("");
  const [spiderTradeUsd,setSpiderTradeUsd]=useState("");
  const [spiderTradeTokenAmount,setSpiderTradeTokenAmount]=useState("");
  const [spiderTradeBusy,setSpiderTradeBusy]=useState(false);
- const [spiderTradeStatus,setSpiderTradeStatus]=useState("SPIDER WALLET SWAPS REQUIRE PREMIUM ACCESS AND A CONFIGURED JUPITER API KEY.");
+ const [spiderTradeStatus,setSpiderTradeStatus]=useState("DEVICE WALLET SWAPS REQUIRE PREMIUM ACCESS AND A CONFIGURED JUPITER API KEY.");
  const [spiderImportText,setSpiderImportText]=useState("");
  const [spiderSendAddress,setSpiderSendAddress]=useState("");
  const [spiderSendAmount,setSpiderSendAmount]=useState("");
@@ -738,8 +738,8 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  const marketRows=marketSortedTokens.slice(0,30);
 
  async function loadSpiderWallet(){
-   try{const saved=await SecureStore.getItemAsync("huntx_spider_wallet_secret_v1");if(!saved)return;const kp=Keypair.fromSecretKey(Buffer.from(saved,"base64"));setSpiderWalletSecret(saved);setSpiderWalletAddress(kp.publicKey.toBase58());setSpiderWalletStatus("SPIDER WALLET RESTORED FROM THIS DEVICE SECURE STORAGE");}
-   catch(error){setSpiderWalletStatus("Could not restore the saved Spider Wallet on this device.");}
+   try{const saved=await SecureStore.getItemAsync("huntx_spider_wallet_secret_v1");if(!saved)return;const kp=Keypair.fromSecretKey(Buffer.from(saved,"base64"));setSpiderWalletSecret(saved);setSpiderWalletAddress(kp.publicKey.toBase58());setSpiderWalletStatus("DEVICE WALLET RESTORED FROM THIS DEVICE SECURE STORAGE");}
+   catch(error){setSpiderWalletStatus("Could not restore the saved Device Wallet on this device.");}
  }
  useEffect(()=>{loadSpiderWallet();},[]);
 useEffect(()=>{const subscription=AppState.addEventListener("change",state=>{if(state!=="active")setSpiderWalletShowKey(false);});return()=>subscription.remove();},[]);
@@ -747,34 +747,34 @@ useEffect(()=>{const subscription=AppState.addEventListener("change",state=>{if(
    if(spiderWalletAddress)return;
    try{
      if(await SecureStore.getItemAsync("huntx_spider_wallet_secret_v1")){await loadSpiderWallet();return;}
-     const kp=Keypair.generate();const secret=Buffer.from(kp.secretKey).toString("base64");await SecureStore.setItemAsync("huntx_spider_wallet_secret_v1",secret);setSpiderWalletSecret(secret);setSpiderWalletAddress(kp.publicKey.toBase58());setSpiderWalletBalance(null);setSpiderWalletShowKey(false);setSpiderWalletStatus("SPIDER WALLET CREATED · KEY STORED ONLY IN DEVICE SECURE STORAGE");}
+     const kp=Keypair.generate();const secret=Buffer.from(kp.secretKey).toString("base64");await SecureStore.setItemAsync("huntx_spider_wallet_secret_v1",secret);setSpiderWalletSecret(secret);setSpiderWalletAddress(kp.publicKey.toBase58());setSpiderWalletBalance(null);setSpiderWalletShowKey(false);setSpiderWalletStatus("DEVICE WALLET CREATED · KEY STORED ONLY IN DEVICE SECURE STORAGE");}
    catch(error){setSpiderWalletStatus("Wallet creation failed: "+String(error.message||error));}
  }
  async function toggleSpiderWalletBackup(){
   if(spiderWalletShowKey){setSpiderWalletShowKey(false);return;}
   try{
-    const result=await LocalAuthentication.authenticateAsync({promptMessage:"Unlock Spider Wallet private-key backup",cancelLabel:"CANCEL",disableDeviceFallback:false});
+    const result=await LocalAuthentication.authenticateAsync({promptMessage:"Unlock Device Wallet private-key backup",cancelLabel:"CANCEL",disableDeviceFallback:false});
     if(!result.success){setSpiderWalletStatus("Private-key backup remains locked. Verify your device identity to reveal it.");return;}
     setSpiderWalletShowKey(true);
   }catch(error){setSpiderWalletShowKey(false);setSpiderWalletStatus("Could not authenticate to reveal the private-key backup.");}
 }
 async function refreshSpiderWallet(){
-   if(!spiderWalletAddress)return;setSpiderWalletBusy(true);setSpiderWalletStatus("READING SPIDER WALLET ON SOLANA…");
+   if(!spiderWalletAddress)return;setSpiderWalletBusy(true);setSpiderWalletStatus("READING DEVICE WALLET ON SOLANA…");
    try{const response=await fetch(API+"/wallet/solana/"+encodeURIComponent(spiderWalletAddress),{headers:{Authorization:"Bearer "+authToken,Accept:"application/json"},cache:"no-store"});const data=await response.json();if(!response.ok)throw new Error(data.detail||"Balance lookup unavailable");setSpiderWalletBalance(Number(data.solBalance||0));setSpiderWalletData(data);setSpiderWalletStatus("LIVE PUBLIC-CHAIN BALANCE · "+(data.dataState||"DATA RETURNED"));}
-   catch(error){setSpiderWalletStatus(String(error.message||"Could not refresh Spider Wallet balance."));}finally{setSpiderWalletBusy(false);}
+   catch(error){setSpiderWalletStatus(String(error.message||"Could not refresh Device Wallet balance."));}finally{setSpiderWalletBusy(false);}
  }
  async function sendSpiderWalletSol(){
-   if(!spiderWalletSecret||!spiderWalletAddress){setSpiderSendStatus("Create or restore Spider Wallet first.");return;}
+   if(!spiderWalletSecret||!spiderWalletAddress){setSpiderSendStatus("Create or restore Device Wallet first.");return;}
    const amount=Number(spiderSendAmount);
    if(!Number.isFinite(amount)||amount<=0){setSpiderSendStatus("Enter a positive SOL amount.");return;}
    let recipient;try{recipient=new PublicKey(spiderSendAddress.trim());}catch(error){setSpiderSendStatus("Enter a valid Solana recipient address.");return;}
-   if(recipient.toBase58()===spiderWalletAddress){setSpiderSendStatus("Recipient is the same as Spider Wallet.");return;}
+   if(recipient.toBase58()===spiderWalletAddress){setSpiderSendStatus("Recipient is the same as Device Wallet.");return;}
    setSpiderSendBusy(true);setSpiderSendStatus("Checking balance and preparing a locally signed SOL transfer…");
    let sendAttempted=false,signature="";
    try{
      if(biometricEnabled&&!(await onConfirmIdentity()))throw new Error("Device verification was not completed.");
      const keypair=Keypair.fromSecretKey(Buffer.from(spiderWalletSecret,"base64"));
-     if(keypair.publicKey.toBase58()!==spiderWalletAddress)throw new Error("Spider Wallet key/address mismatch.");
+     if(keypair.publicKey.toBase58()!==spiderWalletAddress)throw new Error("Device Wallet key/address mismatch.");
      const rpcUrl=Constants.expoConfig?.extra?.solanaRpcUrl||"https://api.mainnet-beta.solana.com";
      const connection=new Connection(rpcUrl,"confirmed");
      const lamports=Math.floor(amount*LAMPORTS_PER_SOL);
@@ -791,7 +791,7 @@ async function refreshSpiderWallet(){
      sendAttempted=false;
      setSpiderSendStatus("TRANSFER CONFIRMED · "+signature);
      setSpiderSendAmount("");await refreshSpiderWallet();
-     await sendLocalAlert("Spider Wallet transfer confirmed",amount+" SOL sent to "+recipient.toBase58().slice(0,8)+"…");
+     await sendLocalAlert("Device Wallet transfer confirmed",amount+" SOL sent to "+recipient.toBase58().slice(0,8)+"…");
    }catch(error){
      const rejected=!signature&&/simulation failed|preflight|insufficient|blockhash not found/i.test(String(error.message));
      if(sendAttempted&&!rejected){setSpiderSendAmount("");setSpiderSendStatus("STATUS UNKNOWN · The transfer may have been sent. Check your balance and a Solana explorer before sending again. "+(signature||""));}
@@ -800,21 +800,21 @@ async function refreshSpiderWallet(){
    finally{setSpiderSendBusy(false);}
  }
  async function importSpiderWalletBackup(){
-   if(spiderWalletAddress){setSpiderWalletStatus("A Spider Wallet already exists on this device. Import is disabled to prevent accidental replacement.");return;}
+   if(spiderWalletAddress){setSpiderWalletStatus("A Device Wallet already exists on this device. Import is disabled to prevent accidental replacement.");return;}
    try{
-     if(await SecureStore.getItemAsync("huntx_spider_wallet_secret_v1"))throw new Error("A Spider Wallet key is already stored on this device. Nothing was replaced.");
+     if(await SecureStore.getItemAsync("huntx_spider_wallet_secret_v1"))throw new Error("A Device Wallet key is already stored on this device. Nothing was replaced.");
      const parsed=JSON.parse(spiderImportText.trim());
-     if(!Array.isArray(parsed)||parsed.length!==64||parsed.some(x=>!Number.isInteger(x)||x<0||x>255))throw new Error("Use the 64-number JSON backup exported by Spider Wallet.");
+     if(!Array.isArray(parsed)||parsed.length!==64||parsed.some(x=>!Number.isInteger(x)||x<0||x>255))throw new Error("Use the 64-number JSON backup exported by Device Wallet.");
      const keypair=Keypair.fromSecretKey(Uint8Array.from(parsed));
      const encoded=Buffer.from(keypair.secretKey).toString("base64");
      await SecureStore.setItemAsync("huntx_spider_wallet_secret_v1",encoded);
      setSpiderWalletSecret(encoded);setSpiderWalletAddress(keypair.publicKey.toBase58());setSpiderImportText("");
-     setSpiderWalletStatus("SPIDER WALLET RESTORED LOCALLY · VERIFY THE ADDRESS BEFORE FUNDING.");
+     setSpiderWalletStatus("DEVICE WALLET RESTORED LOCALLY · VERIFY THE ADDRESS BEFORE FUNDING.");
    }catch(error){setSpiderWalletStatus("Import failed: "+String(error.message||"Invalid private-key backup."));}
  }
  async function executeSpiderWalletSwap(side){
    if(!paid||!authToken){setSpiderTradeStatus("Premium account access is required. No transaction was created.");return;}
-   if(!spiderWalletSecret||!spiderWalletAddress){setSpiderTradeStatus("Create or restore Spider Wallet on this device first.");return;}
+   if(!spiderWalletSecret||!spiderWalletAddress){setSpiderTradeStatus("Create or restore Device Wallet on this device first.");return;}
    if(!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(spiderTradeMint.trim())){setSpiderTradeStatus("Enter a valid Solana token mint.");return;}
    if(side==="BUY"&&(!(Number(spiderTradeUsd)>0)||!Number.isFinite(Number(spiderTradeUsd)))){setSpiderTradeStatus("Enter a positive USD amount for this BUY.");return;}
    if(side==="BUY"&&maxTradeUsd!=null&&Number(spiderTradeUsd)>maxTradeUsd){setSpiderTradeStatus("BUY blocked: amount exceeds your saved maximum per trade.");return;}
@@ -825,15 +825,15 @@ async function refreshSpiderWallet(){
      if(biometricEnabled&&!(await onConfirmIdentity()))throw new Error("Device verification was not completed.");
      const headers={Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"};
      const response=await fetch(API+"/me/trading/order",{method:"POST",headers,body:JSON.stringify({wallet_address:spiderWalletAddress,token_mint:spiderTradeMint.trim(),side,amount_usd:side==="BUY"?Number(spiderTradeUsd):undefined,token_amount:side==="SELL"?Number(spiderTradeTokenAmount):undefined})});
-     const order=await response.json();if(!response.ok)throw new Error(typeof order.detail==="string"?order.detail:(order.detail?.message||"Jupiter could not prepare the Spider Wallet swap."));
+     const order=await response.json();if(!response.ok)throw new Error(typeof order.detail==="string"?order.detail:(order.detail?.message||"Jupiter could not prepare the Device Wallet swap."));
      if(!order.transaction||!order.request_id)throw new Error("No signable Jupiter transaction was returned.");
      requestId=order.request_id;
      const keypair=Keypair.fromSecretKey(Buffer.from(spiderWalletSecret,"base64"));
-     if(keypair.publicKey.toBase58()!==spiderWalletAddress)throw new Error("Spider Wallet key/address mismatch. Nothing was signed.");
+     if(keypair.publicKey.toBase58()!==spiderWalletAddress)throw new Error("Device Wallet key/address mismatch. Nothing was signed.");
      const tx=VersionedTransaction.deserialize(Buffer.from(order.transaction,"base64"));
      tx.sign([keypair]);
      const signed=Buffer.from(tx.serialize()).toString("base64");
-     setSpiderTradeStatus("Signed locally by Spider Wallet. Submitting the exact quoted transaction…");
+     setSpiderTradeStatus("Signed locally by Device Wallet. Submitting the exact quoted transaction…");
      submitted=true;
      const execResponse=await fetch(API+"/me/trading/execute",{method:"POST",headers,body:JSON.stringify({request_id:requestId,signed_transaction:signed})});
      const execution=await execResponse.json();if(!execResponse.ok)throw new Error(typeof execution.detail==="string"?execution.detail:(execution.detail?.message||"Transaction submission failed."));
@@ -849,10 +849,10 @@ async function refreshSpiderWallet(){
      setSpiderTradeTokenAmount("");
      await refreshSpiderWallet();
      await loadTradeHistory(authToken);
-     await sendLocalAlert("Spider Wallet swap confirmed",String(record.side||side)+" transaction finalized on Solana.");
+     await sendLocalAlert("Device Wallet swap confirmed",String(record.side||side)+" transaction finalized on Solana.");
    }catch(error){
      if(requestId&&!submitted){try{await fetch(API+"/me/trading/cancel",{method:"POST",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json"},body:JSON.stringify({request_id:requestId})});}catch(cancelError){}}
-     setSpiderTradeStatus(String(error.message||"Spider Wallet swap failed.")+(submitted?" · Do not repeat this order until you have checked trade history and your wallet.":""));
+     setSpiderTradeStatus(String(error.message||"Device Wallet swap failed.")+(submitted?" · Do not repeat this order until you have checked trade history and your wallet.":""));
    }finally{setSpiderTradeBusy(false);}
  }
  async function analyzeWallet(){
@@ -1195,18 +1195,18 @@ async function refreshSpiderWallet(){
 
 </>}
 {activeTab==="wallet"&&<>
-  <SubTabs tabs={[["analysis","ANALYSIS"],["portfolio","PORTFOLIO"],["spider","SPIDER WALLET"]]} value={walletMode} onChange={mode=>{setSpiderWalletShowKey(false);setWalletMode(mode)}}/>
+  <SubTabs tabs={[["analysis","ANALYSIS"],["portfolio","PORTFOLIO"],["spider","DEVICE WALLET"]]} value={walletMode} onChange={mode=>{setSpiderWalletShowKey(false);setWalletMode(mode)}}/>
   {walletMode==="spider"?<View style={s.hero}>
-   <View style={{alignItems:"center",paddingVertical:14}}><View style={{width:82,height:82,borderRadius:42,backgroundColor:"#29144b",borderWidth:2,borderColor:"#a78bfa",alignItems:"center",justifyContent:"center"}}><Image source={require("./assets/huntx-icon.png")} style={{width:58,height:58}} resizeMode="contain"/></View><Text style={{color:"#e8d9ff",fontSize:23,fontWeight:"900",letterSpacing:2,marginTop:12}}>SPIDER WALLET</Text><Text style={{color:"#a78bfa",fontSize:9,fontWeight:"900",letterSpacing:2,marginTop:4}}>HUNTX SELF-CUSTODY · SOLANA</Text></View>
+   <View style={{alignItems:"center",paddingVertical:14}}><View style={{width:82,height:82,borderRadius:42,backgroundColor:"#29144b",borderWidth:2,borderColor:"#a78bfa",alignItems:"center",justifyContent:"center"}}><Image source={require("./assets/huntx-icon.png")} style={{width:58,height:58}} resizeMode="contain"/></View><Text style={{color:"#e8d9ff",fontSize:23,fontWeight:"900",letterSpacing:2,marginTop:12}}>DEVICE WALLET</Text><Text style={{color:"#a78bfa",fontSize:9,fontWeight:"900",letterSpacing:2,marginTop:4}}>FORMERLY SPIDER WALLET · ON THIS DEVICE · SOLANA</Text></View>
    <View style={{backgroundColor:"#160e2a",borderColor:"#6946a5",borderWidth:1,borderRadius:16,padding:16,marginTop:10}}><Text style={s.statusEyebrow}>TOTAL SOL BALANCE</Text><Text style={{color:"#f4eaff",fontSize:32,fontWeight:"900",marginTop:8}}>{spiderWalletBalance==null?"—":spiderWalletBalance.toFixed(6)+" SOL"}</Text><Text style={s.mutedSmall}>Public-chain balance. Token prices and USD value are not yet included.</Text></View>
-   {!spiderWalletAddress?<><Text style={s.muted}>Create a new Solana wallet dedicated to HUNTX. Its private key is generated on this device and stored in operating-system secure storage. It is not uploaded to HUNTX servers.</Text><Pressable style={s.button} onPress={()=>Alert.alert("Create Spider Wallet?","This creates a new self-custody Solana wallet on this device. Back up its private key securely before funding it. If you lose the key and this device, funds may be unrecoverable.",[{text:"CANCEL",style:"cancel"},{text:"CREATE WALLET",onPress:createSpiderWallet}])}><Text style={s.btnText}>CREATE SPIDER WALLET</Text></Pressable>
-    <Text style={s.section}>RESTORE AN EXISTING SPIDER WALLET</Text>
-    <Text style={s.mutedSmall}>Paste the 64-number JSON private-key backup previously exported by Spider Wallet. It is processed on this device only. Never paste a recovery phrase or share this data with anyone.</Text>
+   {!spiderWalletAddress?<><Text style={s.muted}>Create a new Solana wallet dedicated to HUNTX. Its private key is generated on this device and stored in operating-system secure storage. It is not uploaded to HUNTX servers.</Text><Pressable style={s.button} onPress={()=>Alert.alert("Create Device Wallet?","This creates a new self-custody Solana wallet on this device. Back up its private key securely before funding it. If you lose the key and this device, funds may be unrecoverable.",[{text:"CANCEL",style:"cancel"},{text:"CREATE WALLET",onPress:createSpiderWallet}])}><Text style={s.btnText}>CREATE DEVICE WALLET</Text></Pressable>
+    <Text style={s.section}>RESTORE AN EXISTING DEVICE WALLET</Text>
+    <Text style={s.mutedSmall}>Paste the 64-number JSON private-key backup previously exported by Device Wallet. It is processed on this device only. Never paste a recovery phrase or share this data with anyone.</Text>
     <TextInput value={spiderImportText} onChangeText={setSpiderImportText} multiline secureTextEntry autoCapitalize="none" autoCorrect={false} placeholder="Paste private-key JSON array" placeholderTextColor="#8b79a8" style={[s.input,{minHeight:76,textAlignVertical:"top"}]}/>
-    <Pressable disabled={!spiderImportText.trim()} style={[s.button,{backgroundColor:"#38234f"}]} onPress={()=>Alert.alert("Restore Spider Wallet?","This imports a private key on this device. Make sure you trust the source and verify the resulting public address.",[{text:"CANCEL",style:"cancel"},{text:"RESTORE WALLET",onPress:importSpiderWalletBackup}])}><Text style={[s.btnText,{color:"#f2e7ff"}]}>RESTORE FROM BACKUP</Text></Pressable></>:<>
+    <Pressable disabled={!spiderImportText.trim()} style={[s.button,{backgroundColor:"#38234f"}]} onPress={()=>Alert.alert("Restore Device Wallet?","This imports a private key on this device. Make sure you trust the source and verify the resulting public address.",[{text:"CANCEL",style:"cancel"},{text:"RESTORE WALLET",onPress:importSpiderWalletBackup}])}><Text style={[s.btnText,{color:"#f2e7ff"}]}>RESTORE FROM BACKUP</Text></Pressable></>:<>
     <SubTabs tabs={[["overview","OVERVIEW"],["send","SEND"],["swap","SWAP"],["backup","BACKUP"]]} value={spiderTab} onChange={tab=>{setSpiderWalletShowKey(false);setSpiderTab(tab)}}/>
     {spiderTab==="overview"&&<><Text style={s.section}>YOUR SOLANA ADDRESS</Text><Text selectable style={{color:"#e6d8ff",fontSize:12,lineHeight:20,backgroundColor:"#160e2a",borderWidth:1,borderColor:"#6946a5",borderRadius:10,padding:12}}>{spiderWalletAddress}</Text>
-    <Pressable style={[s.button,{backgroundColor:"#542c91"}]} onPress={()=>Share.share({message:"My Spider Wallet Solana address: "+spiderWalletAddress})}><Text style={[s.btnText,{color:"#fff"}]}>SHARE RECEIVE ADDRESS</Text></Pressable>
+    <Pressable style={[s.button,{backgroundColor:"#542c91"}]} onPress={()=>Share.share({message:"My Device Wallet Solana address: "+spiderWalletAddress})}><Text style={[s.btnText,{color:"#fff"}]}>SHARE RECEIVE ADDRESS</Text></Pressable>
     <Pressable disabled={spiderWalletBusy} style={[s.button,{backgroundColor:"#24183c",marginTop:10}]} onPress={refreshSpiderWallet}><Text style={[s.btnText,{color:"#eadfff"}]}>{spiderWalletBusy?"REFRESHING…":"REFRESH BALANCE"}</Text></Pressable><Text style={s.scanStatus}>{spiderWalletStatus}</Text>
     </>}
     {spiderTab==="send"&&<><Text style={s.section}>SEND SOL</Text>
@@ -1215,13 +1215,13 @@ async function refreshSpiderWallet(){
     <Pressable disabled={spiderSendBusy} style={[s.button,{backgroundColor:"#38234f"}]} onPress={()=>Alert.alert("Confirm SOL transfer",spiderSendAmount+" SOL will be sent to "+spiderSendAddress.trim()+". Blockchain transfers cannot be reversed. Verify every character of the recipient address and the amount.",[{text:"CANCEL",style:"cancel"},{text:"SEND SOL",style:"destructive",onPress:sendSpiderWalletSol}])}><Text style={[s.btnText,{color:"#f2e7ff"}]}>{spiderSendBusy?"SENDING…":"CONFIRM & SEND SOL"}</Text></Pressable>
     <Text style={s.scanStatus}>{spiderSendStatus}</Text>
     </>}
-    {spiderTab==="swap"&&<><Text style={s.section}>SPIDER WALLET SWAP · SOLANA</Text>
-    <Text style={s.mutedSmall}>These are explicit, user-initiated swaps. Spider Wallet signs locally on this device; HUNTX never receives its private key. Premium access, your saved risk limits and the server's Jupiter configuration are required. Network fees apply.</Text>
+    {spiderTab==="swap"&&<><Text style={s.section}>DEVICE WALLET SWAP · SOLANA</Text>
+    <Text style={s.mutedSmall}>These are explicit, user-initiated swaps. Device Wallet signs locally on this device; HUNTX never receives its private key. Premium access, your saved risk limits and the server's Jupiter configuration are required. Network fees apply.</Text>
     <TextInput value={spiderTradeMint} onChangeText={setSpiderTradeMint} autoCapitalize="none" autoCorrect={false} placeholder="Solana token mint address" placeholderTextColor="#8b79a8" style={s.input}/>
     <TextInput value={spiderTradeUsd} onChangeText={setSpiderTradeUsd} keyboardType="decimal-pad" placeholder="BUY amount in USD" placeholderTextColor="#8b79a8" style={s.input}/>
-    <Pressable disabled={spiderTradeBusy} style={[s.button,{backgroundColor:"#6736a5"}]} onPress={()=>Alert.alert("Confirm Spider Wallet BUY","This will sign and submit a real Solana swap from your Spider Wallet. Check the token mint, amount and fee before continuing.",[{text:"CANCEL",style:"cancel"},{text:"SIGN & BUY",onPress:()=>executeSpiderWalletSwap("BUY")}])}><Text style={s.btnText}>{spiderTradeBusy?"PROCESSING…":"SIGN & BUY WITH SPIDER WALLET"}</Text></Pressable>
+    <Pressable disabled={spiderTradeBusy} style={[s.button,{backgroundColor:"#6736a5"}]} onPress={()=>Alert.alert("Confirm Device Wallet BUY","This will sign and submit a real Solana swap from your Device Wallet. Check the token mint, amount and fee before continuing.",[{text:"CANCEL",style:"cancel"},{text:"SIGN & BUY",onPress:()=>executeSpiderWalletSwap("BUY")}])}><Text style={s.btnText}>{spiderTradeBusy?"PROCESSING…":"SIGN & BUY WITH DEVICE WALLET"}</Text></Pressable>
     <TextInput value={spiderTradeTokenAmount} onChangeText={setSpiderTradeTokenAmount} keyboardType="decimal-pad" placeholder="SELL token quantity" placeholderTextColor="#8b79a8" style={s.input}/>
-    <Pressable disabled={spiderTradeBusy} style={[s.button,{backgroundColor:"#38234f",marginTop:6}]} onPress={()=>Alert.alert("Confirm Spider Wallet SELL","This will sign and submit a real Solana sale from your Spider Wallet. Check the token mint and quantity before continuing.",[{text:"CANCEL",style:"cancel"},{text:"SIGN & SELL",style:"destructive",onPress:()=>executeSpiderWalletSwap("SELL")}])}><Text style={[s.btnText,{color:"#f2e7ff"}]}>SIGN & SELL WITH SPIDER WALLET</Text></Pressable>
+    <Pressable disabled={spiderTradeBusy} style={[s.button,{backgroundColor:"#38234f",marginTop:6}]} onPress={()=>Alert.alert("Confirm Device Wallet SELL","This will sign and submit a real Solana sale from your Device Wallet. Check the token mint and quantity before continuing.",[{text:"CANCEL",style:"cancel"},{text:"SIGN & SELL",style:"destructive",onPress:()=>executeSpiderWalletSwap("SELL")}])}><Text style={[s.btnText,{color:"#f2e7ff"}]}>SIGN & SELL WITH DEVICE WALLET</Text></Pressable>
     <Text style={s.scanStatus}>{spiderTradeStatus}</Text>
     </>}
     {spiderTab==="overview"&&<><Text style={s.section}>TOKEN HOLDINGS · RECENT ACTIVITY</Text>
@@ -1355,9 +1355,9 @@ async function refreshSpiderWallet(){
   </>}
   {autoTab==="automation"&&<>
   <AutoTradingPanel api={API} authToken={authToken} paid={paid} onConfirmIdentity={biometricEnabled?onConfirmIdentity:undefined}/>
-  <View style={[s.statusPanel,s.spiderWalletCard]}><View style={{flexDirection:"row",alignItems:"center",gap:12}}><View style={{width:46,height:46,borderRadius:24,backgroundColor:"#29144b",alignItems:"center",justifyContent:"center",borderWidth:1,borderColor:"#a78bfa"}}><Image source={require("./assets/huntx-icon.png")} style={{width:34,height:34}} resizeMode="contain"/></View><View style={{flex:1}}><Text style={s.statusEyebrow}>SEPARATE SELF-CUSTODY WALLET</Text><Text style={[s.statusTitle,{color:"#e8d9ff",fontSize:16,marginBottom:2}]}>SPIDER WALLET</Text><Text style={s.mutedSmall}>{spiderWalletAddress?spiderWalletAddress:"Create or restore your separate self-custody wallet."}</Text></View></View><Text style={s.mutedSmall}>Private key stays in this device’s secure storage. Current capability: user-initiated, locally signed swaps only. Automatic orders never use this wallet.</Text><Pressable style={[s.button,{marginTop:12,backgroundColor:"#6d43a8"}]} onPress={()=>{setWalletMode("spider");setActiveTab("wallet");}}><Text style={s.btnText}>OPEN SPIDER WALLET</Text></Pressable></View>
+  <View style={[s.statusPanel,s.spiderWalletCard]}><View style={{flexDirection:"row",alignItems:"center",gap:12}}><View style={{width:46,height:46,borderRadius:24,backgroundColor:"#29144b",alignItems:"center",justifyContent:"center",borderWidth:1,borderColor:"#a78bfa"}}><Image source={require("./assets/huntx-icon.png")} style={{width:34,height:34}} resizeMode="contain"/></View><View style={{flex:1}}><Text style={s.statusEyebrow}>SEPARATE SELF-CUSTODY WALLET</Text><Text style={[s.statusTitle,{color:"#e8d9ff",fontSize:16,marginBottom:2}]}>DEVICE WALLET</Text><Text style={s.mutedSmall}>{spiderWalletAddress?spiderWalletAddress:"Create or restore your separate self-custody wallet."}</Text></View></View><Text style={s.mutedSmall}>Private key stays in this device’s secure storage. Current capability: user-initiated, locally signed swaps only. Automatic orders never use this wallet.</Text><Pressable style={[s.button,{marginTop:12,backgroundColor:"#6d43a8"}]} onPress={()=>{setWalletMode("spider");setActiveTab("wallet");}}><Text style={s.btnText}>OPEN DEVICE WALLET</Text></Pressable></View>
   <Text style={s.section}>AUTOMATION SAFETY</Text>
-  {["Phantom and Spider Wallet trades always need your approval","Server checks your risk limits before each BUY order","SELL remains available to reduce exposure","Automatic orders use only the separate delegated wallet"].map(x=><View style={s.row} key={x}><Text style={s.check}>◈</Text><Text style={s.feature}>{x}</Text></View>)}
+  {["Phantom and Device Wallet trades always need your approval","Server checks your risk limits before each BUY order","SELL remains available to reduce exposure","Automatic orders use only the separate delegated wallet"].map(x=><View style={s.row} key={x}><Text style={s.check}>◈</Text><Text style={s.feature}>{x}</Text></View>)}
   <Text style={s.mutedSmall}>BUY risk checks run on the server before an order is prepared. Trade history is written only after Solana finalizes the signed transaction. The status above shows whether automatic trading is running.</Text>
   </>}
  </View>}

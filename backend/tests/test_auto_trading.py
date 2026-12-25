@@ -17,6 +17,7 @@ import app.main as m
 import app.ext_routes as ext
 import app.trading_routes as tr
 from app import auto_worker as worker
+from app import token_risk
 from app import turnkey
 from test_trade_fee_recording import FlowCase, ME, MINT
 
@@ -56,10 +57,13 @@ class WorkerTests(FlowCase):
         self.facts = {"mint_authority_active": False, "freeze_authority_active": False, "top10_holder_percent": 20.0,
                       "liquidity_usd": 50000}
         self.signatures = 0
-        extra = [mock.patch.object(tr, "engine", self.engine),
+        self.route = {"account": {"value": {"owner": token_risk.TOKEN_PROGRAM, "data": {"parsed": {"type": "mint",
+                      "info": {"mintAuthority": None, "freezeAuthority": None}}}}}, "spent": 1000, "returned": 980}
+        extra = [mock.patch.object(token_risk, "gather", lambda *a, **k: self.route),mock.patch.object(tr, "engine", self.engine),
                  mock.patch.dict(os.environ, {**ENV, "AUTO_TRADING_WALLETS": f"fee-user={ORG}={self.address}"}),
                  mock.patch.object(m, "_dex_pair", lambda mint: {"priceUsd": self.price, "liquidity": {"usd": 50000},
-                                                                 "baseToken": {"address": self.base}}),
+                                                                 "baseToken": {"address": self.base},
+                                                                 "pairCreatedAt": 1}),
                  mock.patch.object(ext, "_facts_for", lambda mint, pair: self.facts),
                  mock.patch.object(turnkey, "sign_solana_transaction", self.turnkey_sign)]
         for patch in extra:
@@ -208,10 +212,10 @@ class WorkerTests(FlowCase):
         with Session(self.engine) as db:
             db.query(tr.TradingAuthorization).update({"expires_at": datetime.now(timezone.utc) - timedelta(seconds=1)})
             db.commit()
-        self.assertEqual(tr.auto_get(ME)["status"], "EXPIRED")
+        self.assertEqual(tr.auto_get(ME)["status"], "EXIT_ONLY")
         worker.expire_sessions()
-        self.assertEqual(tr.auto_get(ME)["status"], "EXPIRED")
-        tr.auto_revoke(ME)
+        self.assertEqual(tr.auto_get(ME)["status"], "EXIT_ONLY")
+        tr.auto_revoke({}, ME)
 
     def test_take_profit_can_be_removed(self):
         tr.auto_config({"take_profit_pct": None}, ME)
@@ -236,8 +240,93 @@ class WorkerTests(FlowCase):
             worker.run_once()
         self.assertIn("slippageBps=50", urls[0])
 
+    def state(self):
+        return tr.auto_get(ME)["status"]
+
+    def expire(self):
+        with Session(self.engine) as db:
+            db.query(tr.TradingAuthorization).update({"expires_at": datetime.now(timezone.utc) - timedelta(seconds=1)})
+            db.commit()
+        worker.expire_sessions()
+
+    def drop_after_buy(self):
+        worker.run_once()
+        self.price = 0.000001
+
+    def assert_exit_queued(self):
+        worker.enqueue_exits("fee-user")
+        self.assertEqual(self.jobs()[-1], ("SELL", "QUEUED"))
+
+    def test_stopping_entries_keeps_the_stop_loss(self):
+        self.drop_after_buy()
+        tr.auto_pause(ME)
+        self.assertEqual(worker._active_users(), ["fee-user"])
+        self.assert_exit_queued()
+
+    def test_expiry_keeps_the_stop_loss(self):
+        self.drop_after_buy()
+        self.expire()
+        self.assertEqual((self.state(), worker._active_users()), ("EXIT_ONLY", ["fee-user"]))
+        self.assert_exit_queued()
+        self.assertFalse(worker._may("fee-user", "BUY"))
+
+    def test_halt_stops_everything_and_resume_does_not_reenable_buys(self):
+        self.drop_after_buy()
+        tr.auto_halt(ME)
+        self.assertEqual(worker._active_users(), [])
+        self.assertEqual(tr.auto_resume(ME)["status"], "PAUSED")
+        self.assert_exit_queued()
+
+    def test_revoke_with_open_positions_needs_confirmation(self):
+        worker.run_once()
+        with self.assertRaises(HTTPException):
+            tr.auto_revoke({}, ME)
+        self.assertEqual(self.state(), "ACTIVE")
+        self.assertEqual(tr.auto_revoke({"confirm_unprotected": True}, ME)["status"], "REVOKED")
+
+    def test_relinking_the_same_wallet_keeps_protection(self):
+        tr.auto_link_wallet({"organization_id": ORG, "wallet_address": self.address}, ME)
+        self.assertEqual(self.state(), "ACTIVE")
+
+    def test_a_stale_queued_sale_is_skipped_when_the_price_recovers(self):
+        self.drop_after_buy()
+        worker.enqueue_exits("fee-user")
+        self.price = 50.0
+        worker.run_job(self.job().id)
+        self.assertEqual((self.job().status, self.signatures), ("SKIPPED", 1))
+
+    def test_a_stale_sale_for_a_closed_position_never_sells(self):
+        self.drop_after_buy()
+        worker.enqueue_exits("fee-user")
+        with Session(self.engine) as db:
+            db.query(m.TradeRecord).update({"status": "CLOSED", "quantity": 0})
+            db.commit()
+        worker.run_job(self.job().id)
+        self.assertEqual((self.job().status, self.signatures), ("SKIPPED", 1))
+
+    def test_a_buy_is_not_sold_in_the_cycle_that_confirmed_it(self):
+        started = datetime.now(timezone.utc)
+        self.drop_after_buy()
+        worker.enqueue_exits("fee-user", started)
+        self.assertEqual(self.jobs(), [("BUY", "DONE")])
+
+    def test_a_token_without_a_sell_route_is_not_bought(self):
+        self.route["returned"] = 0
+        self.assertEqual(self.plan(), [])
+
+    def test_a_restart_cancels_an_unsigned_order(self):
+        job = self.plan()[0]
+        with mock.patch.object(turnkey, "sign_solana_transaction", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                worker.run_job(job)
+        self.edit_job(updated_at=datetime.now(timezone.utc) - timedelta(minutes=6))
+        worker.settle()
+        self.assertEqual(self.job().status, "FAILED")
+        with Session(self.engine) as db:
+            self.assertEqual(db.query(m.TradeIntent).one().status, "CANCELLED")
+
     def test_revoke_unlinks_the_wallet(self):
-        tr.auto_revoke(ME)
+        tr.auto_revoke({}, ME)
         with Session(self.engine) as db:
             self.assertEqual(db.query(tr.AutoWallet).count(), 0)
         self.assertEqual(worker._active_users(), [])

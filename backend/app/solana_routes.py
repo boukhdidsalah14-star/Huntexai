@@ -20,6 +20,7 @@ from sqlalchemy import DateTime, String, Text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, mapped_column
 
+from app import auto_policy
 from app import main as m
 from app import solana_tx as stx
 from app.chain_config import SOLANA_FEE_RECIPIENT
@@ -54,6 +55,12 @@ def _set_status(user_id, request_id, expected, new):
             .update({"status": new}, synchronize_session=False)
         db.commit()
         return changed == 1
+
+
+def _require_trading(db, user_id, side):
+    """Premium is required, except for the worker's own protective sale."""
+    if not (side == "SELL" and auto_policy.protective_exit.get()):
+        m._premium_user(db, user_id)
 
 
 def _jupiter_build(params):
@@ -123,7 +130,7 @@ def create_trading_order(payload: dict = Body(...), identity: dict = Depends(m.c
         raise HTTPException(400, "The HUNTX fee wallet cannot be used as a trading wallet.")
     signal_id = str(payload.get("signal_id") or "") or None
     with Session(m.engine) as db:
-        m._premium_user(db, identity["id"])
+        _require_trading(db, identity["id"], side)
         if signal_id:
             m._verify_signal(db, identity["id"], signal_id, "solana", mint)
     try:
@@ -173,6 +180,8 @@ def create_trading_order(payload: dict = Body(...), identity: dict = Depends(m.c
             owned = sum(Decimal(str(x["account"]["data"]["parsed"]["info"]["tokenAmount"].get("amount") or "0")) for x in accounts.get("value", []))
         except Exception as exc:
             raise HTTPException(502, "Could not verify wallet token balance: " + str(exc)[:120])
+        if auto_policy.protective_exit.get() and owned > 0:
+            atomic = str(min(int(atomic), int(owned)))  # float rounding must not block a stop-loss
         if Decimal(atomic) > owned:
             raise HTTPException(400, "The connected wallet does not hold enough of this token.")
         input_mint, output_mint, amount_usd = mint, m.SOL_MINT, 0.0
@@ -294,8 +303,8 @@ def execute_trading_order(payload: dict = Body(...), identity: dict = Depends(m.
     if not request_id or len(signed) < 80 or len(signed) > 4000:
         raise HTTPException(400, "A valid order ID and signed transaction are required.")
     with Session(m.engine) as db:
-        m._premium_user(db, identity["id"])
         intent = db.query(m.TradeIntent).filter_by(user_id=identity["id"], request_id=request_id).first()
+        _require_trading(db, identity["id"], intent.side if intent else None)
         plan = db.get(SolanaOrderPlan, request_id)
         if not intent or not plan:
             raise HTTPException(404, "Trading order not found for this account.")

@@ -1,7 +1,7 @@
-// Delegated (unattended) trading: status, limits, wallet link and stop controls.
+// Spider Wallet, the delegated (unattended) trading wallet: status, limits, wallet link and stop controls.
 // Every rule is enforced by the server; this screen never says ACTIVE unless the server can actually execute.
 import React,{useEffect,useState} from "react";
-import {View,Pressable,StyleSheet} from "react-native";
+import {View,Pressable,StyleSheet,Alert} from "react-native";
 import {Text,TextInput} from "./Typography";
 
 const LIMITS=[
@@ -57,7 +57,13 @@ export default function AutoTradingPanel({api,authToken,paid,onConfirmIdentity})
   {!!status&&<Pressable style={p.secondary} onPress={load}><Text style={p.secondaryText}>RETRY</Text></Pressable>}
  </View>;
  const running=data.engine_enabled&&data.status==="ACTIVE";
- const headline=running?"ACTIVE":data.status==="PAUSED"?"PAUSED":data.status==="EXPIRED"?"EXPIRED":data.status==="ACTIVE"?"NOT RUNNING":"OFF";
+ const names={PAUSED:"NEW BUYS STOPPED",EXIT_ONLY:"EXITS ONLY",HALTED:"EMERGENCY SHUTDOWN",REVOKED:"REVOKED",EXPIRED:"EXPIRED",ACTIVE:"NOT RUNNING"};
+ const headline=running?"ACTIVE":names[data.status]||"OFF";
+ const open=data.open_positions||0;
+ const live=["ACTIVE","PAUSED","EXIT_ONLY"].includes(data.status);
+ const confirm=(title,message,onPress)=>Alert.alert(title,message,[{text:"CANCEL",style:"cancel"},{text:"CONFIRM",style:"destructive",onPress}]);
+ const halt=()=>confirm("Emergency shutdown?","HUNTX stops signing everything, including stop-loss and take-profit sales. "+open+" open position(s) will be unprotected.",()=>run(()=>call("/halt","POST"),"Shut down. Nothing will be signed."));
+ const revoke=()=>confirm("Revoke Spider Wallet access?","This unlinks the wallet. "+open+" open position(s) will have no stop-loss. Also remove the API user in Turnkey.",()=>run(()=>call("/revoke","POST",{confirm_unprotected:true}),"Access revoked. Also remove the API user in Turnkey."));
  const action=(label,onPress,style=p.button,textStyle=p.buttonText,disabled=false)=>
   <Pressable disabled={busy||disabled} onPress={onPress} style={[style,(busy||disabled)&&p.disabled]}><Text style={textStyle}>{label}</Text></Pressable>;
  return <View>
@@ -66,12 +72,15 @@ export default function AutoTradingPanel({api,authToken,paid,onConfirmIdentity})
    <Text style={[p.headline,{color:running?"#65efb1":"#ffc16a"}]}>{headline}</Text>
    <Text style={p.muted}>{data.notice}</Text>
    {data.status==="ACTIVE"&&!data.engine_enabled&&<Text style={p.warn}>Your authorisation is saved, but the server cannot execute right now. No automatic orders are being placed.</Text>}
-   {data.status==="ACTIVE"&&!!data.expires_at&&<Text style={p.muted}>Authorisation ends {new Date(data.expires_at).toLocaleString()}.</Text>}
-   {data.status==="EXPIRED"&&<Text style={p.warn}>Authorisation ended. Stop-loss and take-profit are not running. Open positions stay in your wallet until you sell them or activate again.</Text>}
-   {(data.status==="ACTIVE"||data.status==="PAUSED")&&<Text style={p.muted}>Pause, revoke and expiry stop every automatic order, including stop-loss sells.</Text>}
-   {data.status==="ACTIVE"&&action("PAUSE",()=>run(()=>call("/pause","POST"),"Paused."),p.secondary,p.secondaryText)}
-   {data.status==="PAUSED"&&action("RESUME",()=>guarded(()=>call("/resume","POST"),"Resumed."))}
-   {(data.status==="ACTIVE"||data.status==="PAUSED"||!!data.linked_wallet)&&action("REVOKE ACCESS",()=>run(()=>call("/revoke","POST"),"Access revoked. Also remove the API user in Turnkey."),p.danger,p.dangerText)}
+   {data.status==="ACTIVE"&&!!data.expires_at&&<Text style={p.muted}>New buys end {new Date(data.expires_at).toLocaleString()}. Stop-loss and take-profit continue after that.</Text>}
+   {live&&!data.exits_active&&<Text style={p.warn}>Stop-loss and take-profit are NOT running: the server cannot execute right now.</Text>}
+   {live&&data.exits_active&&<Text style={p.muted}>Stop-loss and take-profit are watching {open} open position(s). A sale can still fail or fill below the stop price.</Text>}
+   {(data.status==="HALTED"||data.status==="EXPIRED")&&<Text style={p.warn}>Nothing is being signed. Open positions have no stop-loss.</Text>}
+   {data.status==="ACTIVE"&&action("STOP NEW BUYS",()=>run(()=>call("/pause","POST"),"New buys stopped. Exits stay on."),p.secondary,p.secondaryText)}
+   {data.status==="PAUSED"&&action("RESUME NEW BUYS",()=>guarded(()=>call("/resume","POST"),"Resumed."))}
+   {data.status==="HALTED"&&action("RESTORE EXITS ONLY",()=>guarded(()=>call("/resume","POST"),"Exits restored. New buys are still stopped."))}
+   {live&&action("EMERGENCY SHUTDOWN",halt,p.danger,p.dangerText)}
+   {data.status!=="REVOKED"&&!!data.linked_wallet&&action("REVOKE SPIDER WALLET ACCESS",revoke,p.danger,p.dangerText)}
   </View>
   <Text style={p.section}>AUTOMATION LIMITS</Text>
   {LIMITS.map(([key,label])=><View key={key}>
@@ -79,14 +88,14 @@ export default function AutoTradingPanel({api,authToken,paid,onConfirmIdentity})
    <TextInput value={form[key]||""} onChangeText={value=>setForm(f=>({...f,[key]:value}))} keyboardType="decimal-pad" placeholder="Not set" placeholderTextColor="#776e90" style={p.input}/>
   </View>)}
   {action("SAVE AUTOMATION LIMITS",save)}
-  <Text style={p.section}>DELEGATED WALLET · TURNKEY</Text>
-  <Text style={p.muted}>This is a separate wallet from Phantom and Spider Wallet. Enter only its public identifiers. Never paste a private key or recovery phrase.</Text>
+  <Text style={p.section}>SPIDER WALLET · TURNKEY</Text>
+  <Text style={p.muted}>Spider Wallet is your dedicated automated-trading wallet, separate from Phantom and the Device Wallet. Enter only its public identifiers. Never paste a private key or recovery phrase.</Text>
   <TextInput value={org} onChangeText={setOrg} autoCapitalize="none" autoCorrect={false} placeholder="Turnkey organization ID" placeholderTextColor="#776e90" style={p.input}/>
   <TextInput value={wallet} onChangeText={setWallet} autoCapitalize="none" autoCorrect={false} placeholder="Public Solana address" placeholderTextColor="#776e90" style={p.input}/>
   {action("LINK WALLET",()=>run(()=>call("/wallet","PUT",{organization_id:org.trim(),wallet_address:wallet.trim()}),"Wallet linked."),p.secondary,p.secondaryText,!paid)}
-  {data.status!=="ACTIVE"&&data.status!=="PAUSED"&&<>
+  {data.status!=="ACTIVE"&&<>
    <Pressable accessibilityRole="checkbox" accessibilityState={{checked:accepted}} onPress={()=>setAccepted(v=>!v)} style={p.check}>
-    <Text style={p.checkText}>{accepted?"☑":"☐"}  I understand HUNTX will trade with real money while my phone is closed, that token checks cannot catch every scam, and that I can lose it all.</Text>
+    <Text style={p.checkText}>{accepted?"☑":"☐"}  I understand HUNTX will trade with real money while my phone is closed, that token checks cannot catch every scam, that stop-loss keeps selling after my authorisation expires or I stop new buys, and that I can lose it all.</Text>
    </Pressable>
    {action("ACTIVATE FOR 7 DAYS",()=>guarded(()=>call("/activate","POST",{session_wallet:data.linked_wallet,acknowledge_risk:true}),"Activated."),p.button,p.buttonText,!paid||!accepted||!data.engine_enabled||!data.linked_wallet)}
   </>}

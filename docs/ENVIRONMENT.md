@@ -59,3 +59,11 @@ Never paste provider secrets into chat, source files, mobile app configuration, 
 | `AUTO_TRADING_WALLETS` | `userId=organizationId=solanaAddress` entries. The only source of wallet ownership. |
 | `TURNKEY_API_PUBLIC_KEY`, `TURNKEY_API_PRIVATE_KEY` | Delegated API user's P-256 key. |
 | `AUTO_WORKER_INTERVAL_SEC` | Worker cycle, default 30, minimum 10. |
+
+Automatic-buy risk thresholds (optional, on the worker):
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `AUTO_MIN_TOKEN_AGE_MINUTES` | 60 | Minimum age of the pool. |
+| `AUTO_MIN_LIQUIDITY_USD` | 10000 | Floor applied on top of the user's minimum. |
+| `AUTO_MAX_ROUND_TRIP_LOSS_PCT` | 8 | Maximum quoted loss from buying then selling. |
