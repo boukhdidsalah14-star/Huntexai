@@ -9,3 +9,56 @@ services:
     envVars:
       - key: DATABASE_URL
         sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: STRIPE_PRICE_ID
+        sync: false
+      - key: HUNTX_BILLING_SUCCESS_URL
+        sync: false
+      - key: HUNTX_BILLING_CANCEL_URL
+        sync: false
+      - key: HUNTX_BILLING_RETURN_URL
+        sync: false
+      - key: PRIVY_APP_ID
+        sync: false
+      - key: PRIVY_APP_SECRET
+        sync: false
+      - key: PRIVY_SOLANA_POLICY_ID
+        sync: false
+      - key: JUPITER_API_KEY
+        sync: false
+      - key: SOLANA_RPC_URL
+        sync: false
+      - key: SPIDER_WORKER_ENABLED
+        value: "false"
+  - type: worker
+    name: huntx-spider-worker
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerCommand: python -m app.spider_worker
+    region: frankfurt
+    plan: 0.5c-512mb
+    autoDeployTrigger: off
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: PRIVY_APP_ID
+        sync: false
+      - key: PRIVY_APP_SECRET
+        sync: false
+      - key: PRIVY_SOLANA_POLICY_ID
+        sync: false
+      - key: JUPITER_API_KEY
+        sync: false
+      - key: SOLANA_RPC_URL
+        sync: false
+      - key: SPIDER_WORKER_ENABLED
+        value: "false"
+      - key: SPIDER_POLL_SECONDS
+        value: "60"
+      - key: SPIDER_MIN_LIQUIDITY_USD
+        value: "50000"
+      - key: SPIDER_MIN_VOLUME_24H
+        value: "50000"
