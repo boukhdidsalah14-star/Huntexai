@@ -726,6 +726,32 @@ function AppContent(){
   {!signalHistory.length&&<Text style={s.mutedSmall}>No saved signals yet. Each successful scan adds its actual detections. A signal is not an executed trade.</Text>}
   <Text style={s.mutedSmall}>Signals are technical observations, not financial advice or guaranteed outcomes. Public DEX data can be delayed or manipulated. EXIT SETUP is not a short-sale instruction. Signals are not automatically traded. Every swap still requires approval in the connected wallet.</Text>
  </View>}
+{activeTab==="assistant"&&<View style={s.hero}>
+   <Text style={s.h2}>HUNTX AI · COMMAND INTERFACE</Text>
+   <Text style={s.muted}>A separate research assistant for HUNTX, market concepts, app help and risk controls. It cannot sign transactions or control your wallets.</Text>
+   <View style={{alignItems:"center",justifyContent:"center",paddingVertical:20}}>
+    {assistantAvatarMode==="orb"?<View style={{width:116,height:116,borderRadius:58,alignItems:"center",justifyContent:"center",backgroundColor:"#16103b",borderWidth:2,borderColor:"#9b72ff",shadowColor:"#8b5cf6",shadowOpacity:0.9,shadowRadius:24,elevation:12}}><View style={{width:78,height:78,borderRadius:39,backgroundColor:"#102e4a",borderWidth:2,borderColor:"#77e8ff",alignItems:"center",justifyContent:"center"}}><View style={{width:38,height:38,borderRadius:19,backgroundColor:"#b9a5ff",opacity:0.9}}/></View></View>:<View style={{width:116,height:116,borderRadius:58,alignItems:"center",justifyContent:"center",backgroundColor:"#111b31",borderWidth:2,borderColor:"#78eaff"}}><Text style={{fontSize:42,color:"#c7f7ff",fontWeight:"900"}}>◉</Text><Text style={{color:"#b8d8ff",fontSize:9,fontWeight:"900",letterSpacing:2}}>HUNTX</Text></View>}
+    <Text style={{color:"#b8d8ff",fontSize:10,fontWeight:"900",letterSpacing:2,marginTop:12}}>{assistantPersona.toUpperCase()} · {assistantStatus}</Text>
+   </View>
+   <View style={{flexDirection:"row",gap:6,flexWrap:"wrap",marginBottom:10}}>{["jarvis","ultron","analyst"].map(p=><Pressable key={p} onPress={()=>setAssistantPersona(p)} style={{paddingVertical:8,paddingHorizontal:12,borderRadius:9,borderWidth:1,borderColor:assistantPersona===p?"#a78bfa":"#29415a",backgroundColor:assistantPersona===p?"#35245d":"#0b1724"}}><Text style={{color:"#d9f6ff",fontSize:10,fontWeight:"900"}}>{p.toUpperCase()}</Text></Pressable>)}</View>
+   <View style={{flexDirection:"row",gap:8,marginBottom:10}}>
+    <Pressable onPress={()=>setAssistantAvatarMode("orb")} style={{flex:1,padding:9,borderRadius:8,backgroundColor:assistantAvatarMode==="orb"?"#35245d":"#0b1724",borderWidth:1,borderColor:"#49377a"}}><Text style={{color:"#cdefff",fontSize:10,textAlign:"center",fontWeight:"900"}}>ENERGY ORB</Text></Pressable>
+    <Pressable onPress={()=>setAssistantAvatarMode("face")} style={{flex:1,padding:9,borderRadius:8,backgroundColor:assistantAvatarMode==="face"?"#35245d":"#0b1724",borderWidth:1,borderColor:"#49377a"}}><Text style={{color:"#cdefff",fontSize:10,textAlign:"center",fontWeight:"900"}}>AI FACE</Text></Pressable>
+   </View>
+   <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center",marginVertical:8}}>
+    <Text style={s.section}>CONVERSATION</Text>
+    <View style={{flexDirection:"row",gap:12}}><Pressable onPress={()=>setAssistantVoiceEnabled(v=>!v)}><Text style={{color:"#b8d8ff",fontSize:10,fontWeight:"900"}}>{assistantVoiceEnabled?"VOICE ON":"VOICE OFF"}</Text></Pressable><Pressable onPress={()=>Speech.stop()}><Text style={{color:"#ffb4cf",fontSize:10,fontWeight:"900"}}>STOP VOICE</Text></Pressable><Pressable onPress={clearAssistantHistory}><Text style={{color:"#ffb4cf",fontSize:10,fontWeight:"900"}}>CLEAR</Text></Pressable></View>
+   </View>
+   <View style={{minHeight:180,maxHeight:390,backgroundColor:"#080d1a",borderRadius:12,borderWidth:1,borderColor:"#33264f",padding:10}}>
+    {assistantMessages.map((item,index)=><View key={String(index)} style={{alignSelf:item.role==="user"?"flex-end":"flex-start",maxWidth:"92%",backgroundColor:item.role==="user"?"#2a2050":"#10263a",borderRadius:12,padding:10,marginVertical:5,borderWidth:1,borderColor:item.role==="user"?"#7559bd":"#28506a"}}><Text style={{color:"#e5f6ff",fontSize:12,lineHeight:18}}>{item.content}</Text></View>)}
+    {!assistantMessages.length&&<Text style={[s.mutedSmall,{lineHeight:18}]}>Welcome to HUNTX Command. Ask about market research, Solana, risk controls or how to use the app. Use your keyboard microphone for voice dictation; I can speak responses aloud.</Text>}
+    {assistantBusy&&<Text style={s.scanStatus}>HUNTX AI IS THINKING…</Text>}
+   </View>
+   <TextInput value={assistantInput} onChangeText={setAssistantInput} multiline placeholder="Message your HUNTX assistant…" placeholderTextColor="#68839a" style={[s.input,{minHeight:72,textAlignVertical:"top"}]} editable={!assistantBusy}/>
+   <Pressable style={[s.button,{marginTop:4,opacity:assistantBusy||!assistantInput.trim()||!paid?0.45:1}]} disabled={assistantBusy||!assistantInput.trim()||!paid} onPress={sendAssistantMessage}><Text style={s.btnText}>{assistantBusy?"PROCESSING…":"SEND MESSAGE"}</Text></Pressable>
+   {!paid&&<Text style={s.scanStatus}>PREMIUM FEATURE · SIGN IN AND ACTIVATE A SUBSCRIPTION TO CHAT.</Text>}
+   <Text style={s.mutedSmall}>Voice output uses the device's installed speech engine. Voice input uses the keyboard's dictation feature in this build. The assistant does not place trades or access private wallet credentials.</Text>
+  </View>}
 {activeTab==="auto"&&<View style={s.hero}>
   <Text style={s.h2}>Automatic Trading</Text><Text style={s.muted}>You control your own risk settings. Choose the maximum amount per trade, how many positions can be open at once, and your daily loss stop.</Text>
    <View style={[s.statusPanel,{marginBottom:14,borderColor:"#8b5cf6",backgroundColor:"#100d24"}]}>
