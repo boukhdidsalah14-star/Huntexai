@@ -951,6 +951,29 @@ def my_trade_history(limit:int=100, identity:dict=Depends(current_user)):
         return {"ok":True,"count":len(items),"items":items}
 
 
+@app.get("/me/trades/summary")
+def my_trade_summary(identity:dict=Depends(current_user)):
+    """Realised results from confirmed HUNTX executions only, over the whole history."""
+    with Session(engine) as db:
+        user=db.get(User,identity["id"])
+        if not user or not entitlement(user)["premium_access"]: raise HTTPException(403,"Trade performance requires an active premium subscription.")
+        rows=db.query(TradeRecord).filter(TradeRecord.user_id==identity["id"]).all()
+    today=datetime.now(timezone.utc).date()
+    sells=[r for r in rows if r.side=="SELL"]
+    priced=[r for r in sells if r.pnl_usd is not None]
+    realised_today=0.0
+    for r in priced:
+        stamp=r.closed_at
+        if stamp and (stamp.replace(tzinfo=timezone.utc) if stamp.tzinfo is None else stamp.astimezone(timezone.utc)).date()==today:
+            realised_today+=float(r.pnl_usd)
+    return {"ok":True,"realized_pnl_usd":round(sum(float(r.pnl_usd) for r in priced),8),
+        "realized_today_usd":round(realised_today,8),"sells":len(sells),
+        "winning_sells":sum(1 for r in priced if r.pnl_usd>0),"losing_sells":sum(1 for r in priced if r.pnl_usd<0),
+        "sells_without_cost_basis":len(sells)-len(priced),
+        "open_positions":sum(1 for r in rows if r.side=="BUY" and r.status=="OPEN"),
+        "notice":"Calculated from confirmed HUNTX trades. Tokens bought elsewhere have no recorded cost and are excluded from P/L."}
+
+
 @app.get("/me/watchlist")
 def get_my_watchlist(identity:dict=Depends(require_standard_access)):
     with Session(engine) as db:
