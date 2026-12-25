@@ -421,9 +421,11 @@ def run_once():
                 continue
             policy=db.get(__import__("app.main",fromlist=["RiskPolicy"]).RiskPolicy,user_id)
             if not policy:
-                automation.last_error="Risk settings are not configured."
+                message="Risk settings are not configured."
+                notify=automation.last_error!=message
+                automation.last_error=message
                 db.commit()
-                _send_push(user_id,"HUNTX · Spider Wallet paused","Risk settings are missing. Automation remains disabled until they are restored.",{"type":"system_alert"})
+                if notify: _send_push(user_id,"HUNTX · Spider Wallet paused","Risk settings are missing. Automation remains disabled until they are restored.",{"type":"system_alert"})
                 continue
             automation.last_scan_at=datetime.now(timezone.utc)
             db.commit()
