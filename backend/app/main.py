@@ -84,6 +84,7 @@ class TrialSignalDelivery(Base):
     slot=mapped_column(String,nullable=False)
     timezone_name=mapped_column(String,nullable=False)
     signal_json=mapped_column(String,nullable=False)
+    push_sent=mapped_column(Boolean,nullable=False,default=False)
     created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
 
 class TradeRecord(Base):
@@ -152,6 +153,20 @@ class SpiderExecution(Base):
     error=mapped_column(String,nullable=True)
     created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
     updated_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),onupdate=lambda:datetime.now(timezone.utc))
+class PushDevice(Base):
+    __tablename__="push_devices"
+    token=mapped_column(String,primary_key=True)
+    user_id=mapped_column(String,index=True,nullable=False)
+    platform=mapped_column(String,nullable=False)
+    timezone_name=mapped_column(String,nullable=False,default="UTC")
+    updated_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),onupdate=lambda:datetime.now(timezone.utc))
+class SignalPushDelivery(Base):
+    __tablename__="signal_push_deliveries"
+    __table_args__=(UniqueConstraint("user_id","signal_id",name="uq_signal_push_user_signal"),)
+    id=mapped_column(Integer,primary_key=True,autoincrement=True)
+    user_id=mapped_column(String,index=True,nullable=False)
+    signal_id=mapped_column(String,nullable=False)
+    created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
 Base.metadata.create_all(engine)
 def _migrate_signal_history_outcomes():
     columns={"current_price":"FLOAT","return_percent":"FLOAT","outcome_status":"VARCHAR(40)"}
@@ -164,6 +179,14 @@ def _migrate_signal_history_outcomes():
             for name,kind in columns.items():
                 if name not in existing: conn.exec_driver_sql("ALTER TABLE signal_history ADD COLUMN "+name+" "+kind)
 _migrate_signal_history_outcomes()
+def _migrate_trial_push_flag():
+    with engine.begin() as conn:
+        if engine.dialect.name=="postgresql":
+            conn.exec_driver_sql("ALTER TABLE trial_signal_deliveries ADD COLUMN IF NOT EXISTS push_sent BOOLEAN NOT NULL DEFAULT FALSE")
+        elif engine.dialect.name=="sqlite":
+            existing={row[1] for row in conn.exec_driver_sql("PRAGMA table_info(trial_signal_deliveries)").fetchall()}
+            if "push_sent" not in existing: conn.exec_driver_sql("ALTER TABLE trial_signal_deliveries ADD COLUMN push_sent BOOLEAN NOT NULL DEFAULT 0")
+_migrate_trial_push_flag()
 NEON_AUTH_BASE_URL=os.getenv("NEON_AUTH_BASE_URL","").rstrip("/")
 NEON_AUTH_JWKS_URL=os.getenv("NEON_AUTH_JWKS_URL","")
 _jwks=PyJWKClient(NEON_AUTH_JWKS_URL,cache_keys=True) if NEON_AUTH_JWKS_URL else None
@@ -556,6 +579,38 @@ def pause_spider_automation(identity:dict=Depends(current_user)):
             automation.updated_at=datetime.now(timezone.utc)
             db.commit()
         return {"ok":True,"enabled":False,"message":"Spider Wallet automation paused. Any already-submitted on-chain transaction may still settle."}
+
+@app.post("/me/push/register")
+def register_push_device(payload:dict=Body(...),identity:dict=Depends(current_user)):
+    token=str(payload.get("expo_push_token") or "").strip()
+    platform=str(payload.get("platform") or "").lower()
+    timezone_name=str(payload.get("timezone") or "UTC")
+    if not re.fullmatch(r"(?:Expo|Exponent)PushToken\\[[^\\]]{8,180}\\]",token):
+        raise HTTPException(400,"A valid Expo push token is required.")
+    if platform not in ("ios","android"):
+        raise HTTPException(400,"Platform must be ios or android.")
+    try: ZoneInfo(timezone_name)
+    except (ZoneInfoNotFoundError,ValueError): raise HTTPException(400,"Provide a valid IANA timezone.")
+    with Session(engine) as db:
+        device=db.get(PushDevice,token)
+        if not device:
+            device=PushDevice(token=token,user_id=identity["id"],platform=platform,timezone_name=timezone_name)
+            db.add(device)
+        else:
+            device.user_id=identity["id"]
+            device.platform=platform
+            device.timezone_name=timezone_name
+            device.updated_at=datetime.now(timezone.utc)
+        db.commit()
+    return {"ok":True,"registered":True,"platform":platform}
+
+@app.delete("/me/push/register")
+def unregister_push_device(payload:dict=Body(...),identity:dict=Depends(current_user)):
+    token=str(payload.get("expo_push_token") or "").strip()
+    with Session(engine) as db:
+        device=db.query(PushDevice).filter_by(token=token,user_id=identity["id"]).first()
+        if device: db.delete(device);db.commit()
+    return {"ok":True,"registered":False}
 
 @app.get("/me/entitlements")
 def my_entitlements(identity: dict = Depends(current_user)):
