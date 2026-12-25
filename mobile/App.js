@@ -332,7 +332,7 @@ function AppContent(){
      const completed=[...next,{role:"assistant",content:String(data.reply||"")}].slice(-12);
      setAssistantMessages(completed);await AsyncStorage.setItem("huntx_assistant_history_v1",JSON.stringify(completed));
      setAssistantStatus("ONLINE · "+String(data.model||"HUNTX AI").toUpperCase()+" · "+data.remaining_daily_messages+" MESSAGES LEFT TODAY");
-     if(assistantVoiceEnabled&&data.reply)Speech.speak(String(data.reply).slice(0,3500),{language:"en-US",rate:assistantPersona==="sentinel"?0.9:0.96,pitch:assistantPersona==="ultron"?0.88:1.02});
+     if(assistantVoiceEnabled&&data.reply)Speech.speak(String(data.reply).slice(0,3500),{language:"en-US",rate:assistantPersona==="sentinel"?0.9:0.96,pitch:assistantPersona==="sentinel"?0.88:1.02});
    }catch(error){
      const failed=[...next,{role:"assistant",content:"I couldn't reach the HUNTX assistant service: "+String(error.message||"provider unavailable")}].slice(-12);
      setAssistantMessages(failed);setAssistantStatus(String(error.message||"ASSISTANT OFFLINE"));
