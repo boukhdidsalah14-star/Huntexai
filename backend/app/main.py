@@ -150,6 +150,8 @@ class SpiderExecution(Base):
     status=mapped_column(String,nullable=False,default="QUEUED")
     amount_usd=mapped_column(Float,nullable=False,default=0)
     tx_signature=mapped_column(String,nullable=True)
+    provider_reference_id=mapped_column(String,nullable=True)
+    signal_json=mapped_column(String,nullable=True)
     error=mapped_column(String,nullable=True)
     created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
     updated_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),onupdate=lambda:datetime.now(timezone.utc))
