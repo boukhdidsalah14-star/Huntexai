@@ -13,7 +13,8 @@ import math
 from decimal import Decimal, InvalidOperation, ROUND_DOWN
 from urllib.request import Request, urlopen
 from urllib.parse import urlencode
-import json, re, time
+import json, re, time, hmac, hashlib
+from fastapi import Request
 
 DATABASE_URL=os.getenv("DATABASE_URL","sqlite:///./huntx.db")
 if DATABASE_URL.startswith("postgres://"): DATABASE_URL=DATABASE_URL.replace("postgres://","postgresql://",1)
@@ -106,6 +107,20 @@ class TradeRecord(Base):
     opened_at=mapped_column(DateTime(timezone=True),nullable=True)
     closed_at=mapped_column(DateTime(timezone=True),nullable=True)
     created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class BillingSubscription(Base):
+    __tablename__="billing_subscriptions"
+    id=mapped_column(String,primary_key=True)  # Stripe subscription ID
+    user_id=mapped_column(String,index=True,nullable=False)
+    customer_id=mapped_column(String,index=True,nullable=True)
+    status=mapped_column(String,nullable=False,default="pending")
+    current_period_end=mapped_column(DateTime(timezone=True),nullable=True)
+    cancel_at_period_end=mapped_column(Boolean,nullable=False,default=False)
+    updated_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),onupdate=lambda:datetime.now(timezone.utc))
+class BillingWebhookEvent(Base):
+    __tablename__="billing_webhook_events"
+    id=mapped_column(String,primary_key=True)  # Stripe event ID; idempotency key
+    event_type=mapped_column(String,nullable=False)
+    received_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
 Base.metadata.create_all(engine)
 def _migrate_signal_history_outcomes():
     columns={"current_price":"FLOAT","return_percent":"FLOAT","outcome_status":"VARCHAR(40)"}
@@ -250,6 +265,149 @@ def my_trial_recommendations(timezone_name:str=Query("UTC",alias="timezone",max_
                 if not delivery: raise
             delivered.append({"slot":slot,"timezone":timezone_name,"signal":signal,"already_delivered":False})
         return {"ok":True,"local_date":local_now.date().isoformat(),"timezone":timezone_name,"due_slots":due,"recommendations":delivered,"count":len(delivered),"notice":"Only verified live LONG technical crossovers meeting the liquidity, volume and risk-flag filters are included. If no setup qualifies, no signal is fabricated; retry later."}
+
+
+# Billing uses Stripe Checkout hosted pages. Secret keys and price IDs are server-only.
+def _stripe_signature_ok(raw_body: bytes, signature_header: str | None, secret: str, now: int | None = None) -> bool:
+    if not signature_header or not secret:
+        return False
+    fields={}
+    for part in signature_header.split(","):
+        if "=" in part:
+            key,value=part.split("=",1)
+            fields.setdefault(key,[]).append(value)
+    try:
+        timestamp=int(fields.get("t",[""])[0])
+    except (TypeError,ValueError):
+        return False
+    current=int(time.time()) if now is None else int(now)
+    if abs(current-timestamp)>300:
+        return False
+    signed=str(timestamp).encode()+b"."+raw_body
+    expected=hmac.new(secret.encode(),signed,hashlib.sha256).hexdigest()
+    return any(hmac.compare_digest(expected,value) for value in fields.get("v1",[]))
+
+def _stripe_post_form(path: str, fields: dict):
+    secret=os.getenv("STRIPE_SECRET_KEY","").strip()
+    if not secret:
+        raise HTTPException(503,"Billing provider is not configured.")
+    body=urlencode(fields).encode()
+    req=Request("https://api.stripe.com/v1/"+path,data=body,headers={
+        "Authorization":"Bearer "+secret,
+        "Content-Type":"application/x-www-form-urlencoded",
+        "User-Agent":"HUNTX-AI/1.0",
+    })
+    try:
+        with urlopen(req,timeout=25) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except Exception as exc:
+        raise HTTPException(502,"Payment provider request failed: "+str(exc)[:160])
+
+@app.post("/me/billing/checkout")
+def create_billing_checkout(identity:dict=Depends(current_user)):
+    price_id=os.getenv("STRIPE_PRICE_ID","").strip()
+    success_url=os.getenv("HUNTX_BILLING_SUCCESS_URL","").strip()
+    cancel_url=os.getenv("HUNTX_BILLING_CANCEL_URL","").strip()
+    if not price_id or not success_url or not cancel_url or not os.getenv("STRIPE_SECRET_KEY"):
+        raise HTTPException(503,"Billing setup is incomplete. Configure the payment provider, subscription price, and return URLs.")
+    fields={
+        "mode":"subscription",
+        "line_items[0][price]":price_id,
+        "line_items[0][quantity]":"1",
+        "client_reference_id":identity["id"],
+        "metadata[user_id]":identity["id"],
+        "subscription_data[metadata][user_id]":identity["id"],
+        "success_url":success_url,
+        "cancel_url":cancel_url,
+        "allow_promotion_codes":"true",
+    }
+    if identity.get("email"):
+        fields["customer_email"]=identity["email"]
+    session_data=_stripe_post_form("checkout/sessions",fields)
+    if not session_data.get("url") or not session_data.get("id"):
+        raise HTTPException(502,"Payment provider did not return a hosted checkout URL.")
+    return {"ok":True,"checkout_url":session_data["url"],"checkout_session_id":session_data["id"]}
+
+@app.get("/me/billing/status")
+def my_billing_status(identity:dict=Depends(current_user)):
+    with Session(engine) as db:
+        rows=db.query(BillingSubscription).filter_by(user_id=identity["id"]).order_by(BillingSubscription.updated_at.desc()).all()
+        items=[{"subscription_id":r.id,"status":r.status,"current_period_end":r.current_period_end.isoformat() if r.current_period_end else None,
+                "cancel_at_period_end":bool(r.cancel_at_period_end)} for r in rows]
+        user=db.get(User,identity["id"])
+        return {"ok":True,"subscriptions":items,"paid":bool(user and entitlement(user)["paid"]),"paid_until":user.paid_until.isoformat() if user and user.paid_until else None}
+
+@app.post("/webhooks/stripe")
+async def stripe_webhook(request:Request, stripe_signature:str|None=Header(default=None,alias="Stripe-Signature")):
+    secret=os.getenv("STRIPE_WEBHOOK_SECRET","").strip()
+    raw=await request.body()
+    if not secret or not _stripe_signature_ok(raw,stripe_signature,secret):
+        raise HTTPException(400,"Invalid payment webhook signature.")
+    try:
+        event=json.loads(raw.decode("utf-8"))
+        event_id=str(event["id"])
+        event_type=str(event["type"])
+        obj=(event.get("data") or {}).get("object") or {}
+    except Exception:
+        raise HTTPException(400,"Invalid payment webhook payload.")
+    with Session(engine) as db:
+        if db.get(BillingWebhookEvent,event_id):
+            return {"ok":True,"duplicate":True}
+        sub_id=obj.get("id") if event_type.startswith("customer.subscription.") else obj.get("subscription")
+        customer_id=obj.get("customer")
+        metadata=obj.get("metadata") or {}
+        user_id=str(metadata.get("user_id") or obj.get("client_reference_id") or "")
+        subscription=None
+        if sub_id and event_type.startswith("customer.subscription."):
+            subscription=db.get(BillingSubscription,str(sub_id))
+        elif sub_id:
+            subscription=db.get(BillingSubscription,str(sub_id))
+        if not user_id and subscription:
+            user_id=subscription.user_id
+        if not user_id and customer_id:
+            existing=db.query(BillingSubscription).filter_by(customer_id=str(customer_id)).order_by(BillingSubscription.updated_at.desc()).first()
+            if existing: user_id=existing.user_id
+        if event_type=="checkout.session.completed":
+            sub_id=obj.get("subscription")
+            if not sub_id or not user_id:
+                raise HTTPException(400,"Checkout event is missing its subscription or account reference.")
+            subscription=db.get(BillingSubscription,str(sub_id))
+            if not subscription:
+                subscription=BillingSubscription(id=str(sub_id),user_id=user_id,customer_id=str(customer_id or ""),status="pending")
+                db.add(subscription)
+            else:
+                subscription.user_id=user_id
+                subscription.customer_id=str(customer_id or subscription.customer_id or "")
+        elif event_type.startswith("customer.subscription.") and sub_id:
+            if not user_id:
+                raise HTTPException(400,"Subscription event could not be mapped to a HUNTX account.")
+            if not subscription:
+                subscription=BillingSubscription(id=str(sub_id),user_id=user_id,customer_id=str(customer_id or ""),status="pending")
+                db.add(subscription)
+            subscription.user_id=user_id
+            subscription.customer_id=str(customer_id or subscription.customer_id or "")
+            subscription.status=str(obj.get("status") or "unknown")
+            period_end=obj.get("current_period_end")
+            subscription.current_period_end=datetime.fromtimestamp(int(period_end),timezone.utc) if period_end else None
+            subscription.cancel_at_period_end=bool(obj.get("cancel_at_period_end"))
+        elif event_type=="invoice.payment_failed" and sub_id:
+            if subscription:
+                subscription.status="past_due"
+        db.add(BillingWebhookEvent(id=event_id,event_type=event_type))
+        db.flush()
+        if user_id:
+            user=db.get(User,user_id)
+            if user:
+                active=db.query(BillingSubscription).filter(
+                    BillingSubscription.user_id==user_id,
+                    BillingSubscription.status.in_(["active","trialing"]),
+                    BillingSubscription.current_period_end.is_not(None)
+                ).all()
+                valid=[x.current_period_end for x in active if x.current_period_end and
+                       (x.current_period_end.replace(tzinfo=timezone.utc) if x.current_period_end.tzinfo is None else x.current_period_end)>datetime.now(timezone.utc)]
+                user.paid_until=max(valid) if valid else None
+        db.commit()
+    return {"ok":True,"received":True}
 
 @app.get("/me/entitlements")
 def my_entitlements(identity: dict = Depends(current_user)):
