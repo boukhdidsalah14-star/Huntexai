@@ -136,6 +136,7 @@ function AppContent(){
   const [trialRecommendations,setTrialRecommendations]=useState([]),[trialSignalStatus,setTrialSignalStatus]=useState("TWO DAILY LOCAL-TIME SLOTS · 10:00 AM AND 7:00 PM");
  const [authOpen,setAuthOpen]=useState(false),[authUrl,setAuthUrl]=useState(AUTH_URL);
  const [authToken,setAuthToken]=useState(""),[authUser,setAuthUser]=useState(null),[authStatus,setAuthStatus]=useState("Sign in to start your secure 10-day research trial.");
+ const [billingBusy,setBillingBusy]=useState(false),[billingStatus,setBillingStatus]=useState("SUBSCRIPTION BILLING NOT CHECKED");
  async function enableNotifications(){
    try{
      let permission=await Notifications.getPermissionsAsync();
@@ -210,6 +211,33 @@ function AppContent(){
    setPaid(!!data.paid);setTrial(!!data.trial_active);setDaysLeft(Math.ceil(Number(data.trial_days||0)));
    setAuthUser({id:data.id,email:data.email});setAuthStatus(data.paid?"PREMIUM SUBSCRIPTION ACTIVE":data.trial_active?"RESEARCH TRIAL ACTIVE":"TRIAL ENDED · PREMIUM REQUIRED");
    return data;
+ }
+ async function startSubscriptionCheckout(){
+   if(!authToken){setBillingStatus("SIGN IN BEFORE STARTING A SUBSCRIPTION.");return;}
+   if(billingBusy)return;
+   setBillingBusy(true);setBillingStatus("CREATING SECURE HOSTED CHECKOUT…");
+   try{
+     const response=await fetch(API_BASE+"/me/billing/checkout",{method:"POST",headers:{Authorization:"Bearer "+authToken,Accept:"application/json"}});
+     const data=await response.json();
+     if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:(data.detail?.message||"Subscription checkout is not configured."));
+     if(!data.checkout_url)throw new Error("Payment provider did not return a checkout link.");
+     await Linking.openURL(data.checkout_url);
+     setBillingStatus("SECURE CHECKOUT OPENED · ACCESS ACTIVATES AFTER VERIFIED PAYMENT CONFIRMATION.");
+   }catch(error){setBillingStatus(String(error.message||"Could not start subscription checkout."));}
+   finally{setBillingBusy(false);}
+ }
+ async function refreshBillingStatus(){
+   if(!authToken){setBillingStatus("SIGN IN TO CHECK SUBSCRIPTION STATUS.");return;}
+   setBillingBusy(true);
+   try{
+     const response=await fetch(API_BASE+"/me/billing/status",{headers:{Authorization:"Bearer "+authToken,Accept:"application/json"},cache:"no-store"});
+     const data=await response.json();
+     if(!response.ok)throw new Error(data.detail||"Subscription status unavailable.");
+     await loadEntitlements(authToken);
+     const active=(data.subscriptions||[]).find(x=>["active","trialing"].includes(x.status));
+     setBillingStatus(active?"SUBSCRIPTION "+String(active.status).toUpperCase()+" · ACCESS VERIFIED BY SERVER":"NO ACTIVE PAID SUBSCRIPTION · "+(data.subscriptions||[]).length+" RECORD(S)");
+   }catch(error){setBillingStatus(String(error.message||"Subscription status unavailable."));}
+   finally{setBillingBusy(false);}
  }
  async function handleAuthMessage(event){
    try{
@@ -649,6 +677,14 @@ function AppContent(){
   {trial&&!paid&&<View style={[s.statusPanel,{marginTop:12,borderColor:"#7c5ce7"}]}><Text style={s.statusEyebrow}>YOUR 10-DAY TRIAL · DAILY SIGNALS</Text><Text style={s.statusTitle}>10:00 AM + 7:00 PM LOCAL TIME</Text><Text style={s.mutedSmall}>Two daily high-priority market-signal slots. HUNTX uses your device time zone and only shows real, liquid, unflagged technical setups. A slot may remain empty when no setup qualifies.</Text><Text style={s.scanStatus}>{trialSignalStatus}</Text>{trialRecommendations.map(item=><View key={item.slot} style={{paddingVertical:8,borderBottomWidth:1,borderBottomColor:"#26354d"}}><Text style={s.feature}>{item.slot} · {item.signal?.symbol||"No qualifying signal"}</Text><Text style={s.mutedSmall}>{item.signal?String(item.signal.setup||"").replace("_"," ")+" · "+String(item.signal.timeframe||"1h")+" · Liquidity $"+Number(item.signal.liquidityUsd||0).toLocaleString():"No verified high-priority setup was available at the last check."}</Text></View>)}</View>}
   <View style={s.statusPanel}><Text style={s.statusEyebrow}>ACCOUNT ACCESS</Text><Text style={s.statusTitle}>{authStatus}</Text><Text style={s.mutedSmall}>{paid?"All standard and premium features are enabled.":trial?"Your 10-day trial includes discovery, research, portfolio tools and two daily high-priority signal recommendations at 10:00 AM and 7:00 PM in your local time zone. Full signal feed and trading remain premium.":"Sign in to check your account entitlement."}</Text></View>
   <Pressable style={s.button} onPress={()=>{setAuthUrl(AUTH_URL);setAuthOpen(true)}}><Text style={s.btnText}>{authUser?"MANAGE ACCOUNT / SIGN OUT":"SIGN IN / CREATE ACCOUNT"}</Text></Pressable>
+  <View style={[s.statusPanel,{marginTop:12,borderColor:"#7c5ce7"}]}>
+   <Text style={s.statusEyebrow}>HUNTX PREMIUM SUBSCRIPTION</Text>
+   <Text style={s.statusTitle}>{paid?"PREMIUM ACCESS ACTIVE":"UNLOCK PREMIUM FEATURES"}</Text>
+   <Text style={s.mutedSmall}>Secure hosted checkout. Premium access is granted only after the backend verifies the payment provider's signed subscription event.</Text>
+   <Pressable style={[s.button,{marginTop:10,opacity:billingBusy?0.55:1}]} disabled={billingBusy||paid||!authToken} onPress={startSubscriptionCheckout}><Text style={s.btnText}>{billingBusy?"PLEASE WAIT":paid?"SUBSCRIPTION ACTIVE":"SUBSCRIBE TO HUNTX PREMIUM"}</Text></Pressable>
+   <Pressable style={[s.button,{marginTop:8,backgroundColor:"#101b31",borderColor:"#46608b"}]} disabled={billingBusy||!authToken} onPress={refreshBillingStatus}><Text style={s.btnText}>REFRESH SUBSCRIPTION STATUS</Text></Pressable>
+   <Text style={s.scanStatus}>{billingStatus}</Text>
+  </View>
   <View style={[s.statusPanel,{marginTop:12}]}><Text style={s.statusEyebrow}>DEVICE NOTIFICATIONS</Text><Text style={s.statusTitle}>{notificationsEnabled?"ALERTS ENABLED":"ALERTS DISABLED"}</Text><Text style={s.mutedSmall}>Enable local reminders for the 10:00 AM and 7:00 PM trial signal windows. Reminders can arrive while the app is closed; open HUNTX to fetch the live recommendation. Actual signal delivery while closed needs remote push setup.</Text><Pressable style={[s.button,{marginTop:10}]} onPress={enableNotifications}><Text style={s.btnText}>{notificationsEnabled?"REFRESH NOTIFICATION PERMISSION":"ENABLE HUNTX ALERTS"}</Text></Pressable><Text style={s.scanStatus}>{notificationStatus}</Text></View>
  </View>
  <Text style={s.section}>STANDARD ACCESS {trial&&!paid?"· "+daysLeft+" DAYS LEFT":""}</Text>
