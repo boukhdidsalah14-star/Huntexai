@@ -13,7 +13,7 @@ import math
 from decimal import Decimal, InvalidOperation, ROUND_DOWN
 from urllib.request import Request, urlopen
 from urllib.parse import urlencode
-import json, re, time, hmac, hashlib
+import json, re, time, hmac, hashlib, base64, uuid
 from fastapi import Request
 
 DATABASE_URL=os.getenv("DATABASE_URL","sqlite:///./huntx.db")
@@ -121,6 +121,37 @@ class BillingWebhookEvent(Base):
     id=mapped_column(String,primary_key=True)  # Stripe event ID; idempotency key
     event_type=mapped_column(String,nullable=False)
     received_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class SpiderWallet(Base):
+    __tablename__="spider_wallets"
+    user_id=mapped_column(String,primary_key=True)
+    provider_wallet_id=mapped_column(String,unique=True,nullable=False)
+    public_address=mapped_column(String,unique=True,nullable=False)
+    status=mapped_column(String,nullable=False,default="ACTIVE")
+    created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class SpiderAutomation(Base):
+    __tablename__="spider_automations"
+    user_id=mapped_column(String,primary_key=True)
+    enabled=mapped_column(Boolean,nullable=False,default=False)
+    timeframe=mapped_column(String,nullable=False,default="1h")
+    last_scan_at=mapped_column(DateTime(timezone=True),nullable=True)
+    last_error=mapped_column(String,nullable=True)
+    updated_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),onupdate=lambda:datetime.now(timezone.utc))
+class SpiderExecution(Base):
+    __tablename__="spider_executions"
+    __table_args__=(UniqueConstraint("user_id","signal_id",name="uq_spider_execution_user_signal"),)
+    id=mapped_column(Integer,primary_key=True,autoincrement=True)
+    user_id=mapped_column(String,index=True,nullable=False)
+    signal_id=mapped_column(String,nullable=False)
+    wallet_address=mapped_column(String,nullable=False)
+    token_mint=mapped_column(String,nullable=False)
+    symbol=mapped_column(String,nullable=True)
+    side=mapped_column(String,nullable=False)
+    status=mapped_column(String,nullable=False,default="QUEUED")
+    amount_usd=mapped_column(Float,nullable=False,default=0)
+    tx_signature=mapped_column(String,nullable=True)
+    error=mapped_column(String,nullable=True)
+    created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+    updated_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),onupdate=lambda:datetime.now(timezone.utc))
 Base.metadata.create_all(engine)
 def _migrate_signal_history_outcomes():
     columns={"current_price":"FLOAT","return_percent":"FLOAT","outcome_status":"VARCHAR(40)"}
@@ -427,6 +458,102 @@ async def stripe_webhook(request:Request, stripe_signature:str|None=Header(defau
                 user.paid_until=max(valid) if valid else None
         db.commit()
     return {"ok":True,"received":True}
+
+
+def _privy_request(method:str,path:str,payload:dict|None=None,idempotency_key:str|None=None):
+    app_id=os.getenv("PRIVY_APP_ID","").strip()
+    app_secret=os.getenv("PRIVY_APP_SECRET","").strip()
+    if not app_id or not app_secret:
+        raise HTTPException(503,"Spider Wallet provider is not configured.")
+    token=base64.b64encode((app_id+":"+app_secret).encode()).decode()
+    headers={"Authorization":"Basic "+token,"privy-app-id":app_id,"Content-Type":"application/json","Accept":"application/json"}
+    if idempotency_key: headers["Idempotency-Key"]=idempotency_key
+    req=Request("https://api.privy.io"+path,data=json.dumps(payload or {}).encode() if method!="GET" else None,headers=headers,method=method)
+    try:
+        with urlopen(req,timeout=30) as response: return json.loads(response.read().decode("utf-8"))
+    except Exception as exc:
+        raise HTTPException(502,"Spider Wallet provider request failed: "+str(exc)[:160])
+
+@app.get("/me/spider-wallet")
+def get_spider_wallet(identity:dict=Depends(current_user)):
+    with Session(engine) as db:
+        _premium_user(db,identity["id"])
+        wallet=db.get(SpiderWallet,identity["id"])
+        automation=db.get(SpiderAutomation,identity["id"])
+        return {"ok":True,"wallet":None if not wallet else {"address":wallet.public_address,"status":wallet.status,"created_at":wallet.created_at.isoformat() if wallet.created_at else None},
+                "automation":{"enabled":bool(automation and automation.enabled),"timeframe":automation.timeframe if automation else "1h",
+                              "last_scan_at":automation.last_scan_at.isoformat() if automation and automation.last_scan_at else None,
+                              "last_error":automation.last_error if automation else None},
+                "provider_configured":bool(os.getenv("PRIVY_APP_ID") and os.getenv("PRIVY_APP_SECRET") and os.getenv("PRIVY_SOLANA_POLICY_ID")),
+                "worker_configured":os.getenv("SPIDER_WORKER_ENABLED","").lower()=="true"}
+
+@app.post("/me/spider-wallet/create")
+def create_spider_wallet(identity:dict=Depends(current_user)):
+    with Session(engine) as db:
+        _premium_user(db,identity["id"])
+        existing=db.get(SpiderWallet,identity["id"])
+        if existing: return {"ok":True,"wallet":{"address":existing.public_address,"status":existing.status},"created":False}
+        policy_id=os.getenv("PRIVY_SOLANA_POLICY_ID","").strip()
+        if not policy_id:
+            raise HTTPException(503,"Spider Wallet policy is not configured. Configure a Solana transaction policy with spending and program restrictions first.")
+        external_id="huntx_"+hashlib.sha256(identity["id"].encode()).hexdigest()[:48]
+        result=_privy_request("POST","/v1/wallets",{"chain_type":"solana","display_name":"HUNTX Spider Wallet","external_id":external_id,"policy_ids":[policy_id]},"huntx-spider-"+hashlib.sha256(identity["id"].encode()).hexdigest()[:40])
+        wallet_id=str(result.get("id") or "")
+        address=str(result.get("address") or "")
+        if not wallet_id or not re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{32,44}",address):
+            raise HTTPException(502,"Wallet provider did not return a valid Solana wallet.")
+        wallet=SpiderWallet(user_id=identity["id"],provider_wallet_id=wallet_id,public_address=address,status="ACTIVE")
+        db.add(wallet)
+        try: db.commit()
+        except Exception:
+            db.rollback()
+            existing=db.get(SpiderWallet,identity["id"])
+            if existing: return {"ok":True,"wallet":{"address":existing.public_address,"status":existing.status},"created":False}
+            raise HTTPException(409,"Spider Wallet was created externally but could not be linked. Contact support before retrying.")
+        return {"ok":True,"wallet":{"address":address,"status":"ACTIVE"},"created":True}
+
+@app.put("/me/spider-wallet/automation")
+def configure_spider_automation(payload:dict=Body(...),identity:dict=Depends(current_user)):
+    enabled=payload.get("enabled") is True
+    timeframe=str(payload.get("timeframe") or "1h")
+    if timeframe not in ("15m","1h","4h","1d"):
+        raise HTTPException(400,"Timeframe must be 15m, 1h, 4h or 1d.")
+    with Session(engine) as db:
+        _premium_user(db,identity["id"])
+        wallet=db.get(SpiderWallet,identity["id"])
+        if not wallet or wallet.status!="ACTIVE":
+            raise HTTPException(409,"Create an active Spider Wallet before enabling automation.")
+        if enabled:
+            if payload.get("confirm_risk") is not True:
+                raise HTTPException(400,"Explicit risk confirmation is required to enable autonomous trading.")
+            if os.getenv("SPIDER_WORKER_ENABLED","").lower()!="true":
+                raise HTTPException(503,"Autonomous execution worker is not enabled by the operator.")
+            if not all(os.getenv(k) for k in ("PRIVY_APP_ID","PRIVY_APP_SECRET","PRIVY_SOLANA_POLICY_ID","JUPITER_API_KEY")):
+                raise HTTPException(503,"Spider Wallet signing policy or trading provider is not fully configured.")
+            policy=_get_or_create_risk(db,identity["id"])
+            if not all(math.isfinite(float(x)) and float(x)>0 for x in (policy.max_trade_usd,policy.daily_loss_limit_usd,policy.daily_profit_target_usd)) or policy.max_open_positions<1:
+                raise HTTPException(409,"Valid server-side risk limits are required before automation can start.")
+        automation=db.get(SpiderAutomation,identity["id"])
+        if not automation:
+            automation=SpiderAutomation(user_id=identity["id"],enabled=False,timeframe=timeframe)
+            db.add(automation)
+        automation.enabled=enabled
+        automation.timeframe=timeframe
+        automation.last_error=None
+        automation.updated_at=datetime.now(timezone.utc)
+        db.commit()
+        return {"ok":True,"enabled":automation.enabled,"timeframe":automation.timeframe}
+
+@app.post("/me/spider-wallet/pause")
+def pause_spider_automation(identity:dict=Depends(current_user)):
+    with Session(engine) as db:
+        _premium_user(db,identity["id"])
+        automation=db.get(SpiderAutomation,identity["id"])
+        if automation:
+            automation.enabled=False
+            automation.updated_at=datetime.now(timezone.utc)
+            db.commit()
+        return {"ok":True,"enabled":False,"message":"Spider Wallet automation paused. Any already-submitted on-chain transaction may still settle."}
 
 @app.get("/me/entitlements")
 def my_entitlements(identity: dict = Depends(current_user)):
