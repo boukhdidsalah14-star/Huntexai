@@ -87,7 +87,7 @@ GitHub Actions artifacts expire. Archive the final APK, iOS simulator output, lo
 - Requires an EAS project, push credentials, physical-device tests and the separate worker running. Local notifications alone are not proof of remote delivery.
 
 ### HUNTX AI assistant
-- Separate mobile assistant page with Jarvis, Ultron and Analyst personas, orb/face presentation modes and speech output.
+- Separate mobile assistant page with Command, Sentinel and Analyst personas, orb/face presentation modes and speech output.
 - Premium Responses API endpoint with server-side key and daily message limit.
 - Voice output uses the device speech engine. Voice input in this candidate uses the phone's keyboard dictation; native in-app speech recognition is not included.
 - Requires buyer-owned OpenAI API key/model and budget controls.
