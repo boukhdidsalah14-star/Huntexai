@@ -2,6 +2,7 @@ import unittest
 import hashlib
 import hmac
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import create_engine
@@ -9,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.crawler import _pair_token, _normalise_profile, _score_token
 from app.main import Base, RiskPolicy, TradeIntent, TradeRecord, User, entitlement, _risk_guard, _trial_due_slots, _high_priority_trial_signals, _stripe_signature_ok, app, health
+from app.spider_worker import _token_delta
 
 
 class CrawlerCoreTests(unittest.TestCase):
@@ -79,6 +81,10 @@ class ApiSmokeTests(unittest.TestCase):
             ("POST", "/me/billing/checkout"),
             ("GET", "/me/billing/status"),
             ("POST", "/me/billing/portal"),
+            ("GET", "/me/spider-wallet"),
+            ("POST", "/me/spider-wallet/create"),
+            ("PUT", "/me/spider-wallet/automation"),
+            ("POST", "/me/spider-wallet/pause"),
             ("POST", "/webhooks/stripe"),
             ("GET", "/me/trial/recommendations"),
             ("GET", "/me/risk-settings"),
@@ -219,6 +225,23 @@ class ApiSmokeTests(unittest.TestCase):
         test_engine.dispose()
 
 
+
+
+    def test_spider_wallet_token_delta_is_scoped_to_wallet_owner_and_mint(self):
+        tx={"meta":{
+            "preTokenBalances":[
+                {"owner":"wallet-a","mint":"mint-a","uiTokenAmount":{"uiAmountString":"10"}},
+                {"owner":"wallet-b","mint":"mint-a","uiTokenAmount":{"uiAmountString":"100"}},
+                {"owner":"wallet-a","mint":"mint-b","uiTokenAmount":{"uiAmountString":"5"}},
+            ],
+            "postTokenBalances":[
+                {"owner":"wallet-a","mint":"mint-a","uiTokenAmount":{"uiAmountString":"13.5"}},
+                {"owner":"wallet-b","mint":"mint-a","uiTokenAmount":{"uiAmountString":"100"}},
+                {"owner":"wallet-a","mint":"mint-b","uiTokenAmount":{"uiAmountString":"5"}},
+            ],
+        }}
+        self.assertEqual(_token_delta(tx,"wallet-a","mint-a"),Decimal("3.5"))
+        self.assertEqual(_token_delta(tx,"wallet-a","mint-b"),Decimal("0"))
 
     def test_entitlement_handles_naive_database_timestamps(self):
         user=User(id="naive-user",email="naive@example.test",
