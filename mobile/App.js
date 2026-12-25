@@ -21,7 +21,7 @@ const TEST_MODE=process.env.EXPO_PUBLIC_TEST_MODE==="true";
 Notifications.setNotificationHandler({handleNotification:async()=>({shouldShowAlert:true,shouldPlaySound:true,shouldSetBadge:false})});
 
 const standard=["AI Spider Search Engine","Meme Coin Discovery","Wallet Analysis","Token Research","Market Intelligence","Portfolio Tools"];
-const premium=["Trading Signals","Automatic Trading","Advanced Trading","Premium Analytics"];
+const premium=["Trading Signals","Automatic Trading","Advanced Trading","Premium Analytics","HUNTX AI Assistant with Voice Replies"];
 const nodes=[{x:9,y:24},{x:25,y:70},{x:42,y:24},{x:59,y:70},{x:76,y:24},{x:92,y:70}];
 const featuredCoins=[
  {symbol:"SHIB",logo:"https://assets.coingecko.com/coins/images/11939/large/shiba.png"},
