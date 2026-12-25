@@ -139,7 +139,7 @@ function AppContent(){
  const [authOpen,setAuthOpen]=useState(false),[authUrl,setAuthUrl]=useState(AUTH_URL);
  const [authToken,setAuthToken]=useState(""),[authUser,setAuthUser]=useState(null),[authStatus,setAuthStatus]=useState("Sign in to start your secure 10-day research trial.");
  const [billingBusy,setBillingBusy]=useState(false),[billingStatus,setBillingStatus]=useState("SUBSCRIPTION BILLING NOT CHECKED");
- const [spiderWallet,setSpiderWallet]=useState(null),[spiderAutomation,setSpiderAutomation]=useState(false),[spiderTimeframe,setSpiderTimeframe]=useState("1h");
+ const [spiderWallet,setSpiderWallet]=useState(null),[spiderAutomation,setSpiderAutomation]=useState(false),[spiderTimeframe,setSpiderTimeframe]=useState("1h"),[spiderRecentWithdrawals,setSpiderRecentWithdrawals]=useState([]);
  const [assistantMessages,setAssistantMessages]=useState([]),[assistantInput,setAssistantInput]=useState(""),[assistantBusy,setAssistantBusy]=useState(false),[assistantPersona,setAssistantPersona]=useState("jarvis"),[assistantAvatarMode,setAssistantAvatarMode]=useState("orb"),[assistantVoiceEnabled,setAssistantVoiceEnabled]=useState(true),[assistantStatus,setAssistantStatus]=useState("AI ASSISTANT READY");
  const [spiderWalletStatus,setSpiderWalletStatus]=useState("SPIDER WALLET NOT CREATED"),[spiderWalletBusy,setSpiderWalletBusy]=useState(false),[spiderWalletConsent,setSpiderWalletConsent]=useState(false),[withdrawRecipient,setWithdrawRecipient]=useState(""),[withdrawAmount,setWithdrawAmount]=useState(""),[withdrawBusy,setWithdrawBusy]=useState(false);
  async function registerRemotePush(token=authToken){
@@ -277,7 +277,7 @@ function AppContent(){
    try{
      const response=await fetch(API_BASE+"/me/spider-wallet",{headers:{Authorization:"Bearer "+authToken,Accept:"application/json"},cache:"no-store"});
      const data=await response.json();if(!response.ok)throw new Error(data.detail||"Spider Wallet status unavailable.");
-     setSpiderWallet(data.wallet||null);setSpiderAutomation(!!data.automation?.enabled);setSpiderTimeframe(data.automation?.timeframe||"1h");
+     setSpiderWallet(data.wallet||null);setSpiderRecentWithdrawals(data.recent_withdrawals||[]);setSpiderAutomation(!!data.automation?.enabled);setSpiderTimeframe(data.automation?.timeframe||"1h");
      setSpiderWalletStatus(data.wallet?(data.automation?.enabled?"AUTONOMOUS MODE ENABLED · WORKER STATUS "+(data.worker_configured?"CONFIGURED":"NOT CONFIGURED"):"WALLET READY · AUTOMATION PAUSED"):(data.provider_configured?"READY TO CREATE YOUR SEPARATE SPIDER WALLET":"PROVIDER OR SOLANA POLICY SETUP REQUIRED"));
    }catch(error){setSpiderWalletStatus(String(error.message||"Spider Wallet status unavailable."));}
  }
@@ -760,6 +760,7 @@ function AppContent(){
     <Text style={s.mutedSmall}>A separate managed Solana wallet for automation. It is not your Phantom wallet. Only deposit funds you deliberately allocate to it. The signing provider manages key material; HUNTX never requests your Phantom recovery phrase.</Text>
     {spiderWallet?<><Text selectable style={[s.feature,{marginTop:9}]}>{spiderWallet.address}</Text>
      <Text style={s.scanStatus}>AVAILABLE SOL · {spiderWallet.balance_sol==null?"BALANCE UNAVAILABLE":Number(spiderWallet.balance_sol).toFixed(5)+" SOL"}</Text>
+     {spiderRecentWithdrawals.length>0&&<View style={{marginTop:8,padding:9,borderRadius:8,backgroundColor:"#0b1724"}}><Text style={s.statusEyebrow}>RECENT WITHDRAWALS</Text>{spiderRecentWithdrawals.slice(0,3).map((w,index)=><Text key={String(index)} style={s.mutedSmall}>{w.status} · {Number(w.amount_sol||0).toFixed(5)} SOL {w.signature?"· "+w.signature.slice(0,12)+"…":""}</Text>)}</View>}
      <TextInput value={withdrawRecipient} onChangeText={setWithdrawRecipient} placeholder="Destination Solana wallet address" placeholderTextColor="#68839a" autoCapitalize="none" style={s.input}/>
      <TextInput value={withdrawAmount} onChangeText={setWithdrawAmount} placeholder="Amount to withdraw (SOL)" placeholderTextColor="#68839a" keyboardType="decimal-pad" style={s.input}/>
      <Pressable style={[s.button,{marginTop:2,backgroundColor:"#173d4c",borderColor:"#58d8eb",borderWidth:1,opacity:withdrawBusy?0.5:1}]} disabled={withdrawBusy||!authToken} onPress={submitSpiderWithdrawal}><Text style={[s.btnText,{color:"#c9f9ff"}]}>{withdrawBusy?"WITHDRAWING…":"WITHDRAW SOL TO EXTERNAL WALLET"}</Text></Pressable>
