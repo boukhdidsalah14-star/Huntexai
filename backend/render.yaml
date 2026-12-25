@@ -33,6 +33,8 @@ services:
         sync: false
       - key: SPIDER_WORKER_ENABLED
         value: "false"
+      - key: PUSH_WORKER_ENABLED
+        value: "false"
   - type: worker
     name: huntx-spider-worker
     runtime: docker
@@ -56,6 +58,12 @@ services:
         sync: false
       - key: SPIDER_WORKER_ENABLED
         value: "false"
+      - key: PUSH_WORKER_ENABLED
+        value: "false"
+      - key: EXPO_ACCESS_TOKEN
+        sync: false
+      - key: PUSH_SIGNAL_TIMEFRAME
+        value: "1h"
       - key: SPIDER_POLL_SECONDS
         value: "60"
       - key: SPIDER_MIN_LIQUIDITY_USD
