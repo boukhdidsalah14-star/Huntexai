@@ -416,6 +416,16 @@ def _stripe_post_form(path: str, fields: dict):
 
 @app.post("/me/billing/checkout")
 def create_billing_checkout(identity:dict=Depends(current_user)):
+    with Session(engine) as db:
+        user=db.get(User,identity["id"])
+        if user and entitlement(user)["paid"]:
+            raise HTTPException(409,"This account already has premium access. Use the billing portal to manage or cancel the subscription.")
+        existing=db.query(BillingSubscription).filter(
+            BillingSubscription.user_id==identity["id"],
+            BillingSubscription.status.in_(["active","trialing","past_due","incomplete","pending"])
+        ).first()
+        if existing:
+            raise HTTPException(409,"A subscription is already being processed for this account. Refresh billing status or use the billing portal.")
     price_id=os.getenv("STRIPE_PRICE_ID","").strip()
     success_url=os.getenv("HUNTX_BILLING_SUCCESS_URL","").strip()
     cancel_url=os.getenv("HUNTX_BILLING_CANCEL_URL","").strip()
