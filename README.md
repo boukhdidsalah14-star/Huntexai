@@ -1,41 +1,47 @@
 # HUNTX AI
 
-HUNTX AI is a Solana-focused Android/iOS memecoin research app built with Expo React Native and a FastAPI backend.
+HUNTX AI is a Solana-focused memecoin research and trading-app codebase built with Expo React Native and a FastAPI backend.
 
-## Current app scope
+## Product scope
 
 - Dark interface with purple and light-blue accents.
-- Original spider crawler in `web/spider-crawler.html`; keep this implementation as the source of truth rather than redesigning it.
-- Token discovery and market research, wallet analysis, portfolio tracking, global search, and X search.
-- Market charts and token research tools where provider data is available.
-- Signals screen with selectable 15m, 1h, 4h, and 1d timeframes, scan refresh, and signal history.
-- Auto Trader area with trade history and user-configurable risk settings.
-- Local notifications for supported in-app signal and trade events.
-- Trial and paid-feature UI. Billing is not connected yet.
-
-## Risk settings
-
-The user chooses their own maximum trade amount, maximum open positions, daily loss limit, and daily profit target. The app must not silently impose a fixed $6 maximum or another hard-coded user-facing trade cap.
+- Original spider crawler in `web/spider-crawler.html`; preserve this implementation as the source of truth.
+- Token discovery, market research, wallet-analysis and portfolio-related code paths.
+- Signal and signal-history flows.
+- User-configurable risk-policy fields.
+- Jupiter swap preparation and a user-approved wallet-signing/confirmation path.
+- Trial and entitlement API/UI foundations.
 
 ## Build status
 
-- Android standalone APK workflow completed successfully for the current December 18, 2026 build. The APK is available as the `HUNTX-AI-Android-standalone-APK` artifact in GitHub Actions; artifacts expire, so retain a downloaded copy.
-- iOS simulator build is being run separately. A simulator build is not an App Store release.
-- Backend health endpoint is deployed at https://huntx-ai-api.onrender.com/health.
-- Preview: https://huntx-ai-visual-preview.onrender.com
+- Android standalone **test-mode** APK workflow: successful.
+- iOS Simulator build workflow: successful. This is not an App Store/TestFlight release.
+- Backend API checks: successful.
+- Mobile dependency audit: completed and reported 28 vulnerabilities (1 critical, 8 high, 19 moderate). Findings remain to be reviewed and remediated.
+- Physical-device QA and full end-to-end production acceptance: not yet completed.
 
-## Not enabled / remaining before production
+See the [Buyer Technical Handover](docs/BUYER_TECHNICAL_HANDOVER.md) for the implementation boundary, verified status, buyer setup requirements, and safety requirements.
 
-- **Payments and subscription activation:** not integrated. Trial/premium UI is not proof of payment or entitlement.
-- **Live unattended trading:** deliberately deferred. Current Phantom swap signing remains user-approved/manual; do not enable unattended execution until the user explicitly chooses a secure separate trading-wallet custody model, risk enforcement, audit logging, and tests.
-- **Remote push notifications:** local in-app notifications are implemented; background/remote push delivery still needs Expo/EAS project setup and FCM/APNs credentials.
-- **iOS distribution:** App Store/TestFlight release requires Apple signing and distribution setup.
-- **Production hardening:** verify authentication and authorization, persistent database configuration, provider availability, rate limits, monitoring, and end-to-end device testing before public production launch.
+## Important production limitations
 
-## Data integrity and safety
+- Billing and payment-backed subscription activation are not implemented.
+- Spider Wallet unattended/automatic trading is not implemented. The current backend trading status requires user approval and does not run background automatic execution.
+- The manual Phantom/Jupiter trading path is present in code but has not been verified end-to-end with a real wallet and confirmed live transaction in the target deployment.
+- Remote push delivery is not configured.
+- The separate Jarvis-style AI chat/voice assistant is not implemented.
+- Live X search requires provider access and credentials that are not configured in production.
+- App Store / Play Store distribution signing and release setup remain separate buyer tasks.
+- Production hosting, database, provider credentials, and deployment ownership must be verified and transferred by the purchaser.
 
-- Do not fabricate token, social, signal, wallet, or execution data. Show unavailable/stale status when providers do not return reliable data.
-- Signal scores and backtests are research aids, not guarantees or validated trading advice.
-- Never request or store the user's main Phantom recovery phrase or private key.
-- Never represent a submitted or simulated action as a confirmed on-chain trade. Only show an execution as confirmed after verifying its transaction.
-- Keep real automatic trading disabled until separately authorized and fully tested.
+## Risk and data integrity
+
+- Users must control their own risk settings; do not impose a hidden fixed trade cap.
+- Do not fabricate token, social, signal, wallet, or execution data. Mark unavailable or stale data clearly.
+- Signal scores are research aids, not guarantees or validated trading advice.
+- Never request or store a user's main Phantom recovery phrase or private key.
+- Never show an order as a confirmed trade until the transaction is verified on-chain.
+- Keep real-money and unattended execution disabled until the relevant security, provider, legal, and end-to-end requirements have been satisfied.
+
+## Development checks
+
+The Android workflow runs crawler synchronization/parsing checks, JSX checks, Expo prebuild, and a standalone APK build. Run these checks on a dedicated branch when changing the mobile app. Do not apply major Expo/React Native upgrades blindly; verify native compatibility and preserve the original crawler.
