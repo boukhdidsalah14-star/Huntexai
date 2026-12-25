@@ -1,5 +1,6 @@
 import unittest
 from unittest.mock import patch
+from types import SimpleNamespace
 import hashlib
 import hmac
 from datetime import datetime, timedelta, timezone
@@ -11,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.crawler import _pair_token, _normalise_profile, _score_token
 from app.main import Base, RiskPolicy, TradeIntent, SpiderExecution, TradeRecord, User, entitlement, _risk_guard, _trial_due_slots, _high_priority_trial_signals, _stripe_signature_ok, _build_unsigned_spider_transfer, app, health
-from app.spider_worker import _token_delta, _wallet_sol_delta, _record_confirmed_trade
+from app.spider_worker import _token_delta, _wallet_sol_delta, _record_confirmed_trade, _execute_signal
 from solders.hash import Hash
 from solders.keypair import Keypair
 from solders.pubkey import Pubkey
@@ -194,6 +195,64 @@ class ApiSmokeTests(unittest.TestCase):
             self.assertFalse(next_guard["allowed"])
             self.assertEqual(next_guard["pending_orders"], 1)
             self.assertIn("MAX_OPEN_POSITIONS_REACHED", next_guard["reasons"])
+        test_engine.dispose()
+
+    def test_spider_worker_executes_and_confirms_a_jupiter_buy_with_mocked_providers(self):
+        test_engine = create_engine("sqlite://")
+        Base.metadata.create_all(test_engine)
+        with Session(test_engine) as db:
+            db.add(RiskPolicy(
+                user_id="worker-user",
+                max_trade_usd=10.0,
+                max_open_positions=3,
+                daily_loss_limit_usd=20.0,
+                daily_profit_target_usd=30.0,
+            ))
+            db.commit()
+
+        def rpc(method, params):
+            if method == "getTokenSupply":
+                return {"value": {"decimals": 6}}
+            if method == "getBalance":
+                return {"value": 1_000_000_000}
+            if method == "getTransaction":
+                return {"meta": {"err": None}}
+            raise AssertionError("Unexpected Solana RPC method: " + method)
+
+        wallet = SimpleNamespace(public_address="spider-wallet", provider_wallet_id="privy-wallet")
+        policy = SimpleNamespace(
+            max_trade_usd=10.0, max_open_positions=3,
+            daily_loss_limit_usd=20.0, daily_profit_target_usd=30.0,
+        )
+        signal = {
+            "id": "solana:mint-worker", "timeframe": "1h", "candleTime": 123456,
+            "chainId": "solana", "tokenAddress": "mint-worker", "poolAddress": "pool-worker",
+            "symbol": "WORK", "name": "Worker Test", "priceUsd": 0.01,
+            "setup": "LONG_SETUP", "riskFlags": [],
+        }
+        with patch("app.spider_worker.engine", test_engine), \
+             patch("app.spider_worker._solana_rpc", side_effect=rpc), \
+             patch("app.spider_worker._sol_usd_price", return_value=100.0), \
+             patch("app.spider_worker._json_request", return_value={
+                 "transaction": "signed-by-provider-after-user-approval-placeholder",
+                 "requestId": "jupiter-request-worker", "outAmount": "1000000000",
+             }), \
+             patch("app.spider_worker._privy_rpc", return_value={"data": {"signature": "5" * 64}}), \
+             patch("app.spider_worker._wait_for_confirmation", return_value={"confirmationStatus": "confirmed"}), \
+             patch("app.spider_worker._record_confirmed_trade") as record_trade, \
+             patch("app.spider_worker._send_push"):
+            result = _execute_signal("worker-user", wallet, signal, policy)
+
+        self.assertEqual(result, "CONFIRMED")
+        record_trade.assert_called_once()
+        with Session(test_engine) as db:
+            execution = db.query(SpiderExecution).filter_by(
+                user_id="worker-user", signal_id="solana:mint-worker:1h:123456:BUY"
+            ).one()
+            self.assertEqual(execution.status, "CONFIRMED")
+            self.assertEqual(execution.tx_signature, "5" * 64)
+            self.assertAlmostEqual(execution.amount_usd, 10.0, places=6)
+            self.assertIsNotNone(execution.provider_reference_id)
         test_engine.dispose()
 
     def test_spider_trade_history_uses_confirmed_fill_prices_not_signal_prices(self):
