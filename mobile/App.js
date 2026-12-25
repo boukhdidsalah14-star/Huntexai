@@ -14,6 +14,7 @@ import CRAWLER_HTML from "./crawlerHtml";
 
 const API_BASE=(process.env.EXPO_PUBLIC_API_BASE||"https://huntx-ai-api.onrender.com").replace(/\/+$/, "");
 const AUTH_URL=process.env.EXPO_PUBLIC_AUTH_URL||"https://huntx-ai-visual-preview.onrender.com/auth.html";
+const TEST_MODE=process.env.EXPO_PUBLIC_TEST_MODE==="true";
 
 Notifications.setNotificationHandler({handleNotification:async()=>({shouldShowAlert:true,shouldPlaySound:true,shouldSetBadge:false})});
 
@@ -342,6 +343,7 @@ function AppContent(){
    catch(e){setTradeHistoryStatus(String(e.message||"Trade history unavailable"))}
  }
  async function executeWalletOrder(side){
+   if(TEST_MODE){setTradeOrderStatus("TRADING DISABLED IN THIS TEST BUILD · No wallet transaction will be signed or submitted.");return}
    if(!paid||!authToken){setTradeOrderStatus("Verified premium sign-in is required for trading.");return}
    if(!phantomSdkReady){setTradeOrderStatus("Wallet connection is not configured yet. HUNTX needs its Phantom SDK key from the Phantom developer portal.");return}
    if(!isLoggedIn||!phantom){showLoginOptions();return}
