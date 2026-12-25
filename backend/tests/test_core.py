@@ -229,11 +229,12 @@ class ApiSmokeTests(unittest.TestCase):
                 "sell-signature", 0.0, sell_tx, 100.0)
         with Session(test_engine) as db:
             rows = db.query(TradeRecord).filter_by(user_id="fill-user").order_by(TradeRecord.id).all()
-            self.assertEqual(len(rows), 2)
+            self.assertEqual(len(rows), 1)
             self.assertAlmostEqual(rows[0].entry_price, 0.01, places=8)
             self.assertEqual(rows[0].status, "CLOSED")
-            self.assertAlmostEqual(rows[1].exit_price, 0.02, places=8)
-            self.assertAlmostEqual(rows[1].pnl_usd, 10.0, places=6)
+            self.assertEqual(rows[0].side, "SELL")
+            self.assertAlmostEqual(rows[0].exit_price, 0.02, places=8)
+            self.assertAlmostEqual(rows[0].pnl_usd, 10.0, places=6)
         test_engine.dispose()
 
     def test_spider_sol_balance_delta_uses_the_wallet_account_index(self):
