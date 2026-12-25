@@ -1,21 +1,27 @@
 import "./setupPolyfill";
 import {Buffer} from "buffer";
 import * as ExpoLinking from "expo-linking";
+import Constants from "expo-constants";
 import {PhantomProvider,usePhantom} from "@phantom/react-native-wallet-sdk";
 import {VersionedTransaction} from "@solana/web3.js";
 import React,{useState,useEffect,useRef} from "react";
-import {SafeAreaView,ScrollView,View,Text,Image,Pressable,TextInput,Linking,BackHandler,StyleSheet,Animated,Easing,Modal} from "react-native";
+import {SafeAreaView,ScrollView,View,Text,Image,Pressable,TextInput,Linking,BackHandler,StyleSheet,Animated,Easing,Modal,Alert} from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 import * as Notifications from "expo-notifications";
+import * as Speech from "expo-speech";
 import { AppState, Platform } from "react-native";
 import { WebView } from "react-native-webview";
 import CRAWLER_HTML from "./crawlerHtml";
 
+const API_BASE=(process.env.EXPO_PUBLIC_API_BASE||"https://huntx-ai-api.onrender.com").replace(/\/+$/, "");
+const AUTH_URL=process.env.EXPO_PUBLIC_AUTH_URL||"https://huntx-ai-visual-preview.onrender.com/auth.html";
+const TEST_MODE=process.env.EXPO_PUBLIC_TEST_MODE==="true";
+
 Notifications.setNotificationHandler({handleNotification:async()=>({shouldShowAlert:true,shouldPlaySound:true,shouldSetBadge:false})});
 
 const standard=["AI Spider Search Engine","Meme Coin Discovery","Wallet Analysis","Token Research","Market Intelligence","Portfolio Tools"];
-const premium=["Trading Signals","Automatic Trading","Advanced Trading","Premium Analytics"];
+const premium=["Trading Signals","Automatic Trading","Advanced Trading","Premium Analytics","HUNTX AI Assistant with Voice Replies"];
 const nodes=[{x:9,y:24},{x:25,y:70},{x:42,y:24},{x:59,y:70},{x:76,y:24},{x:92,y:70}];
 const featuredCoins=[
  {symbol:"SHIB",logo:"https://assets.coingecko.com/coins/images/11939/large/shiba.png"},
@@ -130,8 +136,26 @@ function AppContent(){
  const [paid,setPaid]=useState(false),[trial,setTrial]=useState(false),[daysLeft,setDaysLeft]=useState(0);
  const [notificationsEnabled,setNotificationsEnabled]=useState(false),[notificationStatus,setNotificationStatus]=useState("NOTIFICATIONS OFF");
   const [trialRecommendations,setTrialRecommendations]=useState([]),[trialSignalStatus,setTrialSignalStatus]=useState("TWO DAILY LOCAL-TIME SLOTS · 10:00 AM AND 7:00 PM");
- const [authOpen,setAuthOpen]=useState(false),[authUrl,setAuthUrl]=useState("https://huntx-ai-visual-preview.onrender.com/auth.html");
+ const [authOpen,setAuthOpen]=useState(false),[authUrl,setAuthUrl]=useState(AUTH_URL);
  const [authToken,setAuthToken]=useState(""),[authUser,setAuthUser]=useState(null),[authStatus,setAuthStatus]=useState("Sign in to start your secure 10-day research trial.");
+ const [billingBusy,setBillingBusy]=useState(false),[billingStatus,setBillingStatus]=useState("SUBSCRIPTION BILLING NOT CHECKED");
+ const [spiderWallet,setSpiderWallet]=useState(null),[spiderAutomation,setSpiderAutomation]=useState(false),[spiderTimeframe,setSpiderTimeframe]=useState("1h"),[spiderRecentWithdrawals,setSpiderRecentWithdrawals]=useState([]);
+ const [assistantMessages,setAssistantMessages]=useState([]),[assistantInput,setAssistantInput]=useState(""),[assistantBusy,setAssistantBusy]=useState(false),[assistantPersona,setAssistantPersona]=useState("command"),[assistantAvatarMode,setAssistantAvatarMode]=useState("orb"),[assistantVoiceEnabled,setAssistantVoiceEnabled]=useState(true),[assistantStatus,setAssistantStatus]=useState("AI ASSISTANT READY");
+ const [spiderWalletStatus,setSpiderWalletStatus]=useState("SPIDER WALLET NOT CREATED"),[spiderWalletBusy,setSpiderWalletBusy]=useState(false),[spiderWalletConsent,setSpiderWalletConsent]=useState(false),[withdrawRecipient,setWithdrawRecipient]=useState(""),[withdrawAmount,setWithdrawAmount]=useState(""),[withdrawBusy,setWithdrawBusy]=useState(false);
+ async function registerRemotePush(token=authToken){
+   if(!token){setNotificationStatus("LOCAL ALERTS ENABLED · SIGN IN TO REGISTER REMOTE PUSH.");return false;}
+   const projectId=Constants.easConfig?.projectId||Constants.expoConfig?.extra?.eas?.projectId||process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
+   if(!projectId){setNotificationStatus("LOCAL ALERTS ENABLED · REMOTE PUSH NEEDS THE BUYER'S EAS PROJECT ID.");return false;}
+   const push=await Notifications.getExpoPushTokenAsync({projectId});
+   const expoToken=push?.data;
+   if(!expoToken)throw new Error("Expo did not return a device push token.");
+   await AsyncStorage.setItem("huntx_expo_push_token_v1",expoToken);
+   const timezone=Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC";
+   const response=await fetch(API_BASE+"/me/push/register",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({expo_push_token:expoToken,platform:Platform.OS,timezone})});
+   const data=await response.json();if(!response.ok)throw new Error(data.detail||"Could not register remote push.");
+   setNotificationStatus("LOCAL ALERTS + REMOTE PUSH REGISTERED · "+Platform.OS.toUpperCase());
+   return true;
+ }
  async function enableNotifications(){
    try{
      let permission=await Notifications.getPermissionsAsync();
@@ -141,6 +165,7 @@ function AppContent(){
      await AsyncStorage.setItem("huntx_notifications_enabled","true");
      setNotificationsEnabled(true);setNotificationStatus("LOCAL ALERTS + TRIAL REMINDERS ENABLED");
      await Notifications.scheduleNotificationAsync({content:{title:"HUNTX AI alerts enabled",body:"You'll receive alerts for signal scans and confirmed Phantom trades.",sound:"default"},trigger:null});
+     try{await registerRemotePush(authToken);}catch(pushError){setNotificationStatus("LOCAL ALERTS ENABLED · REMOTE PUSH SETUP: "+String(pushError.message||"UNAVAILABLE"));}
    }catch(error){setNotificationStatus(String(error.message||"Could not enable notifications."));}
  }
  async function scheduleTrialSignalReminders(){
@@ -156,7 +181,7 @@ function AppContent(){
    if(!token||!trial)return;
    try{
      const zone=Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC";
-     const response=await fetch("https://huntx-ai-api.onrender.com/me/trial/recommendations?timezone="+encodeURIComponent(zone),{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});
+     const response=await fetch(API_BASE+"/me/trial/recommendations?timezone="+encodeURIComponent(zone),{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});
      const data=await response.json();if(!response.ok)throw new Error(data.detail||"Trial signal check unavailable");
      const items=Array.isArray(data.recommendations)?data.recommendations:[];
      setTrialRecommendations(items);
@@ -201,11 +226,123 @@ function AppContent(){
    return()=>clearInterval(timer);
  },[activeTab,paid,authToken]);
  async function loadEntitlements(token){
-   const response=await fetch("https://huntx-ai-api.onrender.com/me/entitlements",{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});
+   const response=await fetch(API_BASE+"/me/entitlements",{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});
    const data=await response.json();if(!response.ok)throw new Error(data.detail||"Could not verify account access.");
    setPaid(!!data.paid);setTrial(!!data.trial_active);setDaysLeft(Math.ceil(Number(data.trial_days||0)));
    setAuthUser({id:data.id,email:data.email});setAuthStatus(data.paid?"PREMIUM SUBSCRIPTION ACTIVE":data.trial_active?"RESEARCH TRIAL ACTIVE":"TRIAL ENDED · PREMIUM REQUIRED");
    return data;
+ }
+ async function startSubscriptionCheckout(){
+   if(!authToken){setBillingStatus("SIGN IN BEFORE STARTING A SUBSCRIPTION.");return;}
+   if(billingBusy)return;
+   setBillingBusy(true);setBillingStatus("CREATING SECURE HOSTED CHECKOUT…");
+   try{
+     const response=await fetch(API_BASE+"/me/billing/checkout",{method:"POST",headers:{Authorization:"Bearer "+authToken,Accept:"application/json"}});
+     const data=await response.json();
+     if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:(data.detail?.message||"Subscription checkout is not configured."));
+     if(!data.checkout_url)throw new Error("Payment provider did not return a checkout link.");
+     await Linking.openURL(data.checkout_url);
+     setBillingStatus("SECURE CHECKOUT OPENED · ACCESS ACTIVATES AFTER VERIFIED PAYMENT CONFIRMATION.");
+   }catch(error){setBillingStatus(String(error.message||"Could not start subscription checkout."));}
+   finally{setBillingBusy(false);}
+ }
+ async function refreshBillingStatus(){
+   if(!authToken){setBillingStatus("SIGN IN TO CHECK SUBSCRIPTION STATUS.");return;}
+   setBillingBusy(true);
+   try{
+     const response=await fetch(API_BASE+"/me/billing/status",{headers:{Authorization:"Bearer "+authToken,Accept:"application/json"},cache:"no-store"});
+     const data=await response.json();
+     if(!response.ok)throw new Error(data.detail||"Subscription status unavailable.");
+     await loadEntitlements(authToken);
+     const active=(data.subscriptions||[]).find(x=>["active","trialing"].includes(x.status));
+     setBillingStatus(active?"SUBSCRIPTION "+String(active.status).toUpperCase()+" · ACCESS VERIFIED BY SERVER":"NO ACTIVE PAID SUBSCRIPTION · "+(data.subscriptions||[]).length+" RECORD(S)");
+   }catch(error){setBillingStatus(String(error.message||"Subscription status unavailable."));}
+   finally{setBillingBusy(false);}
+ }
+ async function openBillingPortal(){
+   if(!authToken){setBillingStatus("SIGN IN TO MANAGE YOUR SUBSCRIPTION.");return;}
+   setBillingBusy(true);setBillingStatus("OPENING SECURE SUBSCRIPTION MANAGEMENT…");
+   try{
+     const response=await fetch(API_BASE+"/me/billing/portal",{method:"POST",headers:{Authorization:"Bearer "+authToken,Accept:"application/json"}});
+     const data=await response.json();
+     if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:"Billing management is not configured.");
+     if(!data.portal_url)throw new Error("Payment provider did not return a management link.");
+     await Linking.openURL(data.portal_url);
+     setBillingStatus("SUBSCRIPTION MANAGEMENT OPENED · CHANGES SYNC AFTER VERIFIED PROVIDER EVENTS.");
+   }catch(error){setBillingStatus(String(error.message||"Could not open subscription management."));}
+   finally{setBillingBusy(false);}
+ }
+ async function loadSpiderWallet(){
+   if(!authToken)return;
+   try{
+     const response=await fetch(API_BASE+"/me/spider-wallet",{headers:{Authorization:"Bearer "+authToken,Accept:"application/json"},cache:"no-store"});
+     const data=await response.json();if(!response.ok)throw new Error(data.detail||"Spider Wallet status unavailable.");
+     setSpiderWallet(data.wallet||null);setSpiderRecentWithdrawals(data.recent_withdrawals||[]);setSpiderAutomation(!!data.automation?.enabled);setSpiderTimeframe(data.automation?.timeframe||"1h");
+     setSpiderWalletStatus(data.wallet?(data.automation?.enabled?"AUTONOMOUS MODE REQUESTED · WORKER HEARTBEAT "+(data.worker_healthy?"HEALTHY":"NOT HEALTHY")+" · LAST SCAN "+(data.automation?.last_scan_at||"NOT RECORDED")+(data.automation?.last_error?" · "+data.automation.last_error:""):"WALLET READY · AUTOMATION PAUSED"):(data.provider_configured?"READY TO CREATE YOUR SEPARATE SPIDER WALLET":"PROVIDER OR SOLANA POLICY SETUP REQUIRED"));
+   }catch(error){setSpiderWalletStatus(String(error.message||"Spider Wallet status unavailable."));}
+ }
+ async function createSpiderWallet(){
+   if(TEST_MODE){setSpiderWalletStatus("TEST APK · LIVE WALLET CREATION IS DISABLED. Use a buyer-configured production build for real-money wallet actions.");return;}
+   if(!authToken||!paid||!spiderWalletConsent){setSpiderWalletStatus("PREMIUM SIGN-IN AND EXPLICIT MANAGED-WALLET CONSENT ARE REQUIRED.");return;}
+   setSpiderWalletBusy(true);setSpiderWalletStatus("CREATING YOUR SEPARATE SPIDER WALLET…");
+   try{
+     const response=await fetch(API_BASE+"/me/spider-wallet/create",{method:"POST",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({accept_managed_wallet_terms:true})});
+     const data=await response.json();if(!response.ok)throw new Error(data.detail||"Spider Wallet creation failed.");
+     setSpiderWallet(data.wallet||null);setSpiderWalletConsent(false);setSpiderWalletStatus("SPIDER WALLET CREATED · "+String(data.wallet?.address||"ADDRESS UNAVAILABLE"));
+     await loadSpiderWallet();
+   }catch(error){setSpiderWalletStatus(String(error.message||"Spider Wallet creation failed."));}
+   finally{setSpiderWalletBusy(false);}
+ }
+ async function submitSpiderWithdrawal(){
+   if(TEST_MODE){setSpiderWalletStatus("TEST APK · LIVE WITHDRAWALS ARE DISABLED.");return;}
+   if(!authToken||!spiderWallet||!withdrawRecipient.trim()||!withdrawAmount.trim()){setSpiderWalletStatus("ENTER A DESTINATION ADDRESS AND WITHDRAWAL AMOUNT.");return;}
+   Alert.alert("Confirm Spider Wallet withdrawal","Send "+withdrawAmount+" SOL from your separate Spider Wallet to:\n"+withdrawRecipient+"\n\nOnly continue if you control this destination address.",[
+     {text:"CANCEL",style:"cancel"},
+     {text:"CONFIRM WITHDRAWAL",style:"destructive",onPress:async()=>{
+       setWithdrawBusy(true);setSpiderWalletStatus("BUILDING AND SUBMITTING WITHDRAWAL…");
+       try{
+         const response=await fetch(API_BASE+"/me/spider-wallet/withdraw",{method:"POST",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({recipient:withdrawRecipient.trim(),amount_sol:withdrawAmount,confirm:true})});
+         const data=await response.json();if(!response.ok)throw new Error(data.detail||"Withdrawal failed.");
+         setSpiderWalletStatus("WITHDRAWAL "+String(data.status||"SUBMITTED")+" · "+String(data.signature||""));
+         setWithdrawAmount("");await loadSpiderWallet();
+       }catch(error){setSpiderWalletStatus(String(error.message||"Withdrawal failed."));}
+       finally{setWithdrawBusy(false);}
+     }}
+   ]);
+ }
+ async function configureSpiderAutomation(enabled){
+   if(TEST_MODE&&enabled){setSpiderWalletStatus("TEST APK · LIVE AUTOMATIC TRADING IS DISABLED. Use a buyer-configured production build after provider and signing-policy verification.");return;}
+   if(!authToken||!spiderWallet|| (enabled&&!paid)){setSpiderWalletStatus("CREATE YOUR SPIDER WALLET; PREMIUM IS REQUIRED ONLY TO ENABLE AUTOMATION.");return;}
+   setSpiderWalletBusy(true);setSpiderWalletStatus(enabled?"REQUESTING AUTONOMOUS TRADING ENABLE…":"PAUSING SPIDER WALLET…");
+   try{
+     const endpoint=enabled?"/me/spider-wallet/automation":"/me/spider-wallet/pause";
+     const response=await fetch(API_BASE+endpoint,{method:enabled?"PUT":"POST",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:enabled?JSON.stringify({enabled:true,timeframe:spiderTimeframe,confirm_risk:true}):JSON.stringify({})});
+     const data=await response.json();if(!response.ok)throw new Error(data.detail||"Could not update Spider Wallet automation.");
+     setSpiderAutomation(!!data.enabled);setSpiderWalletStatus(data.enabled?"AUTONOMOUS TRADING ENABLED · CHECK WORKER MONITORING":"SPIDER WALLET AUTOMATION PAUSED");
+     await loadSpiderWallet();
+   }catch(error){setSpiderWalletStatus(String(error.message||"Could not update Spider Wallet automation."));}
+   finally{setSpiderWalletBusy(false);}
+ }
+ async function sendAssistantMessage(){
+   const message=assistantInput.trim();
+   if(!message||assistantBusy)return;
+   if(!authToken||!paid){setAssistantStatus("SIGN IN AND ACTIVATE PREMIUM TO USE THE HUNTX AI ASSISTANT.");return;}
+   const next=[...assistantMessages,{role:"user",content:message}].slice(-12);
+   setAssistantMessages(next);setAssistantInput("");setAssistantBusy(true);setAssistantStatus("THINKING…");
+   try{
+     const response=await fetch(API_BASE+"/me/assistant/chat",{method:"POST",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({persona:assistantPersona,messages:next})});
+     const data=await response.json();if(!response.ok)throw new Error(data.detail||"Assistant request failed.");
+     const completed=[...next,{role:"assistant",content:String(data.reply||"")}].slice(-12);
+     setAssistantMessages(completed);await AsyncStorage.setItem("huntx_assistant_history_v1",JSON.stringify(completed));
+     setAssistantStatus("ONLINE · "+String(data.model||"HUNTX AI").toUpperCase()+" · "+data.remaining_daily_messages+" MESSAGES LEFT TODAY");
+     if(assistantVoiceEnabled&&data.reply)Speech.speak(String(data.reply).slice(0,3500),{language:"en-US",rate:assistantPersona==="sentinel"?0.9:0.96,pitch:assistantPersona==="sentinel"?0.88:1.02});
+   }catch(error){
+     const failed=[...next,{role:"assistant",content:"I couldn't reach the HUNTX assistant service: "+String(error.message||"provider unavailable")}].slice(-12);
+     setAssistantMessages(failed);setAssistantStatus(String(error.message||"ASSISTANT OFFLINE"));
+   }finally{setAssistantBusy(false);}
+ }
+ async function clearAssistantHistory(){
+   await Speech.stop();setAssistantMessages([]);await AsyncStorage.removeItem("huntx_assistant_history_v1");setAssistantStatus("CONVERSATION CLEARED");
  }
  async function handleAuthMessage(event){
    try{
@@ -214,6 +351,11 @@ function AppContent(){
        await SecureStore.setItemAsync("huntx_auth_token",message.token);setAuthToken(message.token);
        setAuthUser(message.user||null);await loadEntitlements(message.token);setAuthOpen(false);
      }else if(message.type==="signed_out"){
+       try{
+         const pushToken=await AsyncStorage.getItem("huntx_expo_push_token_v1");
+         if(pushToken&&authToken)await fetch(API_BASE+"/me/push/register",{method:"DELETE",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({expo_push_token:pushToken})});
+         await AsyncStorage.removeItem("huntx_expo_push_token_v1");
+       }catch(pushError){}
        await SecureStore.deleteItemAsync("huntx_auth_token");setAuthToken("");setAuthUser(null);setPaid(false);setTrial(false);setDaysLeft(0);
        setAuthStatus("Signed out. Sign in to access your HUNTX account.");setAuthOpen(false);
      }
@@ -224,6 +366,8 @@ function AppContent(){
      if(alive){setAuthToken(token);await loadEntitlements(token);}
    }catch(error){if(alive){await SecureStore.deleteItemAsync("huntx_auth_token");setAuthToken("");setAuthUser(null);setPaid(false);setTrial(false);setDaysLeft(0);setAuthStatus("Your session expired. Sign in again.");}}
  })();return()=>{alive=false}},[]);
+ useEffect(()=>{if(activeTab==="auto"&&authToken)loadSpiderWallet();},[activeTab,authToken]);
+ useEffect(()=>{AsyncStorage.getItem("huntx_assistant_history_v1").then(raw=>{if(raw){const parsed=JSON.parse(raw);if(Array.isArray(parsed))setAssistantMessages(parsed.slice(-12));}}).catch(()=>{});},[]);
  useEffect(()=>{AsyncStorage.getItem("huntx_portfolio_v1").then(raw=>{if(raw){const parsed=JSON.parse(raw);if(Array.isArray(parsed))setPortfolio(parsed)}}).catch(()=>{});},[]);
  useEffect(()=>{AsyncStorage.getItem("huntx_risk_settings_v1").then(raw=>{if(!raw)return;const v=JSON.parse(raw);if(Number.isFinite(v.maxTradeUsd)&&v.maxTradeUsd>0)setMaxTradeUsd(v.maxTradeUsd);if(Number.isInteger(v.maxOpenPositions)&&v.maxOpenPositions>=1)setMaxOpenPositions(v.maxOpenPositions);if(Number.isFinite(v.dailyLossLimitUsd)&&v.dailyLossLimitUsd>0)setDailyLossLimitUsd(v.dailyLossLimitUsd);if(Number.isFinite(v.dailyProfitTargetUsd)&&v.dailyProfitTargetUsd>0)setDailyProfitTargetUsd(v.dailyProfitTargetUsd);}).catch(()=>{});},[]);
  useEffect(()=>{setRiskDraft({maxTradeUsd:String(maxTradeUsd),maxOpenPositions:String(maxOpenPositions),dailyLossLimitUsd:String(dailyLossLimitUsd),dailyProfitTargetUsd:String(dailyProfitTargetUsd)});},[maxTradeUsd,maxOpenPositions,dailyLossLimitUsd,dailyProfitTargetUsd]);
@@ -238,7 +382,7 @@ function AppContent(){
    try{
      await AsyncStorage.setItem("huntx_risk_settings_v1",JSON.stringify(next));
      if(authToken&&paid){
-       const response=await fetch("https://huntx-ai-api.onrender.com/me/risk-settings",{method:"PUT",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({max_trade_usd:next.maxTradeUsd,max_open_positions:next.maxOpenPositions,daily_loss_limit_usd:next.dailyLossLimitUsd,daily_profit_target_usd:next.dailyProfitTargetUsd})});
+       const response=await fetch(API_BASE+"/me/risk-settings",{method:"PUT",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({max_trade_usd:next.maxTradeUsd,max_open_positions:next.maxOpenPositions,daily_loss_limit_usd:next.dailyLossLimitUsd,daily_profit_target_usd:next.dailyProfitTargetUsd})});
        const data=await response.json();if(!response.ok)throw new Error(data.detail||"Could not sync risk settings");
        setRiskSettingsSaved(true);setRiskSettingsScope("ACCOUNT SYNC");
      }else{setRiskSettingsSaved(true);setRiskSettingsScope("DEVICE ONLY · PREMIUM SIGN-IN REQUIRED FOR SERVER SYNC");}
@@ -247,13 +391,13 @@ function AppContent(){
  function updateRiskSetting(key,value){const next={maxTradeUsd,maxOpenPositions,dailyLossLimitUsd,dailyProfitTargetUsd,[key]:value};if(key==="maxTradeUsd")setMaxTradeUsd(value);if(key==="maxOpenPositions")setMaxOpenPositions(value);if(key==="dailyLossLimitUsd")setDailyLossLimitUsd(value);if(key==="dailyProfitTargetUsd")setDailyProfitTargetUsd(value);saveRiskSettings(next);}
  async function loadAccountRiskSettings(token){
    try{
-     const response=await fetch("https://huntx-ai-api.onrender.com/me/risk-settings",{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});
+     const response=await fetch(API_BASE+"/me/risk-settings",{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});
      const data=await response.json();if(!response.ok)throw new Error(data.detail||"Risk settings are not synced");
      let v=data.settings;
      if(!data.configured){
        const raw=await AsyncStorage.getItem("huntx_risk_settings_v1");
        if(raw){const local=JSON.parse(raw);v={max_trade_usd:Number(local.maxTradeUsd),max_open_positions:Number(local.maxOpenPositions),daily_loss_limit_usd:Number(local.dailyLossLimitUsd),daily_profit_target_usd:Number(local.dailyProfitTargetUsd)};}
-       const save=await fetch("https://huntx-ai-api.onrender.com/me/risk-settings",{method:"PUT",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify(v)});
+       const save=await fetch(API_BASE+"/me/risk-settings",{method:"PUT",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify(v)});
        const saved=await save.json();if(!save.ok)throw new Error(saved.detail||"Could not migrate risk settings to your account");v=saved.settings;
      }
      if(v){setMaxTradeUsd(Number(v.max_trade_usd));setMaxOpenPositions(Number(v.max_open_positions));setDailyLossLimitUsd(Number(v.daily_loss_limit_usd));setDailyProfitTargetUsd(Number(v.daily_profit_target_usd));await AsyncStorage.setItem("huntx_risk_settings_v1",JSON.stringify({maxTradeUsd:Number(v.max_trade_usd),maxOpenPositions:Number(v.max_open_positions),dailyLossLimitUsd:Number(v.daily_loss_limit_usd),dailyProfitTargetUsd:Number(v.daily_profit_target_usd)}));setRiskSettingsSaved(true);setRiskSettingsScope("ACCOUNT SYNC");}
@@ -266,7 +410,7 @@ function AppContent(){
    if(!query||!Number.isFinite(amount)||amount<=0){setPortfolioStatus("Enter a token name or contract and a positive holding amount.");return}
    setPortfolioBusy(true);setPortfolioStatus("Finding the token's live market pair…");
    try{
-     const response=await fetch("https://huntx-ai-api.onrender.com/crawler/search?q="+encodeURIComponent(query)+"&chain=all&limit=20");
+     const response=await fetch(API_BASE+"/crawler/search?q="+encodeURIComponent(query)+"&chain=all&limit=20");
      const data=await response.json();if(!response.ok)throw new Error(data.detail||"Token lookup unavailable");
      const token=(data.tokens||[]).find(t=>t.priceUsd&&t.tokenAddress);
      if(!token)throw new Error("No priced market pair found. Try its contract address.");
@@ -284,7 +428,7 @@ function AppContent(){
    try{
      const next=await Promise.all(portfolio.map(async item=>{
        try{
-         const r=await fetch("https://huntx-ai-api.onrender.com/crawler/search?q="+encodeURIComponent(item.tokenAddress)+"&chain=all&limit=20");
+         const r=await fetch(API_BASE+"/crawler/search?q="+encodeURIComponent(item.tokenAddress)+"&chain=all&limit=20");
          const d=await r.json();const match=(d.tokens||[]).find(t=>String(t.tokenAddress).toLowerCase()===String(item.tokenAddress).toLowerCase()&&t.priceUsd);
          return match?{...item,priceUsd:Number(match.priceUsd),logo:match.logo||item.logo,change24h:match.change24h}:item;
        }catch(e){return item}
@@ -294,7 +438,7 @@ function AppContent(){
  }
  useEffect(()=>{if(authToken&&paid){loadSignalHistory(authToken);loadTradeHistory(authToken);loadAccountRiskSettings(authToken)}},[authToken,paid]);
  useEffect(()=>{if(!authToken||!paid)return;const timer=setInterval(()=>{loadTradeHistory(authToken)},30000);return()=>clearInterval(timer)},[authToken,paid]);
- useEffect(()=>{if(!selectedTrade){setTradeCandles([]);setTradeChartStatus("");return}let active=true;setTradeCandles([]);setTradeChartStatus("Loading real trade candles…");const pool=selectedTrade.pool_address||selectedTrade.poolAddress;const chain=selectedTrade.chain_id||selectedTrade.chainId;if(!pool||!chain){setTradeChartStatus("No indexed pool is linked to this trade.");return()=>{active=false}}const controller=new AbortController();fetch("https://huntx-ai-api.onrender.com/crawler/chart/"+encodeURIComponent(chain)+"/"+encodeURIComponent(pool)+"?timeframe="+encodeURIComponent(tradeTimeframe)+"&limit=120",{headers:{Accept:"application/json"},cache:"no-store",signal:controller.signal}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Chart unavailable");return d}).then(d=>{if(active){const rows=(d.candles||[]).filter(c=>[c.open,c.high,c.low,c.close].every(v=>Number.isFinite(Number(v))));setTradeCandles(rows);setTradeChartStatus(rows.length?"REAL "+tradeTimeframe.toUpperCase()+" CANDLES":"No historical candles available.")}}).catch(e=>{if(active)setTradeChartStatus(String(e.message||"Trade chart unavailable"))});return()=>{active=false;controller.abort()}},[selectedTrade,tradeTimeframe]);
+ useEffect(()=>{if(!selectedTrade){setTradeCandles([]);setTradeChartStatus("");return}let active=true;setTradeCandles([]);setTradeChartStatus("Loading real trade candles…");const pool=selectedTrade.pool_address||selectedTrade.poolAddress;const chain=selectedTrade.chain_id||selectedTrade.chainId;if(!pool||!chain){setTradeChartStatus("No indexed pool is linked to this trade.");return()=>{active=false}}const controller=new AbortController();fetch(API_BASE+"/crawler/chart/"+encodeURIComponent(chain)+"/"+encodeURIComponent(pool)+"?timeframe="+encodeURIComponent(tradeTimeframe)+"&limit=120",{headers:{Accept:"application/json"},cache:"no-store",signal:controller.signal}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Chart unavailable");return d}).then(d=>{if(active){const rows=(d.candles||[]).filter(c=>[c.open,c.high,c.low,c.close].every(v=>Number.isFinite(Number(v))));setTradeCandles(rows);setTradeChartStatus(rows.length?"REAL "+tradeTimeframe.toUpperCase()+" CANDLES":"No historical candles available.")}}).catch(e=>{if(active)setTradeChartStatus(String(e.message||"Trade chart unavailable"))});return()=>{active=false;controller.abort()}},[selectedTrade,tradeTimeframe]);
  const portfolioValue=portfolio.reduce((sum,item)=>sum+(Number(item.amount)||0)*(Number(item.priceUsd)||0),0);
  const allowed=paid||trial;
  const marketFilteredTokens=crawlerTokens.filter(t=>marketMode==="gain"?t.change24h!=null&&Number.isFinite(Number(t.change24h))&&Number(t.change24h)>0:marketMode==="loss"?t.change24h!=null&&Number.isFinite(Number(t.change24h))&&Number(t.change24h)<0:(t.isNew===true||(t.ageMinutes!=null&&Number.isFinite(Number(t.ageMinutes))&&Number(t.ageMinutes)<=1440)));
@@ -306,7 +450,7 @@ function AppContent(){
    if(!address){setWalletStatus("Enter a public Solana wallet address.");return}
    setWalletBusy(true);setWalletStatus("Reading public on-chain data…");
    try{
-     const response=await fetch("https://huntx-ai-api.onrender.com/wallet/solana/"+encodeURIComponent(address));
+     const response=await fetch(API_BASE+"/wallet/solana/"+encodeURIComponent(address));
      const data=await response.json();
      if(!response.ok)throw new Error(data.detail||"Wallet lookup failed");
      setWalletData(data);setWalletStatus("WALLET SNAPSHOT READY");
@@ -320,7 +464,7 @@ function AppContent(){
    setBacktestBusy(old=>({...old,[key]:true}));
    setBacktestResults(old=>({...old,[key]:"Loading historical hourly candles…"}));
    try{
-     const response=await fetch("https://huntx-ai-api.onrender.com/crawler/backtest/"+encodeURIComponent(token.chainId)+"/"+encodeURIComponent(token.pairAddress));
+     const response=await fetch(API_BASE+"/crawler/backtest/"+encodeURIComponent(token.chainId)+"/"+encodeURIComponent(token.pairAddress));
      const data=await response.json();if(!response.ok)throw new Error(data.detail||"Backtest unavailable");
      if(!data.available){setBacktestResults(old=>({...old,[key]:data.reason||"Not enough history."}));return}
      setBacktestResults(old=>({...old,[key]:data}));
@@ -330,15 +474,16 @@ function AppContent(){
 
  async function loadSignalHistory(token=authToken){
    if(!token){setSignalHistoryStatus("Sign in to sync signal history.");return}
-   try{const r=await fetch("https://huntx-ai-api.onrender.com/me/signals/history?limit=100",{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.detail||"Signal history unavailable");setSignalHistory(Array.isArray(d.items)?d.items:[]);setSignalHistoryStatus("ACCOUNT SYNC · "+Number(d.count||0)+" SAVED SIGNALS")}
+   try{const r=await fetch(API_BASE+"/me/signals/history?limit=100",{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.detail||"Signal history unavailable");setSignalHistory(Array.isArray(d.items)?d.items:[]);setSignalHistoryStatus("ACCOUNT SYNC · "+Number(d.count||0)+" SAVED SIGNALS")}
    catch(e){setSignalHistoryStatus(String(e.message||"Signal history unavailable"))}
  }
  async function loadTradeHistory(token=authToken){
    if(!token){setTradeHistoryStatus("Sign in with premium access to view trade history.");return}
-   try{const r=await fetch("https://huntx-ai-api.onrender.com/me/trades?limit=100",{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.detail||"Trade history unavailable");setTradeHistory(Array.isArray(d.items)?d.items:[]);setTradeHistoryStatus("ACCOUNT SYNC · "+Number(d.count||0)+" CONFIRMED TRADE RECORDS")}
+   try{const r=await fetch(API_BASE+"/me/trades?limit=100",{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.detail||"Trade history unavailable");setTradeHistory(Array.isArray(d.items)?d.items:[]);setTradeHistoryStatus("ACCOUNT SYNC · "+Number(d.count||0)+" CONFIRMED TRADE RECORDS")}
    catch(e){setTradeHistoryStatus(String(e.message||"Trade history unavailable"))}
  }
  async function executeWalletOrder(side){
+   if(TEST_MODE){setTradeOrderStatus("TRADING DISABLED IN THIS TEST BUILD · No wallet transaction will be signed or submitted.");return}
    if(!paid||!authToken){setTradeOrderStatus("Verified premium sign-in is required for trading.");return}
    if(!phantomSdkReady){setTradeOrderStatus("Wallet connection is not configured yet. HUNTX needs its Phantom SDK key from the Phantom developer portal.");return}
    if(!isLoggedIn||!phantom){showLoginOptions();return}
@@ -351,7 +496,7 @@ function AppContent(){
    let pendingRequestId="";let executionSubmitted=false;
    try{
      const headers={Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"};
-     const orderResponse=await fetch("https://huntx-ai-api.onrender.com/me/trading/order",{method:"POST",headers,body:JSON.stringify({wallet_address:walletAddress,token_mint:tradeTokenMint.trim(),side,amount_usd:side==="BUY"?Number(tradeAmountUsd):undefined,token_amount:side==="SELL"?Number(tradeTokenAmount):undefined})});
+     const orderResponse=await fetch(API_BASE+"/me/trading/order",{method:"POST",headers,body:JSON.stringify({wallet_address:walletAddress,token_mint:tradeTokenMint.trim(),side,amount_usd:side==="BUY"?Number(tradeAmountUsd):undefined,token_amount:side==="SELL"?Number(tradeTokenAmount):undefined})});
      const order=await orderResponse.json();
      if(!orderResponse.ok)throw new Error(typeof order.detail==="string"?order.detail:(order.detail?.message||"Jupiter could not prepare this order."));
      if(!order.transaction||!order.request_id)throw new Error("Jupiter did not return a signable transaction.");
@@ -362,7 +507,7 @@ function AppContent(){
      const signedTransaction=Buffer.from(signed.serialize()).toString("base64");
      executionSubmitted=true;
      setTradeOrderStatus("Wallet signed. Sending through Jupiter and waiting for on-chain confirmation…");
-     const executeResponse=await fetch("https://huntx-ai-api.onrender.com/me/trading/execute",{method:"POST",headers,body:JSON.stringify({request_id:order.request_id,signed_transaction:signedTransaction})});
+     const executeResponse=await fetch(API_BASE+"/me/trading/execute",{method:"POST",headers,body:JSON.stringify({request_id:order.request_id,signed_transaction:signedTransaction})});
      const execution=await executeResponse.json();
      if(!executeResponse.ok)throw new Error(typeof execution.detail==="string"?execution.detail:(execution.detail?.message||"Jupiter could not confirm this trade."));
      const rec=execution.record||{};
@@ -370,7 +515,7 @@ function AppContent(){
      setTradeTokenAmount("");
      await sendLocalAlert("HUNTX trade confirmed",String(rec.side||side)+" "+String(order.token_symbol||"TOKEN")+" was confirmed on Solana.");
      await loadTradeHistory(authToken);
-   }catch(error){if(pendingRequestId&&!executionSubmitted){try{await fetch("https://huntx-ai-api.onrender.com/me/trading/cancel",{method:"POST",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({request_id:pendingRequestId})})}catch(cancelError){}}setTradeOrderStatus(String(error.message||"Order cancelled or failed. No unverified trade was recorded."))}
+   }catch(error){if(pendingRequestId&&!executionSubmitted){try{await fetch(API_BASE+"/me/trading/cancel",{method:"POST",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({request_id:pendingRequestId})})}catch(cancelError){}}setTradeOrderStatus(String(error.message||"Order cancelled or failed. No unverified trade was recorded."))}
    finally{setTradeOrderBusy(false)}
  }
  async function refreshLiveSignals(){
@@ -378,7 +523,7 @@ function AppContent(){
    if(signalBusy)return;
    setSignalBusy(true);setSignalStatus("Scanning real market candles for technical setups…");
    try{
-     const response=await fetch("https://huntx-ai-api.onrender.com/crawler/signals/live?limit=12&timeframe="+encodeURIComponent(signalTimeframe)+"",{headers:{Accept:"application/json",Authorization:"Bearer "+authToken},cache:"no-store"});
+     const response=await fetch(API_BASE+"/crawler/signals/live?limit=12&timeframe="+encodeURIComponent(signalTimeframe)+"",{headers:{Accept:"application/json",Authorization:"Bearer "+authToken},cache:"no-store"});
      const data=await response.json();
      if(!response.ok)throw new Error(data.detail||"Signal scan unavailable");
      setLiveSignals(Array.isArray(data.signals)?data.signals:[]);
@@ -391,7 +536,7 @@ function AppContent(){
        if(fresh.length)await sendLocalAlert("HUNTX · "+fresh.length+" new signal(s)",fresh.slice(0,3).map(item=>(item.symbol||"Token")+" "+(item.setup==="LONG_SETUP"?"LONG SETUP":"EXIT SETUP")).join(" · "));
      }
      const signalItems=(Array.isArray(data.signals)?data.signals:[]).map(item=>({...item,id:String(item.id)+":"+String(item.setup)+":"+String(item.candleTime||data.scannedAt||Date.now()),referencePrice:Number(item.priceUsd)||null,detectedAt:data.scannedAt||new Date().toISOString()}));
-     if(signalItems.length){const saved=await fetch("https://huntx-ai-api.onrender.com/me/signals/history",{method:"POST",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({items:signalItems})});const sd=await saved.json();if(!saved.ok)throw new Error(sd.detail||"Could not save signal history")}
+     if(signalItems.length){const saved=await fetch(API_BASE+"/me/signals/history",{method:"POST",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({items:signalItems})});const sd=await saved.json();if(!saved.ok)throw new Error(sd.detail||"Could not save signal history")}
      await loadSignalHistory(authToken);
      setSignalStatus("LIVE "+signalTimeframe.toUpperCase()+" SCAN · "+Number(data.scannedCandidates||0)+" CANDIDATES · "+Number(data.count||0)+" SETUPS · AUTO-REFRESH 5 MIN");
    }catch(error){setLiveSignals([]);setSignalStatus(String(error.message||"Signal scan unavailable"))}
@@ -405,12 +550,12 @@ function AppContent(){
    const results=[];
    try{
      const jobs=await Promise.allSettled([
-       fetch("https://huntx-ai-api.onrender.com/crawler/search?q="+encodeURIComponent(query)+"&chain=all&limit=30").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Token search unavailable");return d.tokens||[]}),
-       fetch("https://huntx-ai-api.onrender.com/crawler/x-search?q="+encodeURIComponent(query)+"&limit=15").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"X search unavailable");return d.posts||[]})
+       fetch(API_BASE+"/crawler/search?q="+encodeURIComponent(query)+"&chain=all&limit=30").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Token search unavailable");return d.tokens||[]}),
+       fetch(API_BASE+"/crawler/x-search?q="+encodeURIComponent(query)+"&limit=15").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"X search unavailable");return d.posts||[]})
      ]);
      if(jobs[0].status==="fulfilled")results.push(...jobs[0].value.map(t=>({...t,type:"TOKEN",source:"LIVE TOKEN MARKET"})));
      if(jobs[1].status==="fulfilled")results.push(...jobs[1].value.map(p=>({...p,type:"X POST",source:"PUBLIC X"})));
-     if(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(query)){const r=await fetch("https://huntx-ai-api.onrender.com/wallet/solana/"+encodeURIComponent(query));const d=await r.json();if(r.ok)results.unshift({...d,type:"WALLET",source:"SOLANA PUBLIC RPC"});}
+     if(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(query)){const r=await fetch(API_BASE+"/wallet/solana/"+encodeURIComponent(query));const d=await r.json();if(r.ok)results.unshift({...d,type:"WALLET",source:"SOLANA PUBLIC RPC"});}
      setGlobalResults(results);setGlobalStatus("GLOBAL SEARCH · "+results.length+" RESULTS · "+(jobs.filter(j=>j.status==="fulfilled").length)+" LIVE SOURCES");
      if(!results.length)setGlobalStatus("No matching public records returned. "+jobs.filter(j=>j.status==="rejected").map(j=>String(j.reason?.message||j.reason)).join(" · "));
    }catch(error){setGlobalStatus("GLOBAL SEARCH ERROR · "+String(error.message||error))}
@@ -423,7 +568,7 @@ function AppContent(){
    if(query.length<2){setXStatus("Enter at least two characters.");return}
    setXBusy(true);setXStatus("Searching recent public X posts…");
    try{
-     const response=await fetch("https://huntx-ai-api.onrender.com/crawler/x-search?q="+encodeURIComponent(query)+"&limit=20");
+     const response=await fetch(API_BASE+"/crawler/x-search?q="+encodeURIComponent(query)+"&limit=20");
      const data=await response.json();
      if(!response.ok)throw new Error(data.detail||"X search unavailable");
      setXPosts(data.posts||[]);
@@ -445,7 +590,7 @@ function AppContent(){
    setCrawlerBusy(true);setCrawlerStatus("Connecting to HUNTX live discovery API…");
    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),45000);
    try{
-     const base="https://huntx-ai-api.onrender.com/crawler/";
+     const base=API_BASE+"/crawler/";
      const url=spiderQuery.trim()?base+"search?q="+encodeURIComponent(spiderQuery.trim())+"&chain=all&limit=80":activeMode==="new"?base+"new-launches?limit=80&chain=all&max_age_hours=24":base+"scan?limit=80&chain=all";
      const response=await fetch(url,{headers:{Accept:"application/json"},signal:controller.signal});
      const data=await response.json();
@@ -467,7 +612,7 @@ function AppContent(){
    setChartStatus("Loading real "+selectedTimeframe+" OHLCV candles…");
    const pool=selectedToken.pool||selectedToken.pairAddress||selectedToken.poolAddress;
    if(!pool){setChartStatus("No indexed liquidity pool is available for this token yet.");return()=>{active=false}}
-   const url="https://huntx-ai-api.onrender.com/crawler/chart/"+encodeURIComponent(selectedToken.chainId)+"/"+encodeURIComponent(pool)+"?timeframe="+encodeURIComponent(selectedTimeframe)+"&limit=120";
+   const url=API_BASE+"/crawler/chart/"+encodeURIComponent(selectedToken.chainId)+"/"+encodeURIComponent(pool)+"?timeframe="+encodeURIComponent(selectedTimeframe)+"&limit=120";
    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),25000);
    fetch(url,{headers:{Accept:"application/json"},cache:"no-store",signal:controller.signal})
     .then(async response=>{const data=await response.json();if(!response.ok)throw new Error(data.detail||"Chart feed HTTP "+response.status);return data})
@@ -584,9 +729,55 @@ function AppContent(){
   {!signalHistory.length&&<Text style={s.mutedSmall}>No saved signals yet. Each successful scan adds its actual detections. A signal is not an executed trade.</Text>}
   <Text style={s.mutedSmall}>Signals are technical observations, not financial advice or guaranteed outcomes. Public DEX data can be delayed or manipulated. EXIT SETUP is not a short-sale instruction. Signals are not automatically traded. Every swap still requires approval in the connected wallet.</Text>
  </View>}
+{activeTab==="assistant"&&<View style={s.hero}>
+   <Text style={s.h2}>HUNTX AI · JARVIS / ULTRON</Text>
+   <Text style={s.muted}>A separate research assistant for HUNTX, market concepts, app help and risk controls. It cannot sign transactions or control your wallets.</Text>
+   <View style={{alignItems:"center",justifyContent:"center",paddingVertical:20}}>
+    {assistantAvatarMode==="orb"?<View style={{width:116,height:116,borderRadius:58,alignItems:"center",justifyContent:"center",backgroundColor:"#16103b",borderWidth:2,borderColor:"#9b72ff",shadowColor:"#8b5cf6",shadowOpacity:0.9,shadowRadius:24,elevation:12}}><View style={{width:78,height:78,borderRadius:39,backgroundColor:"#102e4a",borderWidth:2,borderColor:"#77e8ff",alignItems:"center",justifyContent:"center"}}><View style={{width:38,height:38,borderRadius:19,backgroundColor:"#b9a5ff",opacity:0.9}}/></View></View>:<View style={{width:116,height:116,borderRadius:58,alignItems:"center",justifyContent:"center",backgroundColor:"#111b31",borderWidth:2,borderColor:"#78eaff",shadowColor:"#58d8eb",shadowOpacity:0.7,shadowRadius:18,elevation:10}}><View style={{flexDirection:"row",gap:20,marginBottom:13}}><View style={{width:9,height:9,borderRadius:5,backgroundColor:"#83efff"}}/><View style={{width:9,height:9,borderRadius:5,backgroundColor:"#83efff"}}/></View><View style={{width:32,height:3,borderRadius:2,backgroundColor:"#a78bfa"}}/><Text style={{color:"#b8d8ff",fontSize:9,fontWeight:"900",letterSpacing:2,marginTop:8}}>HUNTX</Text></View>}
+    <Text style={{color:"#b8d8ff",fontSize:10,fontWeight:"900",letterSpacing:2,marginTop:12}}>{assistantPersona==="command"?"JARVIS":assistantPersona==="sentinel"?"ULTRON":"ANALYST"} · {assistantStatus}</Text>
+   </View>
+   <View style={{flexDirection:"row",gap:6,flexWrap:"wrap",marginBottom:10}}>{[{id:"command",label:"JARVIS"},{id:"sentinel",label:"ULTRON"},{id:"analyst",label:"ANALYST"}].map(p=><Pressable key={p.id} onPress={()=>setAssistantPersona(p.id)} style={{paddingVertical:8,paddingHorizontal:12,borderRadius:9,borderWidth:1,borderColor:assistantPersona===p.id?"#a78bfa":"#29415a",backgroundColor:assistantPersona===p.id?"#35245d":"#0b1724"}}><Text style={{color:"#d9f6ff",fontSize:10,fontWeight:"900"}}>{p.label}</Text></Pressable>)}</View>
+   <View style={{flexDirection:"row",gap:8,marginBottom:10}}>
+    <Pressable onPress={()=>setAssistantAvatarMode("orb")} style={{flex:1,padding:9,borderRadius:8,backgroundColor:assistantAvatarMode==="orb"?"#35245d":"#0b1724",borderWidth:1,borderColor:"#49377a"}}><Text style={{color:"#cdefff",fontSize:10,textAlign:"center",fontWeight:"900"}}>ENERGY ORB</Text></Pressable>
+    <Pressable onPress={()=>setAssistantAvatarMode("face")} style={{flex:1,padding:9,borderRadius:8,backgroundColor:assistantAvatarMode==="face"?"#35245d":"#0b1724",borderWidth:1,borderColor:"#49377a"}}><Text style={{color:"#cdefff",fontSize:10,textAlign:"center",fontWeight:"900"}}>AI FACE</Text></Pressable>
+   </View>
+   <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center",marginVertical:8}}>
+    <Text style={s.section}>CONVERSATION</Text>
+    <View style={{flexDirection:"row",gap:12}}><Pressable onPress={()=>setAssistantVoiceEnabled(v=>!v)}><Text style={{color:"#b8d8ff",fontSize:10,fontWeight:"900"}}>{assistantVoiceEnabled?"VOICE ON":"VOICE OFF"}</Text></Pressable><Pressable onPress={()=>Speech.stop()}><Text style={{color:"#ffb4cf",fontSize:10,fontWeight:"900"}}>STOP VOICE</Text></Pressable><Pressable onPress={clearAssistantHistory}><Text style={{color:"#ffb4cf",fontSize:10,fontWeight:"900"}}>CLEAR</Text></Pressable></View>
+   </View>
+   <View style={{minHeight:180,maxHeight:390,backgroundColor:"#080d1a",borderRadius:12,borderWidth:1,borderColor:"#33264f",padding:10}}>
+    {assistantMessages.map((item,index)=><View key={String(index)} style={{alignSelf:item.role==="user"?"flex-end":"flex-start",maxWidth:"92%",backgroundColor:item.role==="user"?"#2a2050":"#10263a",borderRadius:12,padding:10,marginVertical:5,borderWidth:1,borderColor:item.role==="user"?"#7559bd":"#28506a"}}><Text style={{color:"#e5f6ff",fontSize:12,lineHeight:18}}>{item.content}</Text></View>)}
+    {!assistantMessages.length&&<Text style={[s.mutedSmall,{lineHeight:18}]}>Welcome to HUNTX Command. Ask about market research, Solana, risk controls or how to use the app. Use your keyboard microphone for voice dictation; I can speak responses aloud.</Text>}
+    {assistantBusy&&<Text style={s.scanStatus}>HUNTX AI IS THINKING…</Text>}
+   </View>
+   <TextInput value={assistantInput} onChangeText={setAssistantInput} multiline placeholder="Message your HUNTX assistant…" placeholderTextColor="#68839a" style={[s.input,{minHeight:72,textAlignVertical:"top"}]} editable={!assistantBusy}/>
+   <Pressable style={[s.button,{marginTop:4,opacity:assistantBusy||!assistantInput.trim()||!paid?0.45:1}]} disabled={assistantBusy||!assistantInput.trim()||!paid} onPress={sendAssistantMessage}><Text style={s.btnText}>{assistantBusy?"PROCESSING…":"SEND MESSAGE"}</Text></Pressable>
+   {!paid&&<Text style={s.scanStatus}>PREMIUM FEATURE · SIGN IN AND ACTIVATE A SUBSCRIPTION TO CHAT.</Text>}
+   <Text style={s.mutedSmall}>Voice output uses the device's installed speech engine. Voice input uses the keyboard's dictation feature in this build. The assistant does not place trades or access private wallet credentials.</Text>
+  </View>}
 {activeTab==="auto"&&<View style={s.hero}>
   <Text style={s.h2}>Automatic Trading</Text><Text style={s.muted}>You control your own risk settings. Choose the maximum amount per trade, how many positions can be open at once, and your daily loss stop.</Text>
-  <View style={s.statusPanel}><Text style={s.statusEyebrow}>EXECUTION STATUS</Text><Text style={s.statusTitle}>{isLoggedIn&&walletAddress?"WALLET CONNECTED · MANUAL SIGNING":"NO WALLET CONNECTED"}</Text><Text style={s.mutedSmall}>Your risk limits are configurable. Jupiter swaps require your Phantom approval. AUTOMATIC BACKGROUND EXECUTION IS NOT ACTIVE yet; HUNTX will not claim to auto-trade until secure delegated signing and live monitoring are implemented and tested.</Text></View>
+   <View style={[s.statusPanel,{marginBottom:14,borderColor:"#8b5cf6",backgroundColor:"#100d24"}]}>
+    <Text style={s.statusEyebrow}>SPIDER WALLET · DEDICATED AUTO-TRADING WALLET</Text>
+    <Text style={s.statusTitle}>{spiderWallet?(spiderAutomation?"AUTONOMOUS MODE ENABLED":"SPIDER WALLET READY"):"NO SPIDER WALLET CREATED"}</Text>
+    <Text style={s.mutedSmall}>A separate managed Solana wallet for automation. It is not your Phantom wallet. Only deposit funds you deliberately allocate to it. The signing provider manages key material; HUNTX never requests your Phantom recovery phrase.</Text>
+    {spiderWallet?<><Text selectable style={[s.feature,{marginTop:9}]}>{spiderWallet.address}</Text>
+     <Text style={s.scanStatus}>AVAILABLE SOL · {spiderWallet.balance_sol==null?"BALANCE UNAVAILABLE":Number(spiderWallet.balance_sol).toFixed(5)+" SOL"}</Text>
+     {spiderRecentWithdrawals.length>0&&<View style={{marginTop:8,padding:9,borderRadius:8,backgroundColor:"#0b1724"}}><Text style={s.statusEyebrow}>RECENT WITHDRAWALS</Text>{spiderRecentWithdrawals.slice(0,3).map((w,index)=><Text key={String(index)} style={s.mutedSmall}>{w.status} · {Number(w.amount_sol||0).toFixed(5)} SOL {w.signature?"· "+w.signature.slice(0,12)+"…":""}</Text>)}</View>}
+     <TextInput value={withdrawRecipient} onChangeText={setWithdrawRecipient} placeholder="Destination Solana wallet address" placeholderTextColor="#68839a" autoCapitalize="none" style={s.input}/>
+     <TextInput value={withdrawAmount} onChangeText={setWithdrawAmount} placeholder="Amount to withdraw (SOL)" placeholderTextColor="#68839a" keyboardType="decimal-pad" style={s.input}/>
+     <Pressable style={[s.button,{marginTop:2,backgroundColor:"#173d4c",borderColor:"#58d8eb",borderWidth:1,opacity:withdrawBusy?0.5:1}]} disabled={withdrawBusy||!authToken} onPress={submitSpiderWithdrawal}><Text style={[s.btnText,{color:"#c9f9ff"}]}>{withdrawBusy?"WITHDRAWING…":"WITHDRAW SOL TO EXTERNAL WALLET"}</Text></Pressable>
+     <View style={{flexDirection:"row",flexWrap:"wrap",gap:6,marginTop:10}}>{["15m","1h","4h","1d"].map(tf=><Pressable key={tf} onPress={()=>setSpiderTimeframe(tf)} style={{paddingVertical:7,paddingHorizontal:11,borderRadius:8,borderWidth:1,borderColor:spiderTimeframe===tf?"#a78bfa":"#29415a",backgroundColor:spiderTimeframe===tf?"#35245d":"#0b1724"}}><Text style={{color:"#d9f6ff",fontSize:10,fontWeight:"900"}}>{tf}</Text></Pressable>)}</View>
+     <Pressable style={[s.button,{marginTop:10,opacity:spiderWalletBusy||spiderAutomation||!paid?0.45:1}]} disabled={spiderWalletBusy||spiderAutomation||!paid} onPress={()=>configureSpiderAutomation(true)}><Text style={s.btnText}>{spiderWalletBusy?"PLEASE WAIT":spiderAutomation?"AUTONOMOUS MODE ENABLED":"ENABLE SPIDER AUTO TRADING"}</Text></Pressable>
+     <Pressable style={[s.button,{marginTop:8,backgroundColor:"#301a32",borderColor:"#8d466d"}]} disabled={spiderWalletBusy||!spiderAutomation} onPress={()=>configureSpiderAutomation(false)}><Text style={[s.btnText,{color:"#ffd8e9"}]}>EMERGENCY PAUSE AUTOMATION</Text></Pressable>
+    </>:<>
+     <Pressable onPress={()=>setSpiderWalletConsent(v=>!v)} style={{flexDirection:"row",alignItems:"center",marginTop:12,paddingVertical:8}}><Text style={{color:spiderWalletConsent?"#bda4ff":"#7f98ad",fontSize:18,marginRight:9}}>{spiderWalletConsent?"☑":"□"}</Text><Text style={s.mutedSmall}>I understand this is a separate managed wallet and HUNTX automation may sign trades from it after I explicitly enable automation.</Text></Pressable>
+     <Pressable style={[s.button,{marginTop:6,opacity:spiderWalletBusy||!spiderWalletConsent||!paid?0.45:1}]} disabled={spiderWalletBusy||!spiderWalletConsent||!paid} onPress={createSpiderWallet}><Text style={s.btnText}>{spiderWalletBusy?"CREATING…":"CREATE SPIDER WALLET"}</Text></Pressable>
+    </>}
+    <Text style={s.scanStatus}>{spiderWalletStatus}</Text>
+    <Text style={s.mutedSmall}>Withdrawals remain available after subscription cancellation. Autonomous trading requires premium access, a managed-wallet policy, provider credentials and a running background worker.</Text>
+   </View>
+  <View style={s.statusPanel}><Text style={s.statusEyebrow}>EXECUTION STATUS</Text><Text style={s.statusTitle}>{isLoggedIn&&walletAddress?"WALLET CONNECTED · MANUAL SIGNING":"NO WALLET CONNECTED"}</Text><Text style={s.mutedSmall}>Phantom is for wallet-approved manual swaps. Spider Wallet is a separate managed wallet for optional autonomous trading. Automation stays disabled until provider policies, credentials and the background worker are configured and verified.</Text></View>
   <Text style={s.section}>SOLANA WALLET · PHANTOM</Text>
   <View style={s.statusPanel}>
    <Text style={s.statusEyebrow}>SELF-CUSTODY WALLET</Text>
@@ -602,7 +793,7 @@ function AppContent(){
   <TextInput value={tradeTokenAmount} onChangeText={setTradeTokenAmount} keyboardType="decimal-pad" placeholder="SELL token quantity" placeholderTextColor="#68839a" style={s.input}/>
   <Pressable disabled={tradeOrderBusy||!isLoggedIn||!paid||!phantomSdkReady} onPress={()=>executeWalletOrder("SELL")} style={[s.button,{marginTop:6,backgroundColor:"#18344a",opacity:(tradeOrderBusy||!isLoggedIn||!paid||!phantomSdkReady)?0.45:1}]}><Text style={[s.btnText,{color:"#d9f7ff"}]}>{tradeOrderBusy?"PROCESSING…":"SELL WITH PHANTOM · SOL"}</Text></Pressable>
   <Text style={s.scanStatus}>{tradeOrderStatus}</Text>
-  <Text style={s.mutedSmall}>Each swap requires your wallet's approval. HUNTX never asks for or stores a recovery phrase. These wallet-approved trades work while the app is active; unattended background trading is not enabled.</Text>
+  <Text style={s.mutedSmall}>Each Phantom swap requires your wallet's approval. HUNTX never asks for or stores a recovery phrase. Use Spider Wallet above for separate autonomous trading after it has been configured and explicitly enabled.</Text>
   <Text style={s.section}>YOUR RISK SETTINGS</Text>
   <View style={{padding:13,backgroundColor:"#100d24",borderWidth:1,borderColor:"#1c435a",borderRadius:13,marginBottom:12}}>
    <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center"}}><Text style={s.feature}>MAXIMUM PER TRADE</Text><Text style={{color:"#b8d8ff",fontSize:18,fontWeight:"900"}}>{"$"+maxTradeUsd.toFixed(2)}</Text></View>
@@ -643,8 +834,17 @@ function AppContent(){
   <Text style={s.muted}>{authUser?"Signed in as "+(authUser.email||"HUNTX member"):"Sign in or create an account to start your research trial and sync your access."}</Text>
   {trial&&!paid&&<View style={[s.statusPanel,{marginTop:12,borderColor:"#7c5ce7"}]}><Text style={s.statusEyebrow}>YOUR 10-DAY TRIAL · DAILY SIGNALS</Text><Text style={s.statusTitle}>10:00 AM + 7:00 PM LOCAL TIME</Text><Text style={s.mutedSmall}>Two daily high-priority market-signal slots. HUNTX uses your device time zone and only shows real, liquid, unflagged technical setups. A slot may remain empty when no setup qualifies.</Text><Text style={s.scanStatus}>{trialSignalStatus}</Text>{trialRecommendations.map(item=><View key={item.slot} style={{paddingVertical:8,borderBottomWidth:1,borderBottomColor:"#26354d"}}><Text style={s.feature}>{item.slot} · {item.signal?.symbol||"No qualifying signal"}</Text><Text style={s.mutedSmall}>{item.signal?String(item.signal.setup||"").replace("_"," ")+" · "+String(item.signal.timeframe||"1h")+" · Liquidity $"+Number(item.signal.liquidityUsd||0).toLocaleString():"No verified high-priority setup was available at the last check."}</Text></View>)}</View>}
   <View style={s.statusPanel}><Text style={s.statusEyebrow}>ACCOUNT ACCESS</Text><Text style={s.statusTitle}>{authStatus}</Text><Text style={s.mutedSmall}>{paid?"All standard and premium features are enabled.":trial?"Your 10-day trial includes discovery, research, portfolio tools and two daily high-priority signal recommendations at 10:00 AM and 7:00 PM in your local time zone. Full signal feed and trading remain premium.":"Sign in to check your account entitlement."}</Text></View>
-  <Pressable style={s.button} onPress={()=>{setAuthUrl("https://huntx-ai-visual-preview.onrender.com/auth.html");setAuthOpen(true)}}><Text style={s.btnText}>{authUser?"MANAGE ACCOUNT / SIGN OUT":"SIGN IN / CREATE ACCOUNT"}</Text></Pressable>
-  <View style={[s.statusPanel,{marginTop:12}]}><Text style={s.statusEyebrow}>DEVICE NOTIFICATIONS</Text><Text style={s.statusTitle}>{notificationsEnabled?"ALERTS ENABLED":"ALERTS DISABLED"}</Text><Text style={s.mutedSmall}>Enable local reminders for the 10:00 AM and 7:00 PM trial signal windows. Reminders can arrive while the app is closed; open HUNTX to fetch the live recommendation. Actual signal delivery while closed needs remote push setup.</Text><Pressable style={[s.button,{marginTop:10}]} onPress={enableNotifications}><Text style={s.btnText}>{notificationsEnabled?"REFRESH NOTIFICATION PERMISSION":"ENABLE HUNTX ALERTS"}</Text></Pressable><Text style={s.scanStatus}>{notificationStatus}</Text></View>
+  <Pressable style={s.button} onPress={()=>{setAuthUrl(AUTH_URL);setAuthOpen(true)}}><Text style={s.btnText}>{authUser?"MANAGE ACCOUNT / SIGN OUT":"SIGN IN / CREATE ACCOUNT"}</Text></Pressable>
+  <View style={[s.statusPanel,{marginTop:12,borderColor:"#7c5ce7"}]}>
+   <Text style={s.statusEyebrow}>HUNTX PREMIUM SUBSCRIPTION</Text>
+   <Text style={s.statusTitle}>{paid?"PREMIUM ACCESS ACTIVE":"UNLOCK PREMIUM FEATURES"}</Text>
+   <Text style={s.mutedSmall}>Secure hosted checkout. Premium access is granted only after the backend verifies the payment provider's signed subscription event.</Text>
+   <Pressable style={[s.button,{marginTop:10,opacity:billingBusy?0.55:1}]} disabled={billingBusy||paid||!authToken} onPress={startSubscriptionCheckout}><Text style={s.btnText}>{billingBusy?"PLEASE WAIT":paid?"SUBSCRIPTION ACTIVE":"SUBSCRIBE TO HUNTX PREMIUM"}</Text></Pressable>
+   <Pressable style={[s.button,{marginTop:8,backgroundColor:"#101b31",borderColor:"#46608b"}]} disabled={billingBusy||!authToken} onPress={refreshBillingStatus}><Text style={s.btnText}>REFRESH SUBSCRIPTION STATUS</Text></Pressable>
+   <Pressable style={[s.button,{marginTop:8,backgroundColor:"#101b31",borderColor:"#46608b"}]} disabled={billingBusy||!authToken} onPress={openBillingPortal}><Text style={s.btnText}>MANAGE / CANCEL SUBSCRIPTION</Text></Pressable>
+   <Text style={s.scanStatus}>{billingStatus}</Text>
+  </View>
+  <View style={[s.statusPanel,{marginTop:12}]}><Text style={s.statusEyebrow}>DEVICE NOTIFICATIONS</Text><Text style={s.statusTitle}>{notificationsEnabled?"ALERTS ENABLED":"ALERTS DISABLED"}</Text><Text style={s.mutedSmall}>Enable local reminders and register this device for remote HUNTX alerts. Remote signal, trade and trial notifications require the buyer's Expo EAS project configuration and the notification worker.</Text><Pressable style={[s.button,{marginTop:10}]} onPress={enableNotifications}><Text style={s.btnText}>{notificationsEnabled?"REFRESH NOTIFICATION PERMISSION":"ENABLE HUNTX ALERTS"}</Text></Pressable><Text style={s.scanStatus}>{notificationStatus}</Text></View>
  </View>
  <Text style={s.section}>STANDARD ACCESS {trial&&!paid?"· "+daysLeft+" DAYS LEFT":""}</Text>
  {standard.map((x,i)=><View style={s.row} key={x}><Text style={s.check}>◈</Text><Text style={s.feature}>{x}</Text><Text style={s.status}>{allowed?"AVAILABLE":"LOCKED"}</Text></View>)}
@@ -668,7 +868,7 @@ function AppContent(){
  </Modal>
  <View style={s.bottomNav}>
   {[
-   {key:"home",label:"HOME",glyph:"⌂"},{key:"market",label:"MARKET",glyph:"◉"},{key:"wallet",label:"WALLET",glyph:"◈"},{key:"twitter",label:"X",glyph:"𝕏"},{key:"global",label:"GLOBAL",glyph:"⌕"},{key:"signals",label:"SIGNALS",glyph:"⌁"},{key:"auto",label:"AUTO",glyph:"⚡"},{key:"account",label:"ACCOUNT",glyph:"◎"}
+   {key:"home",label:"HOME",glyph:"⌂"},{key:"market",label:"MARKET",glyph:"◉"},{key:"wallet",label:"WALLET",glyph:"◈"},{key:"twitter",label:"X",glyph:"𝕏"},{key:"global",label:"GLOBAL",glyph:"⌕"},{key:"signals",label:"SIGNALS",glyph:"⌁"},{key:"assistant",label:"AI",glyph:"✧"},{key:"auto",label:"AUTO",glyph:"⚡"},{key:"account",label:"ACCOUNT",glyph:"◎"}
   ].map(tab=><Pressable key={tab.key} onPress={()=>{setActiveTab(tab.key);if(tab.key!=="market")setSelectedToken(null)}} style={[s.navItem,activeTab===tab.key&&s.navItemActive]}>
    <Text style={[s.navGlyph,activeTab===tab.key&&s.navTextActive]}>{tab.glyph}</Text><Text numberOfLines={1} adjustsFontSizeToFit style={[s.navLabel,activeTab===tab.key&&s.navTextActive]}>{tab.label}</Text>
   </Pressable>)}

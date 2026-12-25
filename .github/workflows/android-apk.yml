@@ -11,12 +11,20 @@ on:
       - "mobile/**"
       - "web/spider-crawler.html"
       - ".github/workflows/android-apk.yml"
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       EXPO_PUBLIC_PHANTOM_SDK_KEY: ${{ secrets.PHANTOM_SDK_KEY }}
+      EXPO_PUBLIC_API_BASE: ${{ vars.HUNTX_API_BASE }}
+      EXPO_PUBLIC_AUTH_URL: ${{ vars.HUNTX_AUTH_URL }}
+      EXPO_PUBLIC_EAS_PROJECT_ID: ${{ vars.EXPO_PUBLIC_EAS_PROJECT_ID }}
+      EXPO_PUBLIC_TEST_MODE: "true"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

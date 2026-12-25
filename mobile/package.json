@@ -30,7 +30,8 @@
     "expo-web-browser": "~13.0.3",
     "react-native-mmkv": "^2.11.0",
     "expo-modules-core": "2.2.3",
-    "expo-notifications": "~0.29.14"
+    "expo-notifications": "~0.29.14",
+    "expo-speech": "~13.0.1"
   },
   "devDependencies": {
     "typescript": "~5.3.3"

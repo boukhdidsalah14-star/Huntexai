@@ -13,7 +13,8 @@ import math
 from decimal import Decimal, InvalidOperation, ROUND_DOWN
 from urllib.request import Request, urlopen
 from urllib.parse import urlencode
-import json, re, time
+import json, re, time, hmac, hashlib, base64, uuid
+from fastapi import Request
 
 DATABASE_URL=os.getenv("DATABASE_URL","sqlite:///./huntx.db")
 if DATABASE_URL.startswith("postgres://"): DATABASE_URL=DATABASE_URL.replace("postgres://","postgresql://",1)
@@ -83,6 +84,7 @@ class TrialSignalDelivery(Base):
     slot=mapped_column(String,nullable=False)
     timezone_name=mapped_column(String,nullable=False)
     signal_json=mapped_column(String,nullable=False)
+    push_sent=mapped_column(Boolean,nullable=False,default=False)
     created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
 
 class TradeRecord(Base):
@@ -106,6 +108,102 @@ class TradeRecord(Base):
     opened_at=mapped_column(DateTime(timezone=True),nullable=True)
     closed_at=mapped_column(DateTime(timezone=True),nullable=True)
     created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class BillingSubscription(Base):
+    __tablename__="billing_subscriptions"
+    id=mapped_column(String,primary_key=True)  # Stripe subscription ID
+    user_id=mapped_column(String,index=True,nullable=False)
+    customer_id=mapped_column(String,index=True,nullable=True)
+    status=mapped_column(String,nullable=False,default="pending")
+    current_period_end=mapped_column(DateTime(timezone=True),nullable=True)
+    cancel_at_period_end=mapped_column(Boolean,nullable=False,default=False)
+    updated_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),onupdate=lambda:datetime.now(timezone.utc))
+class BillingWebhookEvent(Base):
+    __tablename__="billing_webhook_events"
+    id=mapped_column(String,primary_key=True)  # Stripe event ID; idempotency key
+    event_type=mapped_column(String,nullable=False)
+    received_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class SpiderWallet(Base):
+    __tablename__="spider_wallets"
+    user_id=mapped_column(String,primary_key=True)
+    provider_wallet_id=mapped_column(String,unique=True,nullable=False)
+    public_address=mapped_column(String,unique=True,nullable=False)
+    status=mapped_column(String,nullable=False,default="ACTIVE")
+    created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class SpiderAutomation(Base):
+    __tablename__="spider_automations"
+    user_id=mapped_column(String,primary_key=True)
+    enabled=mapped_column(Boolean,nullable=False,default=False)
+    timeframe=mapped_column(String,nullable=False,default="1h")
+    last_scan_at=mapped_column(DateTime(timezone=True),nullable=True)
+    last_error=mapped_column(String,nullable=True)
+    updated_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),onupdate=lambda:datetime.now(timezone.utc))
+class SpiderExecution(Base):
+    __tablename__="spider_executions"
+    __table_args__=(UniqueConstraint("user_id","signal_id",name="uq_spider_execution_user_signal"),)
+    id=mapped_column(Integer,primary_key=True,autoincrement=True)
+    user_id=mapped_column(String,index=True,nullable=False)
+    signal_id=mapped_column(String,nullable=False)
+    wallet_address=mapped_column(String,nullable=False)
+    token_mint=mapped_column(String,nullable=False)
+    symbol=mapped_column(String,nullable=True)
+    side=mapped_column(String,nullable=False)
+    status=mapped_column(String,nullable=False,default="QUEUED")
+    amount_usd=mapped_column(Float,nullable=False,default=0)
+    tx_signature=mapped_column(String,nullable=True)
+    provider_reference_id=mapped_column(String,nullable=True)
+    signal_json=mapped_column(String,nullable=True)
+    error=mapped_column(String,nullable=True)
+    created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+    updated_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),onupdate=lambda:datetime.now(timezone.utc))
+class PushDevice(Base):
+    __tablename__="push_devices"
+    token=mapped_column(String,primary_key=True)
+    user_id=mapped_column(String,index=True,nullable=False)
+    platform=mapped_column(String,nullable=False)
+    timezone_name=mapped_column(String,nullable=False,default="UTC")
+    updated_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),onupdate=lambda:datetime.now(timezone.utc))
+class SignalPushDelivery(Base):
+    __tablename__="signal_push_deliveries"
+    __table_args__=(UniqueConstraint("user_id","signal_id",name="uq_signal_push_user_signal"),)
+    id=mapped_column(Integer,primary_key=True,autoincrement=True)
+    user_id=mapped_column(String,index=True,nullable=False)
+    signal_id=mapped_column(String,nullable=False)
+    push_sent=mapped_column(Boolean,nullable=False,default=False)
+    created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class AssistantUsage(Base):
+    __tablename__="assistant_usage"
+    __table_args__=(UniqueConstraint("user_id","usage_day",name="uq_assistant_usage_user_day"),)
+    id=mapped_column(Integer,primary_key=True,autoincrement=True)
+    user_id=mapped_column(String,index=True,nullable=False)
+    usage_day=mapped_column(String,nullable=False)
+    request_count=mapped_column(Integer,nullable=False,default=0)
+    updated_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),onupdate=lambda:datetime.now(timezone.utc))
+class PnlNotificationState(Base):
+    __tablename__="pnl_notification_state"
+    __table_args__=(UniqueConstraint("user_id","trade_id",name="uq_pnl_notice_user_trade"),)
+    id=mapped_column(Integer,primary_key=True,autoincrement=True)
+    user_id=mapped_column(String,index=True,nullable=False)
+    trade_id=mapped_column(Integer,nullable=False)
+    last_pnl_percent=mapped_column(Float,nullable=True)
+    last_notified_at=mapped_column(DateTime(timezone=True),nullable=True)
+class SpiderWithdrawal(Base):
+    __tablename__="spider_withdrawals"
+    id=mapped_column(Integer,primary_key=True,autoincrement=True)
+    user_id=mapped_column(String,index=True,nullable=False)
+    recipient=mapped_column(String,nullable=False)
+    amount_lamports=mapped_column(Integer,nullable=False)
+    status=mapped_column(String,nullable=False,default="QUEUED")
+    tx_signature=mapped_column(String,nullable=True)
+    provider_reference_id=mapped_column(String,nullable=True)
+    error=mapped_column(String,nullable=True)
+    created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+    updated_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),onupdate=lambda:datetime.now(timezone.utc))
+class WorkerHeartbeat(Base):
+    __tablename__="worker_heartbeats"
+    name=mapped_column(String,primary_key=True)
+    spider_enabled=mapped_column(Boolean,nullable=False,default=False)
+    push_enabled=mapped_column(Boolean,nullable=False,default=False)
+    last_seen_at=mapped_column(DateTime(timezone=True),nullable=False,default=lambda:datetime.now(timezone.utc))
 Base.metadata.create_all(engine)
 def _migrate_signal_history_outcomes():
     columns={"current_price":"FLOAT","return_percent":"FLOAT","outcome_status":"VARCHAR(40)"}
@@ -118,6 +216,32 @@ def _migrate_signal_history_outcomes():
             for name,kind in columns.items():
                 if name not in existing: conn.exec_driver_sql("ALTER TABLE signal_history ADD COLUMN "+name+" "+kind)
 _migrate_signal_history_outcomes()
+def _migrate_trial_push_flag():
+    with engine.begin() as conn:
+        if engine.dialect.name=="postgresql":
+            conn.exec_driver_sql("ALTER TABLE trial_signal_deliveries ADD COLUMN IF NOT EXISTS push_sent BOOLEAN NOT NULL DEFAULT FALSE")
+        elif engine.dialect.name=="sqlite":
+            existing={row[1] for row in conn.exec_driver_sql("PRAGMA table_info(trial_signal_deliveries)").fetchall()}
+            if "push_sent" not in existing: conn.exec_driver_sql("ALTER TABLE trial_signal_deliveries ADD COLUMN push_sent BOOLEAN NOT NULL DEFAULT 0")
+_migrate_trial_push_flag()
+def _migrate_spider_execution_reconciliation():
+    with engine.begin() as conn:
+        if engine.dialect.name=="postgresql":
+            conn.exec_driver_sql("ALTER TABLE spider_executions ADD COLUMN IF NOT EXISTS provider_reference_id VARCHAR")
+            conn.exec_driver_sql("ALTER TABLE spider_executions ADD COLUMN IF NOT EXISTS signal_json TEXT")
+        elif engine.dialect.name=="sqlite":
+            existing={row[1] for row in conn.exec_driver_sql("PRAGMA table_info(spider_executions)").fetchall()}
+            if "provider_reference_id" not in existing: conn.exec_driver_sql("ALTER TABLE spider_executions ADD COLUMN provider_reference_id VARCHAR")
+            if "signal_json" not in existing: conn.exec_driver_sql("ALTER TABLE spider_executions ADD COLUMN signal_json TEXT")
+_migrate_spider_execution_reconciliation()
+def _migrate_spider_withdrawal_reference():
+    with engine.begin() as conn:
+        if engine.dialect.name=="postgresql":
+            conn.exec_driver_sql("ALTER TABLE spider_withdrawals ADD COLUMN IF NOT EXISTS provider_reference_id VARCHAR")
+        elif engine.dialect.name=="sqlite":
+            existing={row[1] for row in conn.exec_driver_sql("PRAGMA table_info(spider_withdrawals)").fetchall()}
+            if "provider_reference_id" not in existing: conn.exec_driver_sql("ALTER TABLE spider_withdrawals ADD COLUMN provider_reference_id VARCHAR")
+_migrate_spider_withdrawal_reference()
 NEON_AUTH_BASE_URL=os.getenv("NEON_AUTH_BASE_URL","").rstrip("/")
 NEON_AUTH_JWKS_URL=os.getenv("NEON_AUTH_JWKS_URL","")
 _jwks=PyJWKClient(NEON_AUTH_JWKS_URL,cache_keys=True) if NEON_AUTH_JWKS_URL else None
@@ -132,7 +256,9 @@ STANDARD={"spider_search","meme_discovery","wallet_analysis","token_research","m
 PREMIUM={"signals","auto_trading","advanced_trading","premium_analytics"}
 def entitlement(user):
     now=datetime.now(timezone.utc)
-    paid=bool(user.paid_until and user.paid_until>now)
+    paid_until=user.paid_until
+    if paid_until and paid_until.tzinfo is None: paid_until=paid_until.replace(tzinfo=timezone.utc)
+    paid=bool(paid_until and paid_until>now)
     start=user.trial_started_at
     if start and start.tzinfo is None: start=start.replace(tzinfo=timezone.utc)
     trial=bool(start and now<start+timedelta(days=TRIAL_DAYS) and not user.trial_disabled)
@@ -251,6 +377,523 @@ def my_trial_recommendations(timezone_name:str=Query("UTC",alias="timezone",max_
             delivered.append({"slot":slot,"timezone":timezone_name,"signal":signal,"already_delivered":False})
         return {"ok":True,"local_date":local_now.date().isoformat(),"timezone":timezone_name,"due_slots":due,"recommendations":delivered,"count":len(delivered),"notice":"Only verified live LONG technical crossovers meeting the liquidity, volume and risk-flag filters are included. If no setup qualifies, no signal is fabricated; retry later."}
 
+
+# Billing uses Stripe Checkout hosted pages. Secret keys and price IDs are server-only.
+def _stripe_signature_ok(raw_body: bytes, signature_header: str | None, secret: str, now: int | None = None) -> bool:
+    if not signature_header or not secret:
+        return False
+    fields={}
+    for part in signature_header.split(","):
+        if "=" in part:
+            key,value=part.split("=",1)
+            fields.setdefault(key,[]).append(value)
+    try:
+        timestamp=int(fields.get("t",[""])[0])
+    except (TypeError,ValueError):
+        return False
+    current=int(time.time()) if now is None else int(now)
+    if abs(current-timestamp)>300:
+        return False
+    signed=str(timestamp).encode()+b"."+raw_body
+    expected=hmac.new(secret.encode(),signed,hashlib.sha256).hexdigest()
+    return any(hmac.compare_digest(expected,value) for value in fields.get("v1",[]))
+
+def _stripe_post_form(path: str, fields: dict):
+    secret=os.getenv("STRIPE_SECRET_KEY","").strip()
+    if not secret:
+        raise HTTPException(503,"Billing provider is not configured.")
+    body=urlencode(fields).encode()
+    req=Request("https://api.stripe.com/v1/"+path,data=body,headers={
+        "Authorization":"Bearer "+secret,
+        "Content-Type":"application/x-www-form-urlencoded",
+        "User-Agent":"HUNTX-AI/1.0",
+    })
+    try:
+        with urlopen(req,timeout=25) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except Exception as exc:
+        raise HTTPException(502,"Payment provider request failed: "+str(exc)[:160])
+
+@app.post("/me/billing/checkout")
+def create_billing_checkout(identity:dict=Depends(current_user)):
+    with Session(engine) as db:
+        user=db.get(User,identity["id"])
+        if user and entitlement(user)["paid"]:
+            raise HTTPException(409,"This account already has premium access. Use the billing portal to manage or cancel the subscription.")
+        existing=db.query(BillingSubscription).filter(
+            BillingSubscription.user_id==identity["id"],
+            BillingSubscription.status.in_(["active","trialing","past_due","incomplete","pending"])
+        ).first()
+        if existing:
+            raise HTTPException(409,"A subscription is already being processed for this account. Refresh billing status or use the billing portal.")
+    price_id=os.getenv("STRIPE_PRICE_ID","").strip()
+    success_url=os.getenv("HUNTX_BILLING_SUCCESS_URL","").strip()
+    cancel_url=os.getenv("HUNTX_BILLING_CANCEL_URL","").strip()
+    if not price_id or not success_url or not cancel_url or not os.getenv("STRIPE_SECRET_KEY"):
+        raise HTTPException(503,"Billing setup is incomplete. Configure the payment provider, subscription price, and return URLs.")
+    fields={
+        "mode":"subscription",
+        "line_items[0][price]":price_id,
+        "line_items[0][quantity]":"1",
+        "client_reference_id":identity["id"],
+        "metadata[user_id]":identity["id"],
+        "subscription_data[metadata][user_id]":identity["id"],
+        "success_url":success_url,
+        "cancel_url":cancel_url,
+        "allow_promotion_codes":"true",
+    }
+    if identity.get("email"):
+        fields["customer_email"]=identity["email"]
+    session_data=_stripe_post_form("checkout/sessions",fields)
+    if not session_data.get("url") or not session_data.get("id"):
+        raise HTTPException(502,"Payment provider did not return a hosted checkout URL.")
+    return {"ok":True,"checkout_url":session_data["url"],"checkout_session_id":session_data["id"]}
+
+@app.post("/me/billing/portal")
+def create_billing_portal(identity:dict=Depends(current_user)):
+    return_url=os.getenv("HUNTX_BILLING_RETURN_URL","").strip()
+    if not return_url or not os.getenv("STRIPE_SECRET_KEY"):
+        raise HTTPException(503,"Billing portal is not configured. Set the payment provider secret and return URL.")
+    with Session(engine) as db:
+        sub=db.query(BillingSubscription).filter(
+            BillingSubscription.user_id==identity["id"],
+            BillingSubscription.customer_id.is_not(None)
+        ).order_by(BillingSubscription.updated_at.desc()).first()
+        if not sub or not sub.customer_id:
+            raise HTTPException(404,"No payment-provider customer is linked to this account yet.")
+        result=_stripe_post_form("billing_portal/sessions",{"customer":sub.customer_id,"return_url":return_url})
+        if not result.get("url"):
+            raise HTTPException(502,"Payment provider did not return a billing-management URL.")
+        return {"ok":True,"portal_url":result["url"]}
+
+@app.get("/me/billing/status")
+def my_billing_status(identity:dict=Depends(current_user)):
+    with Session(engine) as db:
+        rows=db.query(BillingSubscription).filter_by(user_id=identity["id"]).order_by(BillingSubscription.updated_at.desc()).all()
+        items=[{"subscription_id":r.id,"status":r.status,"current_period_end":r.current_period_end.isoformat() if r.current_period_end else None,
+                "cancel_at_period_end":bool(r.cancel_at_period_end)} for r in rows]
+        user=db.get(User,identity["id"])
+        return {"ok":True,"subscriptions":items,"paid":bool(user and entitlement(user)["paid"]),"paid_until":user.paid_until.isoformat() if user and user.paid_until else None}
+
+@app.post("/webhooks/stripe")
+async def stripe_webhook(request:Request, stripe_signature:str|None=Header(default=None,alias="Stripe-Signature")):
+    secret=os.getenv("STRIPE_WEBHOOK_SECRET","").strip()
+    raw=await request.body()
+    if not secret or not _stripe_signature_ok(raw,stripe_signature,secret):
+        raise HTTPException(400,"Invalid payment webhook signature.")
+    try:
+        event=json.loads(raw.decode("utf-8"))
+        event_id=str(event["id"])
+        event_type=str(event["type"])
+        obj=(event.get("data") or {}).get("object") or {}
+    except Exception:
+        raise HTTPException(400,"Invalid payment webhook payload.")
+    with Session(engine) as db:
+        if db.get(BillingWebhookEvent,event_id):
+            return {"ok":True,"duplicate":True}
+        invoice_parent=(obj.get("parent") or {}).get("subscription_details") or {}
+        sub_id=obj.get("id") if event_type.startswith("customer.subscription.") else (obj.get("subscription") or invoice_parent.get("subscription"))
+        customer_id=obj.get("customer")
+        metadata=obj.get("metadata") or {}
+        user_id=str(metadata.get("user_id") or obj.get("client_reference_id") or "")
+        subscription=None
+        if sub_id and event_type.startswith("customer.subscription."):
+            subscription=db.get(BillingSubscription,str(sub_id))
+        elif sub_id:
+            subscription=db.get(BillingSubscription,str(sub_id))
+        if not user_id and subscription:
+            user_id=subscription.user_id
+        if not user_id and customer_id:
+            existing=db.query(BillingSubscription).filter_by(customer_id=str(customer_id)).order_by(BillingSubscription.updated_at.desc()).first()
+            if existing: user_id=existing.user_id
+        if event_type=="checkout.session.completed":
+            sub_id=obj.get("subscription")
+            if not sub_id or not user_id:
+                raise HTTPException(400,"Checkout event is missing its subscription or account reference.")
+            subscription=db.get(BillingSubscription,str(sub_id))
+            if not subscription:
+                subscription=BillingSubscription(id=str(sub_id),user_id=user_id,customer_id=str(customer_id or ""),status="pending")
+                db.add(subscription)
+            else:
+                subscription.user_id=user_id
+                subscription.customer_id=str(customer_id or subscription.customer_id or "")
+        elif event_type.startswith("customer.subscription.") and sub_id:
+            if not user_id:
+                raise HTTPException(400,"Subscription event could not be mapped to a HUNTX account.")
+            if not subscription:
+                subscription=BillingSubscription(id=str(sub_id),user_id=user_id,customer_id=str(customer_id or ""),status="pending")
+                db.add(subscription)
+            subscription.user_id=user_id
+            subscription.customer_id=str(customer_id or subscription.customer_id or "")
+            subscription.status=str(obj.get("status") or "unknown")
+            period_end=obj.get("current_period_end")
+            subscription.current_period_end=datetime.fromtimestamp(int(period_end),timezone.utc) if period_end else None
+            subscription.cancel_at_period_end=bool(obj.get("cancel_at_period_end"))
+        elif event_type=="invoice.payment_failed" and sub_id:
+            if subscription:
+                subscription.status="past_due"
+        elif event_type=="invoice.paid" and sub_id:
+            if subscription:
+                period_end=subscription.current_period_end
+                if period_end and period_end.tzinfo is None: period_end=period_end.replace(tzinfo=timezone.utc)
+                if period_end and period_end>datetime.now(timezone.utc):
+                    subscription.status="active"
+        db.add(BillingWebhookEvent(id=event_id,event_type=event_type))
+        db.flush()
+        if user_id:
+            user=db.get(User,user_id)
+            if user:
+                active=db.query(BillingSubscription).filter(
+                    BillingSubscription.user_id==user_id,
+                    BillingSubscription.status.in_(["active","trialing"]),
+                    BillingSubscription.current_period_end.is_not(None)
+                ).all()
+                valid=[x.current_period_end for x in active if x.current_period_end and
+                       (x.current_period_end.replace(tzinfo=timezone.utc) if x.current_period_end.tzinfo is None else x.current_period_end)>datetime.now(timezone.utc)]
+                user.paid_until=max(valid) if valid else None
+        db.commit()
+    return {"ok":True,"received":True}
+
+
+def _build_unsigned_spider_transfer(sender_address:str,recipient_address:str,lamports:int,blockhash:str)->str:
+    from solders.pubkey import Pubkey
+    from solders.hash import Hash
+    from solders.message import Message
+    from solders.system_program import TransferParams,transfer
+    from solders.transaction import Transaction
+    if lamports<=0: raise ValueError("Transfer amount must be positive.")
+    sender=Pubkey.from_string(sender_address)
+    recipient=Pubkey.from_string(recipient_address)
+    ix=transfer(TransferParams(from_pubkey=sender,to_pubkey=recipient,lamports=int(lamports)))
+    message=Message.new_with_blockhash([ix],sender,Hash.from_string(blockhash))
+    unsigned=Transaction.new_unsigned(message)
+    return base64.b64encode(bytes(unsigned)).decode("ascii")
+
+def _privy_request(method:str,path:str,payload:dict|None=None,idempotency_key:str|None=None):
+    app_id=os.getenv("PRIVY_APP_ID","").strip()
+    app_secret=os.getenv("PRIVY_APP_SECRET","").strip()
+    if not app_id or not app_secret:
+        raise HTTPException(503,"Spider Wallet provider is not configured.")
+    token=base64.b64encode((app_id+":"+app_secret).encode()).decode()
+    headers={"Authorization":"Basic "+token,"privy-app-id":app_id,"Content-Type":"application/json","Accept":"application/json"}
+    if idempotency_key: headers["Idempotency-Key"]=idempotency_key
+    req=Request("https://api.privy.io"+path,data=json.dumps(payload or {}).encode() if method!="GET" else None,headers=headers,method=method)
+    try:
+        with urlopen(req,timeout=30) as response: return json.loads(response.read().decode("utf-8"))
+    except Exception as exc:
+        raise HTTPException(502,"Spider Wallet provider request failed: "+str(exc)[:160])
+
+
+def _privy_signature_by_reference(reference_id:str):
+    result=_privy_request("GET","/v1/transactions?"+urlencode({"reference_id":reference_id}))
+    rows=result.get("data") or result.get("transactions") or result.get("items") or []
+    if isinstance(rows,dict): rows=[rows]
+    for item in rows if isinstance(rows,list) else []:
+        signature=item.get("transaction_hash") or item.get("signature") or item.get("hash")
+        if signature: return str(signature)
+    return None
+
+@app.get("/me/spider-wallet")
+def get_spider_wallet(identity:dict=Depends(current_user)):
+    with Session(engine) as db:
+        wallet=db.get(SpiderWallet,identity["id"])
+        automation=db.get(SpiderAutomation,identity["id"])
+        balance_sol=None
+        if wallet:
+            try: balance_sol=int((_solana_rpc("getBalance",[wallet.public_address,{"commitment":"confirmed"}]) or {}).get("value",0))/1_000_000_000
+            except Exception: balance_sol=None
+        recent_withdrawals=[]
+        if wallet:
+            pending=db.query(SpiderWithdrawal).filter(
+                SpiderWithdrawal.user_id==identity["id"],
+                SpiderWithdrawal.status.in_(["QUEUED","SUBMITTED","SUBMITTED_UNCONFIRMED"])
+            ).order_by(SpiderWithdrawal.created_at.desc()).limit(5).all()
+            for item in pending:
+                if not item.tx_signature and item.provider_reference_id:
+                    try:
+                        found=_privy_signature_by_reference(item.provider_reference_id)
+                        if found:
+                            item.tx_signature=found
+                            item.status="SUBMITTED"
+                        else:
+                            created=item.created_at
+                            if created and created.tzinfo is None: created=created.replace(tzinfo=timezone.utc)
+                            if created and (datetime.now(timezone.utc)-created).total_seconds()>600:
+                                item.status="FAILED"
+                                item.error="No provider transaction was found for the saved reference ID after 10 minutes."
+                    except Exception: pass
+                if item.tx_signature:
+                    try:
+                        statuses=(_solana_rpc("getSignatureStatuses",[[item.tx_signature],{"searchTransactionHistory":True}]) or {}).get("value") or []
+                        status=statuses[0] if statuses else None
+                        if status and status.get("err") is not None:
+                            item.status="FAILED";item.error=str(status["err"])[:500]
+                        elif status and status.get("confirmationStatus") in ("confirmed","finalized"):
+                            item.status="CONFIRMED"
+                    except Exception: pass
+            db.commit()
+        history=db.query(SpiderWithdrawal).filter_by(user_id=identity["id"]).order_by(SpiderWithdrawal.created_at.desc()).limit(5).all()
+        recent_withdrawals=[{"status":x.status,"recipient":x.recipient,"amount_sol":x.amount_lamports/1_000_000_000,
+                             "signature":x.tx_signature,"created_at":x.created_at.isoformat() if x.created_at else None} for x in history]
+        return {"ok":True,"wallet":None if not wallet else {"address":wallet.public_address,"status":wallet.status,"balance_sol":balance_sol,"created_at":wallet.created_at.isoformat() if wallet.created_at else None},
+                "automation":{"enabled":bool(automation and automation.enabled),"timeframe":automation.timeframe if automation else "1h",
+                              "last_scan_at":automation.last_scan_at.isoformat() if automation and automation.last_scan_at else None,
+                              "last_error":automation.last_error if automation else None},
+                "recent_withdrawals":recent_withdrawals,
+                "provider_configured":bool(os.getenv("PRIVY_APP_ID") and os.getenv("PRIVY_APP_SECRET") and os.getenv("PRIVY_SOLANA_POLICY_ID")),
+                "worker_configured":os.getenv("SPIDER_WORKER_ENABLED","").lower()=="true",
+                "worker_healthy":bool((lambda h: h and h.spider_enabled and h.last_seen_at and (datetime.now(timezone.utc)-(h.last_seen_at.replace(tzinfo=timezone.utc) if h.last_seen_at.tzinfo is None else h.last_seen_at)).total_seconds()<=180)(db.get(WorkerHeartbeat,"huntx-background")))}
+
+@app.post("/me/spider-wallet/create")
+def create_spider_wallet(payload:dict=Body(...),identity:dict=Depends(current_user)):
+    if payload.get("accept_managed_wallet_terms") is not True:
+        raise HTTPException(400,"Explicit consent to the separate managed Spider Wallet is required.")
+    with Session(engine) as db:
+        _premium_user(db,identity["id"])
+        existing=db.get(SpiderWallet,identity["id"])
+        if existing: return {"ok":True,"wallet":{"address":existing.public_address,"status":existing.status},"created":False}
+        policy_id=os.getenv("PRIVY_SOLANA_POLICY_ID","").strip()
+        if not policy_id:
+            raise HTTPException(503,"Spider Wallet policy is not configured. Configure a Solana transaction policy with spending and program restrictions first.")
+        external_id="huntx_"+hashlib.sha256(identity["id"].encode()).hexdigest()[:48]
+        result=_privy_request("POST","/v1/wallets",{"chain_type":"solana","display_name":"HUNTX Spider Wallet","external_id":external_id,"policy_ids":[policy_id]},"huntx-spider-"+hashlib.sha256(identity["id"].encode()).hexdigest()[:40])
+        wallet_id=str(result.get("id") or "")
+        address=str(result.get("address") or "")
+        if not wallet_id or not re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{32,44}",address):
+            raise HTTPException(502,"Wallet provider did not return a valid Solana wallet.")
+        wallet=SpiderWallet(user_id=identity["id"],provider_wallet_id=wallet_id,public_address=address,status="ACTIVE")
+        db.add(wallet)
+        try: db.commit()
+        except Exception:
+            db.rollback()
+            existing=db.get(SpiderWallet,identity["id"])
+            if existing: return {"ok":True,"wallet":{"address":existing.public_address,"status":existing.status},"created":False}
+            raise HTTPException(409,"Spider Wallet was created externally but could not be linked. Contact support before retrying.")
+        return {"ok":True,"wallet":{"address":address,"status":"ACTIVE"},"created":True}
+
+@app.post("/me/spider-wallet/withdraw")
+def withdraw_from_spider_wallet(payload:dict=Body(...),identity:dict=Depends(current_user)):
+    if payload.get("confirm") is not True:
+        raise HTTPException(400,"Explicit withdrawal confirmation is required.")
+    recipient=str(payload.get("recipient") or "").strip()
+    if not re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{32,44}",recipient):
+        raise HTTPException(400,"Enter a valid Solana destination address.")
+    try:
+        amount=Decimal(str(payload.get("amount_sol")))
+        if not amount.is_finite() or amount<=0 or amount.as_tuple().exponent < -9:
+            raise ValueError()
+        lamports=int(amount*Decimal(1_000_000_000))
+    except Exception:
+        raise HTTPException(400,"Enter a positive SOL amount with no more than 9 decimal places.")
+    with Session(engine) as db:
+        wallet=db.get(SpiderWallet,identity["id"])
+        if not wallet or wallet.status!="ACTIVE":
+            raise HTTPException(404,"No active Spider Wallet is linked to this account.")
+        pending=db.query(SpiderWithdrawal).filter(
+            SpiderWithdrawal.user_id==identity["id"],
+            SpiderWithdrawal.status.in_(["QUEUED","SUBMITTED","SUBMITTED_UNCONFIRMED"])
+        ).first()
+        if pending:
+            raise HTTPException(409,"A previous withdrawal is still being reconciled. Refresh Spider Wallet status before starting another withdrawal.")
+        balance=int((_solana_rpc("getBalance",[wallet.public_address,{"commitment":"confirmed"}]) or {}).get("value",0))
+        reserve=20_000_000
+        if lamports<=0 or balance<lamports+reserve:
+            raise HTTPException(409,"Insufficient Spider Wallet SOL balance after the network-fee reserve.")
+        latest=_solana_rpc("getLatestBlockhash",[{"commitment":"confirmed"}])
+        blockhash=latest["value"]["blockhash"]
+        transaction_b64=_build_unsigned_spider_transfer(wallet.public_address,recipient,lamports,blockhash)
+        withdrawal=SpiderWithdrawal(user_id=identity["id"],recipient=recipient,amount_lamports=lamports,status="QUEUED")
+        db.add(withdrawal)
+        db.commit()
+        withdrawal_id=withdrawal.id
+        ref="huntx-withdraw-"+hashlib.sha256((identity["id"]+str(withdrawal_id)).encode()).hexdigest()[:32]
+        withdrawal.provider_reference_id=ref
+        db.commit()
+        try:
+            result=_privy_request("POST","/v1/wallets/"+wallet.provider_wallet_id+"/rpc",{
+                "method":"signAndSendTransaction","caip2":"solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+                "reference_id":ref,"params":{"transaction":transaction_b64,"encoding":"base64"}
+            },"huntx-withdraw-"+str(withdrawal_id))
+            data=result.get("data") or {}
+            signature=str(data.get("signature") or data.get("hash") or data.get("transaction_hash") or "")
+            if not signature:
+                withdrawal.status="SUBMITTED_UNCONFIRMED"
+                withdrawal.error="Provider response did not include a transaction signature; reference ID is saved for reconciliation."
+                db.commit()
+                return {"ok":True,"status":"SUBMITTED_UNCONFIRMED","reference_id":ref,"message":"Do not retry until the previous withdrawal is reconciled."}
+            withdrawal.status="SUBMITTED"
+            withdrawal.tx_signature=signature
+            db.commit()
+        except Exception as exc:
+            withdrawal.status="SUBMITTED_UNCONFIRMED"
+            withdrawal.error=str(exc)[:500]
+            db.commit()
+            return {"ok":True,"status":"SUBMITTED_UNCONFIRMED","reference_id":ref,"message":"Provider response was uncertain. Refresh Spider Wallet status before retrying."}
+        signature=withdrawal.tx_signature
+    confirmed=False
+    for _ in range(15):
+        statuses=(_solana_rpc("getSignatureStatuses",[[signature],{"searchTransactionHistory":True}]) or {}).get("value") or []
+        item=statuses[0] if statuses else None
+        if item and item.get("err") is not None:
+            with Session(engine) as db:
+                row=db.get(SpiderWithdrawal,withdrawal_id)
+                row.status="FAILED"
+                row.error=str(item["err"])[:500]
+                db.commit()
+            raise HTTPException(502,"Spider Wallet withdrawal failed on-chain.")
+        if item and item.get("confirmationStatus") in ("confirmed","finalized"):
+            confirmed=True
+            break
+        time.sleep(2)
+    with Session(engine) as db:
+        row=db.get(SpiderWithdrawal,withdrawal_id)
+        row.status="CONFIRMED" if confirmed else "SUBMITTED_UNCONFIRMED"
+        db.commit()
+    return {"ok":True,"status":"CONFIRMED" if confirmed else "SUBMITTED_UNCONFIRMED","signature":signature,
+            "recipient":recipient,"amount_sol":str(amount),"message":"If confirmation is pending, refresh Spider Wallet status before retrying."}
+
+@app.put("/me/spider-wallet/automation")
+def configure_spider_automation(payload:dict=Body(...),identity:dict=Depends(current_user)):
+    enabled=payload.get("enabled") is True
+    timeframe=str(payload.get("timeframe") or "1h")
+    if timeframe not in ("15m","1h","4h","1d"):
+        raise HTTPException(400,"Timeframe must be 15m, 1h, 4h or 1d.")
+    with Session(engine) as db:
+        _premium_user(db,identity["id"])
+        wallet=db.get(SpiderWallet,identity["id"])
+        if not wallet or wallet.status!="ACTIVE":
+            raise HTTPException(409,"Create an active Spider Wallet before enabling automation.")
+        if enabled:
+            heartbeat=db.get(WorkerHeartbeat,"huntx-background")
+            heartbeat_time=heartbeat.last_seen_at if heartbeat else None
+            if heartbeat_time and heartbeat_time.tzinfo is None: heartbeat_time=heartbeat_time.replace(tzinfo=timezone.utc)
+            if not heartbeat or not heartbeat.spider_enabled or not heartbeat_time or (datetime.now(timezone.utc)-heartbeat_time).total_seconds()>180:
+                raise HTTPException(503,"The Spider Wallet background worker is not healthy. Enable and verify the worker before activating autonomous trading.")
+            if payload.get("confirm_risk") is not True:
+                raise HTTPException(400,"Explicit risk confirmation is required to enable autonomous trading.")
+            if os.getenv("SPIDER_WORKER_ENABLED","").lower()!="true":
+                raise HTTPException(503,"Autonomous execution worker is not enabled by the operator.")
+            if not all(os.getenv(k) for k in ("PRIVY_APP_ID","PRIVY_APP_SECRET","PRIVY_SOLANA_POLICY_ID","JUPITER_API_KEY")):
+                raise HTTPException(503,"Spider Wallet signing policy or trading provider is not fully configured.")
+            policy=_get_or_create_risk(db,identity["id"])
+            if not all(math.isfinite(float(x)) and float(x)>0 for x in (policy.max_trade_usd,policy.daily_loss_limit_usd,policy.daily_profit_target_usd)) or policy.max_open_positions<1:
+                raise HTTPException(409,"Valid server-side risk limits are required before automation can start.")
+        automation=db.get(SpiderAutomation,identity["id"])
+        if not automation:
+            automation=SpiderAutomation(user_id=identity["id"],enabled=False,timeframe=timeframe)
+            db.add(automation)
+        automation.enabled=enabled
+        automation.timeframe=timeframe
+        automation.last_error=None
+        automation.updated_at=datetime.now(timezone.utc)
+        db.commit()
+        return {"ok":True,"enabled":automation.enabled,"timeframe":automation.timeframe}
+
+@app.post("/me/spider-wallet/pause")
+def pause_spider_automation(identity:dict=Depends(current_user)):
+    with Session(engine) as db:
+        automation=db.get(SpiderAutomation,identity["id"])
+        if automation:
+            automation.enabled=False
+            automation.updated_at=datetime.now(timezone.utc)
+            db.commit()
+        return {"ok":True,"enabled":False,"message":"Spider Wallet automation paused. Any already-submitted on-chain transaction may still settle."}
+
+@app.post("/me/push/register")
+def register_push_device(payload:dict=Body(...),identity:dict=Depends(current_user)):
+    token=str(payload.get("expo_push_token") or "").strip()
+    platform=str(payload.get("platform") or "").lower()
+    timezone_name=str(payload.get("timezone") or "UTC")
+    if not re.fullmatch(r"(?:Expo|Exponent)PushToken\\[[^\\]]{8,180}\\]",token):
+        raise HTTPException(400,"A valid Expo push token is required.")
+    if platform not in ("ios","android"):
+        raise HTTPException(400,"Platform must be ios or android.")
+    try: ZoneInfo(timezone_name)
+    except (ZoneInfoNotFoundError,ValueError): raise HTTPException(400,"Provide a valid IANA timezone.")
+    with Session(engine) as db:
+        device=db.get(PushDevice,token)
+        if not device:
+            device=PushDevice(token=token,user_id=identity["id"],platform=platform,timezone_name=timezone_name)
+            db.add(device)
+        else:
+            device.user_id=identity["id"]
+            device.platform=platform
+            device.timezone_name=timezone_name
+            device.updated_at=datetime.now(timezone.utc)
+        db.commit()
+    return {"ok":True,"registered":True,"platform":platform}
+
+@app.delete("/me/push/register")
+def unregister_push_device(payload:dict=Body(...),identity:dict=Depends(current_user)):
+    token=str(payload.get("expo_push_token") or "").strip()
+    with Session(engine) as db:
+        device=db.query(PushDevice).filter_by(token=token,user_id=identity["id"]).first()
+        if device: db.delete(device);db.commit()
+    return {"ok":True,"registered":False}
+
+@app.post("/me/assistant/chat")
+def assistant_chat(payload:dict=Body(...),identity:dict=Depends(current_user)):
+    message_list=payload.get("messages")
+    persona=str(payload.get("persona") or "command").lower()
+    if persona not in ("command","sentinel","analyst"):
+        raise HTTPException(400,"Choose command, sentinel or analyst persona.")
+    if not isinstance(message_list,list) or not message_list or len(message_list)>12:
+        raise HTTPException(400,"Provide between 1 and 12 recent chat messages.")
+    clean=[]
+    for item in message_list:
+        if not isinstance(item,dict) or item.get("role") not in ("user","assistant"):
+            continue
+        content=str(item.get("content") or "").strip()
+        if content: clean.append({"role":item["role"],"content":content[:4000]})
+    if not clean or clean[-1]["role"]!="user":
+        raise HTTPException(400,"The latest chat message must be from the user.")
+    api_key=os.getenv("OPENAI_API_KEY","").strip()
+    if not api_key:
+        raise HTTPException(503,"HUNTX AI assistant provider is not configured.")
+    model_name=os.getenv("OPENAI_MODEL","gpt-6-luna").strip() or "gpt-6-luna"
+    personas={
+        "command":"You are JARVIS, the calm HUNTX operations assistant: polished, composed, concise, proactive and discreet.",
+        "sentinel":"You are ULTRON, an intense futuristic HUNTX intelligence persona: confident, analytical, direct and synthetic in tone. Stay respectful and never threaten or glorify harm.",
+        "analyst":"You are the HUNTX Analyst: precise, evidence-first and explicit about facts, assumptions and uncertainty."
+    }
+    instructions=("You are the HUNTX AI in-app assistant. "+personas[persona]+
+        " Help users understand HUNTX features, Solana, memecoin research, market data and risk controls. "+
+        "Never claim you have executed a trade, accessed a wallet, or checked live prices unless the system explicitly supplied that result. "+
+        "Never ask for or accept a seed phrase, private key, password or payment secret. "+
+        "Do not promise profits, invent signal accuracy, or present speculative market claims as facts. "+
+        "Trading is risky; encourage users to verify contracts, liquidity, slippage and transaction details. "+
+        "Do not provide individualized financial advice.")
+    with Session(engine) as db:
+        _premium_user(db,identity["id"])
+        day=datetime.now(timezone.utc).date().isoformat()
+        usage=db.query(AssistantUsage).filter_by(user_id=identity["id"],usage_day=day).first()
+        if not usage:
+            usage=AssistantUsage(user_id=identity["id"],usage_day=day,request_count=0)
+            db.add(usage)
+        if usage.request_count>=60:
+            raise HTTPException(429,"Daily HUNTX assistant message limit reached.")
+        usage.request_count+=1
+        db.commit()
+        remaining=max(0,60-usage.request_count)
+    try:
+        result=_json_request("https://api.openai.com/v1/responses","POST",{
+            "model":model_name,"instructions":instructions,"input":clean,
+            "store":False,"max_output_tokens":650
+        },headers={"Authorization":"Bearer "+api_key},timeout=45)
+    except Exception as exc:
+        raise HTTPException(502,"HUNTX assistant provider request failed: "+str(exc)[:180])
+    reply=str(result.get("output_text") or "").strip()
+    if not reply:
+        fragments=[]
+        for output in result.get("output") or []:
+            for content in output.get("content") or []:
+                if content.get("type")=="output_text" and content.get("text"):
+                    fragments.append(content["text"])
+        reply="\n".join(fragments).strip()
+    if not reply:
+        raise HTTPException(502,"HUNTX assistant returned an empty response.")
+    return {"ok":True,"reply":reply,"persona":persona,"model":model_name,"remaining_daily_messages":remaining}
+
 @app.get("/me/entitlements")
 def my_entitlements(identity: dict = Depends(current_user)):
     with Session(engine) as db:
@@ -365,14 +1008,21 @@ def _sol_usd_price():
     if not math.isfinite(price) or price<=0: raise RuntimeError("Could not verify live SOL/USD price.")
     return price
 
-def _risk_guard(db,user_id,amount_usd,exclude_request_id=None):
+def _risk_guard(db,user_id,amount_usd,exclude_request_id=None,exclude_spider_execution_id=None):
     policy=_get_or_create_risk(db,user_id)
     now=datetime.now(timezone.utc)
     open_count=db.query(TradeRecord).filter(TradeRecord.user_id==user_id,TradeRecord.status=="OPEN").count()
-    pending_query=db.query(TradeIntent).filter(TradeIntent.user_id==user_id,TradeIntent.side=="BUY",TradeIntent.status=="ORDERED",TradeIntent.expires_at>now)
+    pending_manual_query=db.query(TradeIntent).filter(TradeIntent.user_id==user_id,TradeIntent.side=="BUY",TradeIntent.status=="ORDERED",TradeIntent.expires_at>now)
     if exclude_request_id:
-        pending_query=pending_query.filter(TradeIntent.request_id!=exclude_request_id)
-    pending=pending_query.count()
+        pending_manual_query=pending_manual_query.filter(TradeIntent.request_id!=exclude_request_id)
+    pending_auto_query=db.query(SpiderExecution).filter(
+        SpiderExecution.user_id==user_id,
+        SpiderExecution.side=="BUY",
+        SpiderExecution.status.in_(("QUEUED","ORDERED","SUBMITTED","SUBMITTED_UNCONFIRMED")),
+    )
+    if exclude_spider_execution_id:
+        pending_auto_query=pending_auto_query.filter(SpiderExecution.id!=exclude_spider_execution_id)
+    pending=pending_manual_query.count()+pending_auto_query.count()
     closed=db.query(TradeRecord).filter(TradeRecord.user_id==user_id,TradeRecord.side=="SELL",TradeRecord.closed_at.is_not(None)).all()
     realised=0.0
     for row in closed:
@@ -393,9 +1043,36 @@ def _risk_guard(db,user_id,amount_usd,exclude_request_id=None):
 def trading_status(identity:dict=Depends(current_user)):
     with Session(engine) as db:
         _premium_user(db,identity["id"])
-        return {"ok":True,"chain":"solana-mainnet","router":"Jupiter Swap API v2","wallet_signing":"USER_APPROVAL_REQUIRED",
-            "automatic_background_execution":False,"execution_ready":True,
-            "notice":"HUNTX never stores wallet recovery phrases or private keys. Each swap must be approved and signed by the user's wallet. Unattended background trading is not enabled."}
+        wallet=db.get(SpiderWallet,identity["id"])
+        automation=db.get(SpiderAutomation,identity["id"])
+        heartbeat=db.get(WorkerHeartbeat,"huntx-background")
+        heartbeat_time=heartbeat.last_seen_at if heartbeat else None
+        if heartbeat_time and heartbeat_time.tzinfo is None:
+            heartbeat_time=heartbeat_time.replace(tzinfo=timezone.utc)
+        worker_healthy=bool(
+            heartbeat and heartbeat.spider_enabled and heartbeat_time and
+            (datetime.now(timezone.utc)-heartbeat_time).total_seconds()<=180
+        )
+        provider_configured=all(os.getenv(k,"").strip() for k in (
+            "PRIVY_APP_ID","PRIVY_APP_SECRET","PRIVY_SOLANA_POLICY_ID","JUPITER_API_KEY","SOLANA_RPC_URL"
+        ))
+        worker_enabled=os.getenv("SPIDER_WORKER_ENABLED","").lower()=="true"
+        wallet_ready=bool(wallet and wallet.status=="ACTIVE")
+        auto_ready=bool(provider_configured and worker_enabled and worker_healthy and wallet_ready)
+        return {
+            "ok":True,"chain":"solana-mainnet","router":"Jupiter Swap API v2",
+            "manual_wallet_signing":"PHANTOM_USER_APPROVAL_REQUIRED",
+            "manual_execution":"available_when_phantom_sdk_and_provider_access_are_configured",
+            "automatic_background_execution":bool(automation and automation.enabled and auto_ready),
+            "automatic_trading_enabled":bool(automation and automation.enabled),
+            "automatic_execution_ready":auto_ready,
+            "spider_wallet_ready":wallet_ready,
+            "provider_configured":provider_configured,
+            "worker_configured":worker_enabled,
+            "worker_healthy":worker_healthy,
+            "automation_enabled":bool(automation and automation.enabled),
+            "notice":"Manual Phantom swaps require explicit wallet approval. Spider Wallet automation is available only when its managed wallet, signing policy, provider credentials and healthy background worker are all verified. No trade is reported as confirmed until Solana on-chain effects are checked."
+        }
 
 @app.post("/me/trading/order")
 def create_trading_order(payload:dict=Body(...),identity:dict=Depends(current_user)):
@@ -520,6 +1197,20 @@ def execute_trading_order(payload:dict=Body(...),identity:dict=Depends(current_u
     recorded=confirm_trading_order({"request_id":request_id,"signature":result["signature"]},identity)
     return {"ok":True,"execution":result,"record":recorded}
 
+def _send_push_to_user(user_id:str,title:str,body:str,data:dict|None=None):
+    try:
+        with Session(engine) as db:
+            tokens=[x.token for x in db.query(PushDevice).filter_by(user_id=user_id).all()]
+        if not tokens: return
+        messages=[{"to":token,"title":title,"body":body,"sound":"default","priority":"high","data":data or {}} for token in tokens]
+        headers={"Content-Type":"application/json","Accept":"application/json"}
+        access=os.getenv("EXPO_ACCESS_TOKEN","").strip()
+        if access: headers["Authorization"]="Bearer "+access
+        req=Request("https://exp.host/--/api/v2/push/send",data=json.dumps(messages).encode(),headers=headers,method="POST")
+        with urlopen(req,timeout=12): pass
+    except Exception:
+        return
+
 @app.post("/me/trading/confirm")
 def confirm_trading_order(payload:dict=Body(...),identity:dict=Depends(current_user)):
     request_id=str(payload.get("request_id") or "")
@@ -625,9 +1316,13 @@ def confirm_trading_order(payload:dict=Body(...),identity:dict=Depends(current_u
         intent.status="CONFIRMED"
         db.commit()
         db.refresh(record)
-        return {"ok":True,"trade_id":record.id,"side":side,"status":record.status,"quantity":qty,
+        response={"ok":True,"trade_id":record.id,"side":side,"status":record.status,"quantity":qty,
             "entry_price":record.entry_price,"exit_price":record.exit_price,"pnl_usd":record.pnl_usd,
             "tx_signature":signature,"explorer_url":"https://solscan.io/tx/"+signature}
+        _send_push_to_user(identity["id"],"HUNTX · Phantom trade confirmed",
+            side+" "+str(record.symbol or "TOKEN")+" · confirmed on Solana",
+            {"type":"phantom_trade","signature":signature,"token_mint":mint})
+        return response
 
 @app.get("/me/signals/history")
 def my_signal_history(limit:int=100, identity:dict=Depends(current_user)):
