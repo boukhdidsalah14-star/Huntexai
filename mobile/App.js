@@ -1,6 +1,7 @@
 import "./setupPolyfill";
 import {Buffer} from "buffer";
 import * as ExpoLinking from "expo-linking";
+import Constants from "expo-constants";
 import {PhantomProvider,usePhantom} from "@phantom/react-native-wallet-sdk";
 import {VersionedTransaction} from "@solana/web3.js";
 import React,{useState,useEffect,useRef} from "react";
@@ -139,6 +140,20 @@ function AppContent(){
  const [billingBusy,setBillingBusy]=useState(false),[billingStatus,setBillingStatus]=useState("SUBSCRIPTION BILLING NOT CHECKED");
  const [spiderWallet,setSpiderWallet]=useState(null),[spiderAutomation,setSpiderAutomation]=useState(false),[spiderTimeframe,setSpiderTimeframe]=useState("1h");
  const [spiderWalletStatus,setSpiderWalletStatus]=useState("SPIDER WALLET NOT CREATED"),[spiderWalletBusy,setSpiderWalletBusy]=useState(false),[spiderWalletConsent,setSpiderWalletConsent]=useState(false);
+ async function registerRemotePush(token=authToken){
+   if(!token){setNotificationStatus("LOCAL ALERTS ENABLED · SIGN IN TO REGISTER REMOTE PUSH.");return false;}
+   const projectId=Constants.easConfig?.projectId||Constants.expoConfig?.extra?.eas?.projectId||process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
+   if(!projectId){setNotificationStatus("LOCAL ALERTS ENABLED · REMOTE PUSH NEEDS THE BUYER'S EAS PROJECT ID.");return false;}
+   const push=await Notifications.getExpoPushTokenAsync({projectId});
+   const expoToken=push?.data;
+   if(!expoToken)throw new Error("Expo did not return a device push token.");
+   await AsyncStorage.setItem("huntx_expo_push_token_v1",expoToken);
+   const timezone=Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC";
+   const response=await fetch(API_BASE+"/me/push/register",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({expo_push_token:expoToken,platform:Platform.OS,timezone})});
+   const data=await response.json();if(!response.ok)throw new Error(data.detail||"Could not register remote push.");
+   setNotificationStatus("LOCAL ALERTS + REMOTE PUSH REGISTERED · "+Platform.OS.toUpperCase());
+   return true;
+ }
  async function enableNotifications(){
    try{
      let permission=await Notifications.getPermissionsAsync();
@@ -148,6 +163,7 @@ function AppContent(){
      await AsyncStorage.setItem("huntx_notifications_enabled","true");
      setNotificationsEnabled(true);setNotificationStatus("LOCAL ALERTS + TRIAL REMINDERS ENABLED");
      await Notifications.scheduleNotificationAsync({content:{title:"HUNTX AI alerts enabled",body:"You'll receive alerts for signal scans and confirmed Phantom trades.",sound:"default"},trigger:null});
+     try{await registerRemotePush(authToken);}catch(pushError){setNotificationStatus("LOCAL ALERTS ENABLED · REMOTE PUSH SETUP: "+String(pushError.message||"UNAVAILABLE"));}
    }catch(error){setNotificationStatus(String(error.message||"Could not enable notifications."));}
  }
  async function scheduleTrialSignalReminders(){
@@ -293,6 +309,11 @@ function AppContent(){
        await SecureStore.setItemAsync("huntx_auth_token",message.token);setAuthToken(message.token);
        setAuthUser(message.user||null);await loadEntitlements(message.token);setAuthOpen(false);
      }else if(message.type==="signed_out"){
+       try{
+         const pushToken=await AsyncStorage.getItem("huntx_expo_push_token_v1");
+         if(pushToken&&authToken)await fetch(API_BASE+"/me/push/register",{method:"DELETE",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({expo_push_token:pushToken})});
+         await AsyncStorage.removeItem("huntx_expo_push_token_v1");
+       }catch(pushError){}
        await SecureStore.deleteItemAsync("huntx_auth_token");setAuthToken("");setAuthUser(null);setPaid(false);setTrial(false);setDaysLeft(0);
        setAuthStatus("Signed out. Sign in to access your HUNTX account.");setAuthOpen(false);
      }
