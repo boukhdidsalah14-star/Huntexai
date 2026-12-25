@@ -531,8 +531,8 @@ def run_once():
 
 
 def main():
-    if os.getenv("SPIDER_WORKER_ENABLED","").lower()!="true":
-        log.warning("SPIDER_WORKER_ENABLED is not true; worker will remain idle.")
+    if os.getenv("SPIDER_WORKER_ENABLED","").lower()!="true" and os.getenv("PUSH_WORKER_ENABLED","").lower()!="true":
+        log.warning("Both Spider Wallet execution and push delivery are disabled; worker will remain idle.")
     while True:
         try:
             if os.getenv("SPIDER_WORKER_ENABLED","").lower()=="true":
