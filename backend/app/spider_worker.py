@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from app.crawler import live_technical_signals
 from app.main import (
     SpiderAutomation, SpiderExecution, SpiderWallet, PushDevice, SignalPushDelivery, PnlNotificationState,
-    TrialSignalDelivery, TradeRecord, User, Session as DbSession, engine, entitlement,
+    TrialSignalDelivery, TradeRecord, User, WorkerHeartbeat, Session as DbSession, engine, entitlement,
     _risk_guard, _sol_usd_price, _solana_rpc, _json_request, _privy_request, _high_priority_trial_signals,
     _trial_due_slots, SOL_MINT, JUPITER_SWAP_V2,
 )
@@ -530,15 +530,29 @@ def run_once():
                     _send_push(user_id,"HUNTX · Spider Wallet system alert",str(exc)[:180],{"type":"system_alert"})
 
 
+def _update_worker_heartbeat():
+    with DbSession(engine) as db:
+        row=db.get(WorkerHeartbeat,"huntx-background")
+        if not row:
+            row=WorkerHeartbeat(name="huntx-background")
+            db.add(row)
+        row.spider_enabled=os.getenv("SPIDER_WORKER_ENABLED","").lower()=="true"
+        row.push_enabled=os.getenv("PUSH_WORKER_ENABLED","").lower()=="true"
+        row.last_seen_at=datetime.now(timezone.utc)
+        db.commit()
+
+
 def main():
     if os.getenv("SPIDER_WORKER_ENABLED","").lower()!="true" and os.getenv("PUSH_WORKER_ENABLED","").lower()!="true":
         log.warning("Both Spider Wallet execution and push delivery are disabled; worker will remain idle.")
     while True:
         try:
+            _update_worker_heartbeat()
             if os.getenv("SPIDER_WORKER_ENABLED","").lower()=="true":
                 run_once()
             if os.getenv("PUSH_WORKER_ENABLED","").lower()=="true":
                 run_notifications_once()
+            _update_worker_heartbeat()
         except Exception:
             log.exception("Spider worker iteration failed")
         time.sleep(POLL_SECONDS)
