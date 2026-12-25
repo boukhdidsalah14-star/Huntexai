@@ -1056,6 +1056,7 @@ app.include_router(signing_router)
 from app.billing_routes import router as billing_router
 app.include_router(billing_router)
 from app.alerts import router as alerts_router
+from app import reminders  # noqa: F401  registers its tables at startup
 app.include_router(alerts_router)
 from app.web_search import router as web_search_router
 app.include_router(web_search_router, dependencies=[Depends(require_standard_access)])

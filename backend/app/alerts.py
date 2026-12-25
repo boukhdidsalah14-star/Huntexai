@@ -198,4 +198,12 @@ def run_all(x_cron_secret: str | None = Header(default=None)):
         raise HTTPException(401, "Invalid scheduler credential.")
     with Session(m.engine) as db:
         users = [row[0] for row in db.query(m.TradeRecord.user_id).filter_by(side="BUY", status="OPEN").distinct().all()]
-    return {"ok": True, "users": len(users), "alerts": sum(len(check_user(u)) for u in users)}
+    alerts = sum(len(check_user(u)) for u in users)
+    from app import reminders
+    extra = {}
+    for name, task in (("lifecycle_notices", reminders.send_lifecycle_notices), ("push_receipts", reminders.check_receipts)):
+        try:
+            extra[name] = task()
+        except Exception:
+            extra[name] = "failed"
+    return {"ok": True, "users": len(users), "alerts": alerts, **extra}
