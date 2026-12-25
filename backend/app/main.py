@@ -488,7 +488,9 @@ def get_spider_wallet(identity:dict=Depends(current_user)):
                 "worker_configured":os.getenv("SPIDER_WORKER_ENABLED","").lower()=="true"}
 
 @app.post("/me/spider-wallet/create")
-def create_spider_wallet(identity:dict=Depends(current_user)):
+def create_spider_wallet(payload:dict=Body(...),identity:dict=Depends(current_user)):
+    if payload.get("accept_managed_wallet_terms") is not True:
+        raise HTTPException(400,"Explicit consent to the separate managed Spider Wallet is required.")
     with Session(engine) as db:
         _premium_user(db,identity["id"])
         existing=db.get(SpiderWallet,identity["id"])
