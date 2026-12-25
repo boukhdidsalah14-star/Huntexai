@@ -176,6 +176,14 @@ class AssistantUsage(Base):
     usage_day=mapped_column(String,nullable=False)
     request_count=mapped_column(Integer,nullable=False,default=0)
     updated_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),onupdate=lambda:datetime.now(timezone.utc))
+class PnlNotificationState(Base):
+    __tablename__="pnl_notification_state"
+    __table_args__=(UniqueConstraint("user_id","trade_id",name="uq_pnl_notice_user_trade"),)
+    id=mapped_column(Integer,primary_key=True,autoincrement=True)
+    user_id=mapped_column(String,index=True,nullable=False)
+    trade_id=mapped_column(Integer,nullable=False)
+    last_pnl_percent=mapped_column(Float,nullable=True)
+    last_notified_at=mapped_column(DateTime(timezone=True),nullable=True)
 Base.metadata.create_all(engine)
 def _migrate_signal_history_outcomes():
     columns={"current_price":"FLOAT","return_percent":"FLOAT","outcome_status":"VARCHAR(40)"}
