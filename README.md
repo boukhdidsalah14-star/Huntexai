@@ -1,53 +1,62 @@
 # HUNTX AI
 
-HUNTX AI is a Solana-focused memecoin research and trading-app codebase built with Expo React Native and a FastAPI backend.
+HUNTX AI is a Solana-focused memecoin research and trading application built with Expo / React Native and a FastAPI backend. This repository contains the mobile app, API, original spider crawler, background worker, build workflows and buyer handover.
 
-## Product scope
+## Product
+- Separate research screens with the original spider-crawler preserved at `web/spider-crawler.html`; `mobile/crawlerHtml.js` is the bundled copy.
+- Market discovery, token search, charts, public wallet research and signal history.
+- Ten-day research trial and two scheduled high-priority signal slots at 10:00 and 19:00 in the user's local time zone.
+- Phantom user-approved manual Jupiter swap flow.
+- Separate managed Spider Wallet code for optional autonomous Solana trading, with configurable risk limits, explicit opt-in, pause control and SOL withdrawal.
+- Hosted Stripe subscription checkout and customer billing portal.
+- Remote Expo push notifications for signals, trial slots, confirmed Spider Wallet trades, system alerts and estimated position P/L.
+- Separate HUNTX AI assistant screen with Jarvis / Ultron / Analyst personas, orb / face modes and spoken replies.
 
-- Dark interface with purple and light-blue accents.
-- Original spider crawler in `web/spider-crawler.html`; preserve this implementation as the source of truth.
-- Token discovery, market research, wallet-analysis and portfolio-related code paths.
-- Signal and signal-history flows.
-- User-configurable risk-policy fields.
-- Jupiter swap preparation and a user-approved wallet-signing/confirmation path.
-- Trial and entitlement API/UI foundations.
+## Engineering candidate
+- Active engineering branch: `feature/customer-ready-platform-2026-12-25`
+- Release baseline: `release/android-test-2026-12-25`
+- Keep this candidate separate until review and explicit release approval.
+- Android test APK workflow, iOS Simulator workflow and backend checks are run through GitHub Actions.
+- The current Android test workflow forces `EXPO_PUBLIC_TEST_MODE=true`; it is not a production trading build.
+- The iOS result is a simulator build, not App Store / TestFlight distribution.
 
-## Build status
+## Implemented integration code vs live production status
+The code now contains the following provider integrations and workflows, but they are not live until buyer/operator credentials, accounts, policy setup and deployment are supplied and tested:
 
-- Android standalone **test-mode** APK workflow: successful.
-- iOS Simulator build workflow: successful. This is not an App Store/TestFlight release.
-- Backend API checks: successful.
-- Mobile dependency audit: completed and reported 28 vulnerabilities (1 critical, 8 high, 19 moderate). Findings remain to be reviewed and remediated.
-- Physical-device QA and full end-to-end production acceptance: not yet completed.
+| Feature | Code in repository | Still required before production |
+|---|---|---|
+| Billing | Stripe Checkout, signed webhook verification, subscription records, billing portal and entitlement sync | Stripe account, product/price, webhook secret, return URLs, tax/refund setup and end-to-end payment test |
+| Spider Wallet | Privy-managed Solana wallet provisioning, Jupiter execution worker, server risk checks, on-chain confirmation, emergency pause and SOL withdrawal | Privy app credentials, restrictive Solana policy, Jupiter/RPC credentials, always-on Render worker, funded test wallet, security review and live transaction tests |
+| Phantom | User-approved Jupiter swap preparation, Phantom signing and on-chain trade verification | Phantom SDK key, production RPC/provider config and a controlled funded-wallet end-to-end test |
+| Notifications | Expo token registration, timezone storage, trial/premium signal, trade, system and estimated P/L push logic | EAS project, FCM/APNs setup, Expo credentials and running push worker/device acceptance test |
+| AI assistant | Premium Responses API chat, persona selection, daily usage limit and device speech output | OpenAI API key/model configuration, cost controls and device voice QA; voice input uses OS keyboard dictation in this candidate |
+| Mobile releases | Android test APK and iOS simulator pipelines | Production signing credentials, EAS / store accounts, privacy disclosures and physical-device QA |
 
-See the [Buyer Technical Handover](docs/BUYER_TECHNICAL_HANDOVER.md) for the implementation boundary, verified status, buyer setup requirements, and safety requirements.
+The background worker is defined in `backend/render.yaml` as a separate Render worker. Both `SPIDER_WORKER_ENABLED` and `PUSH_WORKER_ENABLED` default to false. Do not turn them on until the provider policies and operational checks are complete.
 
-See the [Sale and Buyer Due-Diligence Pack](docs/SALE_AND_BUYER_DUE_DILIGENCE.md) for the asset inventory, verified build evidence, explicit exclusions, buyer setup, demo sequence, and transaction transfer checklist.
+## Safety and accuracy
+- No fixed hidden trade cap: users set their own max trade, max open positions, daily loss and daily profit limits.
+- Spider Wallet is separate from Phantom. HUNTX does not collect the user's Phantom seed phrase or store raw wallet private keys.
+- Spider Wallet is a managed wallet; its provider policy must restrict allowed programs and transfers. Users should fund it only with amounts they can afford to lose.
+- A submitted transaction is not a confirmed trade. The app records execution only after on-chain confirmation and balance-effect checks.
+- The withdrawal flow currently supports SOL withdrawals; SPL token withdrawal is not implemented.
+- Signal setups are research indicators, not forecasts or guaranteed profitable advice.
+- Never fabricate market, social, signal, wallet, subscription or trade data. Surface unavailable or stale provider states clearly.
 
-A concise buyer-facing overview is in [Sale Listing](docs/SALE_LISTING.md).
+## Verification still required
+- Current code and tests must pass the latest Android, iOS and backend workflows.
+- The prior mobile dependency audit reported 28 vulnerabilities (1 critical, 8 high, 19 moderate); confirm the newest audit report and remediate all production-relevant findings.
+- Test Stripe checkout, webhook replay/idempotency, renewal, failed payment, cancellation and entitlement revocation with a test account.
+- Test Privy wallet provisioning, Jupiter order, server signing policy, on-chain confirmation, emergency pause, risk stops and SOL withdrawal with a dedicated funded test wallet.
+- Test Phantom manual swaps with a controlled wallet.
+- Test push delivery on physical Android and iOS devices, including trial schedule/time zones and expired subscriptions.
+- Test assistant cost/rate limits and voice output on devices.
+- Complete independent security review, physical-device QA, accessibility and app-store compliance.
 
-The [Transaction Data-Room Index](docs/TRANSACTION_DATA_ROOM_INDEX.md) records the candidate commit, build evidence, APK checksum, and closing documents.
+## Sale documents
+- [Buyer Technical Handover](docs/BUYER_TECHNICAL_HANDOVER.md)
+- [Sale and Buyer Due-Diligence Pack](docs/SALE_AND_BUYER_DUE_DILIGENCE.md)
+- [Sale Listing](docs/SALE_LISTING.md)
+- [Transaction Data-Room Index](docs/TRANSACTION_DATA_ROOM_INDEX.md)
 
-## Important production limitations
-
-- Billing and payment-backed subscription activation are not implemented.
-- Spider Wallet unattended/automatic trading is not implemented. The current backend trading status requires user approval and does not run background automatic execution.
-- The manual Phantom/Jupiter trading path is present in code but has not been verified end-to-end with a real wallet and confirmed live transaction in the target deployment.
-- Remote push delivery is not configured.
-- The separate Jarvis-style AI chat/voice assistant is not implemented.
-- Live X search requires provider access and credentials that are not configured in production.
-- App Store / Play Store distribution signing and release setup remain separate buyer tasks.
-- Production hosting, database, provider credentials, and deployment ownership must be verified and transferred by the purchaser.
-
-## Risk and data integrity
-
-- Users must control their own risk settings; do not impose a hidden fixed trade cap.
-- Do not fabricate token, social, signal, wallet, or execution data. Mark unavailable or stale data clearly.
-- Signal scores are research aids, not guarantees or validated trading advice.
-- Never request or store a user's main Phantom recovery phrase or private key.
-- Never show an order as a confirmed trade until the transaction is verified on-chain.
-- Keep real-money and unattended execution disabled until the relevant security, provider, legal, and end-to-end requirements have been satisfied.
-
-## Development checks
-
-The Android workflow runs crawler synchronization/parsing checks, JSX checks, Expo prebuild, and a standalone APK build. Run these checks on a dedicated branch when changing the mobile app. Do not apply major Expo/React Native upgrades blindly; verify native compatibility and preserve the original crawler.
+This is a software asset / engineering candidate, not a claim of current revenue, profitable trading performance, store approval, or production security certification. The purchaser receives the code and documented integrations; external accounts, credentials, signing policies and commercial arrangements must be owned by the purchaser.
