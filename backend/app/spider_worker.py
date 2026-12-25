@@ -17,10 +17,12 @@ from sqlalchemy.orm import Session
 
 from app.crawler import live_technical_signals
 from app.main import (
-    BillingSubscription, SpiderAutomation, SpiderExecution, SpiderWallet,
-    TradeRecord, User, Session as DbSession, engine, entitlement, _risk_guard,
-    _sol_usd_price, _solana_rpc, _json_request, SOL_MINT, JUPITER_SWAP_V2,
+    SpiderAutomation, SpiderExecution, SpiderWallet, PushDevice, SignalPushDelivery,
+    TrialSignalDelivery, TradeRecord, User, Session as DbSession, engine, entitlement,
+    _risk_guard, _sol_usd_price, _solana_rpc, _json_request, _high_priority_trial_signals,
+    _trial_due_slots, SOL_MINT, JUPITER_SWAP_V2,
 )
+from zoneinfo import ZoneInfo
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 log=logging.getLogger("huntx.spider")
@@ -29,6 +31,106 @@ MIN_LIQUIDITY_USD=float(os.getenv("SPIDER_MIN_LIQUIDITY_USD","50000"))
 MIN_VOLUME_24H=float(os.getenv("SPIDER_MIN_VOLUME_24H","50000"))
 RESERVE_LAMPORTS=20_000_000
 SOLANA_CAIP2="solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
+
+
+def _send_push(user_id, title, body, data=None):
+    with DbSession(engine) as db:
+        tokens=[x.token for x in db.query(PushDevice).filter_by(user_id=user_id).all()]
+    if not tokens:
+        return 0
+    messages=[{"to":token,"title":title,"body":body,"sound":"default","priority":"high","data":data or {}} for token in tokens]
+    headers={"Content-Type":"application/json","Accept":"application/json"}
+    access=os.getenv("EXPO_ACCESS_TOKEN","").strip()
+    if access: headers["Authorization"]="Bearer "+access
+    req=Request("https://exp.host/--/api/v2/push/send",data=json.dumps(messages).encode(),headers=headers,method="POST")
+    with urlopen(req,timeout=20) as response:
+        result=json.loads(response.read().decode("utf-8"))
+    receipts=result.get("data") or []
+    invalid=[]
+    for index,receipt in enumerate(receipts):
+        details=receipt.get("details") or {}
+        if receipt.get("status")=="error" and details.get("error")=="DeviceNotRegistered" and index<len(tokens):
+            invalid.append(tokens[index])
+    if invalid:
+        with DbSession(engine) as db:
+            db.query(PushDevice).filter(PushDevice.token.in_(invalid)).delete(synchronize_session=False)
+            db.commit()
+    return sum(1 for x in receipts if x.get("status")=="ok")
+
+
+def run_notifications_once():
+    now=datetime.now(timezone.utc)
+    with DbSession(engine) as db:
+        devices=db.query(PushDevice).all()
+        user_ids=sorted(set(x.user_id for x in devices))
+        zone_by_user={}
+        for device in devices:
+            zone_by_user.setdefault(device.user_id,device.timezone_name or "UTC")
+        eligible=[]
+        for user_id in user_ids:
+            user=db.get(User,user_id)
+            if user and (entitlement(user)["paid"] or entitlement(user)["trial_active"]):
+                eligible.append(user_id)
+    if not eligible:
+        return
+    scanned=live_technical_signals(limit=30,timeframe=os.getenv("PUSH_SIGNAL_TIMEFRAME","1h"),
+        min_liquidity_usd=MIN_LIQUIDITY_USD,min_volume_24h=MIN_VOLUME_24H,premium_user="push-worker")
+    signals=scanned.get("signals") or []
+    trial_picks=_high_priority_trial_signals(scanned)
+    for user_id in eligible:
+        try:
+            with DbSession(engine) as db:
+                user=db.get(User,user_id)
+                if not user: continue
+                access=entitlement(user)
+                zone_name=zone_by_user.get(user_id,"UTC")
+                local_now=now.astimezone(ZoneInfo(zone_name))
+                if access["trial_active"] and not access["paid"]:
+                    due=_trial_due_slots(local_now)
+                    for slot_index,slot in enumerate(due):
+                        delivery=db.query(TrialSignalDelivery).filter_by(
+                            user_id=user_id,local_date=local_now.date().isoformat(),slot=slot
+                        ).first()
+                        if not delivery and slot_index<len(trial_picks):
+                            delivery=TrialSignalDelivery(
+                                user_id=user_id,local_date=local_now.date().isoformat(),slot=slot,
+                                timezone_name=zone_name,signal_json=json.dumps(trial_picks[slot_index]),push_sent=False
+                            )
+                            db.add(delivery)
+                            try: db.commit()
+                            except Exception:
+                                db.rollback()
+                                delivery=db.query(TrialSignalDelivery).filter_by(
+                                    user_id=user_id,local_date=local_now.date().isoformat(),slot=slot
+                                ).first()
+                        if delivery and not delivery.push_sent:
+                            signal=json.loads(delivery.signal_json)
+                            sent=_send_push(user_id,"HUNTX · "+slot+" trial signal",
+                                str(signal.get("symbol") or "Token")+" · "+str(signal.get("setup") or "LONG_SETUP").replace("_"," "),
+                                {"type":"trial_signal","slot":slot,"token_mint":signal.get("tokenAddress")})
+                            if sent:
+                                delivery.push_sent=True
+                                db.commit()
+                elif access["paid"]:
+                    for signal in signals:
+                        signal_id=":".join([str(signal.get("id")),str(signal.get("timeframe")),str(signal.get("candleTime")),str(signal.get("setup"))])
+                        delivery=db.query(SignalPushDelivery).filter_by(user_id=user_id,signal_id=signal_id).first()
+                        if not delivery:
+                            delivery=SignalPushDelivery(user_id=user_id,signal_id=signal_id,push_sent=False)
+                            db.add(delivery)
+                            try: db.commit()
+                            except Exception:
+                                db.rollback()
+                                delivery=db.query(SignalPushDelivery).filter_by(user_id=user_id,signal_id=signal_id).first()
+                        if delivery and not delivery.push_sent:
+                            sent=_send_push(user_id,"HUNTX · "+str(signal.get("setup") or "Market")+" signal",
+                                str(signal.get("symbol") or "Token")+" · "+str(signal.get("timeframe") or "1h")+" · Liquidity $"+str(int(float(signal.get("liquidityUsd") or 0))),
+                                {"type":"market_signal","signal_id":signal_id,"token_mint":signal.get("tokenAddress")})
+                            if sent:
+                                delivery.push_sent=True
+                                db.commit()
+        except Exception as exc:
+            log.warning("Push delivery failed for %s: %s",user_id,str(exc)[:180])
 
 
 def _privy_rpc(wallet_id, transaction_b64, reference_id):
@@ -229,6 +331,9 @@ def _execute_signal(user_id, wallet, signal, policy):
             row.status="CONFIRMED"
             row.updated_at=datetime.now(timezone.utc)
             db.commit()
+        _send_push(user_id,"HUNTX · Spider Wallet trade confirmed",
+            side+" "+str(signal.get("symbol") or "TOKEN")+" · confirmed on Solana",
+            {"type":"spider_trade","signature":signature,"token_mint":mint})
         return "CONFIRMED"
     except Exception as exc:
         with DbSession(engine) as db:
@@ -302,6 +407,8 @@ def main():
         try:
             if os.getenv("SPIDER_WORKER_ENABLED","").lower()=="true":
                 run_once()
+            if os.getenv("PUSH_WORKER_ENABLED","").lower()=="true":
+                run_notifications_once()
         except Exception:
             log.exception("Spider worker iteration failed")
         time.sleep(POLL_SECONDS)
