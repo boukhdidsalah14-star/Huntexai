@@ -16,8 +16,10 @@ requireText("The server receives the public wallet address, not the private key"
 requireText("Spider Wallet swaps require premium account access", /if\(!paid\|\|!authToken\).*Premium account access is required/s);
 requireText("Biometric verification is respected before signing when enabled", /if\(biometricEnabled&&\!\(await onConfirmIdentity\(\)\)\)throw new Error\("Device verification was not completed\."\)/);
 requireText("Execution checks finality before reporting a finalized trade", /if\(record\.pending\).*SUBMITTED, NOT YET FINAL/s);
-requireText("Auto-trading screen clearly discloses background execution is disabled", /BACKGROUND EXECUTION · DISABLED/);
-requireText("Auto-trading screen identifies Spider Wallet as the dedicated automation wallet", /DEDICATED AUTOMATION WALLET[\s\S]{0,180}SPIDER WALLET/);
+const panel = fs.readFileSync(path.join(__dirname, "..", "AutoTradingPanel.js"), "utf8");
+if (!/const running=data\.engine_enabled&&data\.status==="ACTIVE";/.test(panel) || !/running\?"ACTIVE"/.test(panel)) failures.push("Auto trading shows ACTIVE only when the server can execute");
+if (/spiderWalletSecret|SecureStore/.test(panel)) failures.push("The auto-trading panel never touches the Spider Wallet key");
+requireText("Spider Wallet is described as manual, not as the automatic signer", /Private key stays in this device[\s\S]{0,200}Automatic orders never use this wallet/);
 if (failures.length) {
   console.error("Spider Wallet regression checks failed:\n- " + failures.join("\n- "));
   process.exit(1);

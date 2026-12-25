@@ -18,6 +18,7 @@ import CRAWLER_HTML from "./crawlerHtml";
 import SPIDER_HERO_HTML from "./spiderHeroHtml";
 import CandleChart from "./CandleChart";
 import BubbleMap from "./BubbleMap";
+import AutoTradingPanel from "./AutoTradingPanel";
 import AVATAR_HTML from "./avatarHtml";
 import {Text,TextInput,useAppFonts} from "./Typography";
 import {trialReminderTimes,TRIAL_REMINDER_PREFIX} from "./trialReminders";
@@ -1353,11 +1354,11 @@ async function refreshSpiderWallet(){
   {selectedTrade&&selectedTrade.status==="OPEN"&&selectedTrade.side==="BUY"&&<AlertLevels key={selectedTrade.id} authToken={authToken} paid={paid} trade={selectedTrade}/>}
   </>}
   {autoTab==="automation"&&<>
-  <View style={s.statusPanel}><Text style={s.statusEyebrow}>AUTOMATION ENGINE</Text><Text style={[s.statusTitle,{color:"#ffc16a"}]}>BACKGROUND EXECUTION · DISABLED</Text><Text style={s.mutedSmall}>HUNTX will only show automatic trading as active after a secure delegated signer, a monitored execution worker, revocation, and live trade verification are in place. No unattended orders are running now.</Text></View>
-  <View style={[s.statusPanel,s.spiderWalletCard]}><View style={{flexDirection:"row",alignItems:"center",gap:12}}><View style={{width:46,height:46,borderRadius:24,backgroundColor:"#29144b",alignItems:"center",justifyContent:"center",borderWidth:1,borderColor:"#a78bfa"}}><Image source={require("./assets/huntx-icon.png")} style={{width:34,height:34}} resizeMode="contain"/></View><View style={{flex:1}}><Text style={s.statusEyebrow}>DEDICATED AUTOMATION WALLET</Text><Text style={[s.statusTitle,{color:"#e8d9ff",fontSize:16,marginBottom:2}]}>SPIDER WALLET</Text><Text style={s.mutedSmall}>{spiderWalletAddress?spiderWalletAddress:"Create or restore your separate self-custody wallet."}</Text></View></View><Text style={s.mutedSmall}>Private key stays in this device’s secure storage. Current capability: user-initiated, locally signed swaps only. Automatic background execution is not enabled.</Text><Pressable style={[s.button,{marginTop:12,backgroundColor:"#6d43a8"}]} onPress={()=>{setWalletMode("spider");setActiveTab("wallet");}}><Text style={s.btnText}>OPEN SPIDER WALLET</Text></Pressable></View>
+  <AutoTradingPanel api={API} authToken={authToken} paid={paid} onConfirmIdentity={biometricEnabled?onConfirmIdentity:undefined}/>
+  <View style={[s.statusPanel,s.spiderWalletCard]}><View style={{flexDirection:"row",alignItems:"center",gap:12}}><View style={{width:46,height:46,borderRadius:24,backgroundColor:"#29144b",alignItems:"center",justifyContent:"center",borderWidth:1,borderColor:"#a78bfa"}}><Image source={require("./assets/huntx-icon.png")} style={{width:34,height:34}} resizeMode="contain"/></View><View style={{flex:1}}><Text style={s.statusEyebrow}>SEPARATE SELF-CUSTODY WALLET</Text><Text style={[s.statusTitle,{color:"#e8d9ff",fontSize:16,marginBottom:2}]}>SPIDER WALLET</Text><Text style={s.mutedSmall}>{spiderWalletAddress?spiderWalletAddress:"Create or restore your separate self-custody wallet."}</Text></View></View><Text style={s.mutedSmall}>Private key stays in this device’s secure storage. Current capability: user-initiated, locally signed swaps only. Automatic orders never use this wallet.</Text><Pressable style={[s.button,{marginTop:12,backgroundColor:"#6d43a8"}]} onPress={()=>{setWalletMode("spider");setActiveTab("wallet");}}><Text style={s.btnText}>OPEN SPIDER WALLET</Text></Pressable></View>
   <Text style={s.section}>AUTOMATION SAFETY</Text>
-  {["You approve every transaction before it is signed","Server checks user risk limits before each BUY order","SELL remains available to reduce exposure","Unattended background execution is disabled"].map(x=><View style={s.row} key={x}><Text style={s.check}>◈</Text><Text style={s.feature}>{x}</Text></View>)}
-  <Text style={s.mutedSmall}>BUY risk checks run on the server before an order is prepared. Trade history is written only after Jupiter reports success and Solana confirms the signed transaction. Unattended trading is not enabled.</Text>
+  {["Phantom and Spider Wallet trades always need your approval","Server checks your risk limits before each BUY order","SELL remains available to reduce exposure","Automatic orders use only the separate delegated wallet"].map(x=><View style={s.row} key={x}><Text style={s.check}>◈</Text><Text style={s.feature}>{x}</Text></View>)}
+  <Text style={s.mutedSmall}>BUY risk checks run on the server before an order is prepared. Trade history is written only after Solana finalizes the signed transaction. The status above shows whether automatic trading is running.</Text>
   </>}
  </View>}
 {activeTab==="command"&&<View style={s.hero}>
@@ -1417,7 +1418,7 @@ async function refreshSpiderWallet(){
  <Text style={s.section}>TRADING PREMIUM</Text>
  {premium.map(x=><View style={s.row} key={x}><Text style={s.check}>✦</Text><Text style={s.feature}>{x}</Text><Text style={s.status}>{x==="Automatic Trading"?"NOT AVAILABLE YET":paid?"ACTIVE":"PAID"}</Text></View>)}
  <Text style={s.mutedSmall}>Premium access is granted only after the backend verifies a finalized USDC payment on Solana.</Text>
- <Text style={s.foot}>The 10-day trial is tracked by the HUNTX backend after verified email sign-in. Subscription billing uses one-time USDC invoices on Solana. Wallet-approved Jupiter swaps are available after Phantom SDK setup; unattended background trading is not enabled.</Text>
+ <Text style={s.foot}>The 10-day trial is tracked by the HUNTX backend after verified email sign-in. Subscription billing uses one-time USDC invoices on Solana. Wallet-approved Jupiter swaps are available after Phantom SDK setup. Automatic trading is a separate, delegated-wallet feature; its live status is shown on the Automation tab.</Text>
 
 </>}
 
