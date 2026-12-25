@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 import hashlib
 import hmac
 from datetime import datetime, timedelta, timezone
@@ -10,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.crawler import _pair_token, _normalise_profile, _score_token
 from app.main import Base, RiskPolicy, TradeIntent, SpiderExecution, TradeRecord, User, entitlement, _risk_guard, _trial_due_slots, _high_priority_trial_signals, _stripe_signature_ok, _build_unsigned_spider_transfer, app, health
-from app.spider_worker import _token_delta, _wallet_sol_delta
+from app.spider_worker import _token_delta, _wallet_sol_delta, _record_confirmed_trade
 from solders.hash import Hash
 from solders.keypair import Keypair
 from solders.pubkey import Pubkey
@@ -193,6 +194,46 @@ class ApiSmokeTests(unittest.TestCase):
             self.assertFalse(next_guard["allowed"])
             self.assertEqual(next_guard["pending_orders"], 1)
             self.assertIn("MAX_OPEN_POSITIONS_REACHED", next_guard["reasons"])
+        test_engine.dispose()
+
+    def test_spider_trade_history_uses_confirmed_fill_prices_not_signal_prices(self):
+        test_engine = create_engine("sqlite://")
+        Base.metadata.create_all(test_engine)
+        signal = {"tokenAddress": "mint-fill", "symbol": "FILL"}
+        buy_tx = {
+            "transaction": {"message": {"accountKeys": [{"pubkey": "spider-wallet", "signer": True}]}},
+            "meta": {
+                "preBalances": [1_000_000_000],
+                "postBalances": [900_000_000],
+                "fee": 5000,
+                "preTokenBalances": [],
+                "postTokenBalances": [{"owner": "spider-wallet", "mint": "mint-fill",
+                    "uiTokenAmount": {"uiAmountString": "1000"}}],
+            },
+        }
+        sell_tx = {
+            "transaction": {"message": {"accountKeys": [{"pubkey": "spider-wallet", "signer": True}]}},
+            "meta": {
+                "preBalances": [900_000_000],
+                "postBalances": [1_100_000_000],
+                "fee": 5000,
+                "preTokenBalances": [{"owner": "spider-wallet", "mint": "mint-fill",
+                    "uiTokenAmount": {"uiAmountString": "1000"}}],
+                "postTokenBalances": [],
+            },
+        }
+        with patch("app.spider_worker.engine", test_engine):
+            _record_confirmed_trade("fill-user", "spider-wallet", signal, "BUY",
+                "buy-signature", 10.0, buy_tx, 100.0)
+            _record_confirmed_trade("fill-user", "spider-wallet", signal, "SELL",
+                "sell-signature", 0.0, sell_tx, 100.0)
+        with Session(test_engine) as db:
+            rows = db.query(TradeRecord).filter_by(user_id="fill-user").order_by(TradeRecord.id).all()
+            self.assertEqual(len(rows), 2)
+            self.assertAlmostEqual(rows[0].entry_price, 0.01, places=8)
+            self.assertEqual(rows[0].status, "CLOSED")
+            self.assertAlmostEqual(rows[1].exit_price, 0.02, places=8)
+            self.assertAlmostEqual(rows[1].pnl_usd, 10.0, places=6)
         test_engine.dispose()
 
     def test_spider_sol_balance_delta_uses_the_wallet_account_index(self):
