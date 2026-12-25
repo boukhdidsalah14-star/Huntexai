@@ -86,6 +86,10 @@ GitHub Actions artifacts expire. Archive the final APK, iOS simulator output, lo
 - Worker logic for trial signal slots, premium signals, confirmed Spider Wallet trades, system alerts and estimated position P/L.
 - Requires an EAS project, push credentials, physical-device tests and the separate worker running. Local notifications alone are not proof of remote delivery.
 
+### X search
+- In-app X search endpoint and UI surface are present.
+- Requires buyer-owned authorized X API access and `X_BEARER_TOKEN` in the backend environment; it is not configured by the seller.
+
 ### HUNTX AI assistant
 - Separate mobile assistant page with Command, Sentinel and Analyst personas, orb/face presentation modes and speech output.
 - Premium Responses API endpoint with server-side key and daily message limit.
@@ -143,6 +147,9 @@ Create a restrictive Solana signing policy before provisioning wallets. Test all
 - `EXPO_ACCESS_TOKEN` when required
 
 The current polling design should run one worker instance. Keep both worker switches false until the signing policy, provider credentials and monitoring are tested. The worker is defined as a separate resource in `backend/render.yaml`; it is not active simply because the API is deployed.
+
+### X search
+- `X_BEARER_TOKEN`
 
 ### OpenAI and mobile push
 - `OPENAI_API_KEY`
