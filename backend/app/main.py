@@ -549,10 +549,13 @@ def _privy_request(method:str,path:str,payload:dict|None=None,idempotency_key:st
 @app.get("/me/spider-wallet")
 def get_spider_wallet(identity:dict=Depends(current_user)):
     with Session(engine) as db:
-        _premium_user(db,identity["id"])
         wallet=db.get(SpiderWallet,identity["id"])
         automation=db.get(SpiderAutomation,identity["id"])
-        return {"ok":True,"wallet":None if not wallet else {"address":wallet.public_address,"status":wallet.status,"created_at":wallet.created_at.isoformat() if wallet.created_at else None},
+        balance_sol=None
+        if wallet:
+            try: balance_sol=int((_solana_rpc("getBalance",[wallet.public_address,{"commitment":"confirmed"}]) or {}).get("value",0))/1_000_000_000
+            except Exception: balance_sol=None
+        return {"ok":True,"wallet":None if not wallet else {"address":wallet.public_address,"status":wallet.status,"balance_sol":balance_sol,"created_at":wallet.created_at.isoformat() if wallet.created_at else None},
                 "automation":{"enabled":bool(automation and automation.enabled),"timeframe":automation.timeframe if automation else "1h",
                               "last_scan_at":automation.last_scan_at.isoformat() if automation and automation.last_scan_at else None,
                               "last_error":automation.last_error if automation else None},
