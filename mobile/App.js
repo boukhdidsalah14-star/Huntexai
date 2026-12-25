@@ -239,6 +239,19 @@ function AppContent(){
    }catch(error){setBillingStatus(String(error.message||"Subscription status unavailable."));}
    finally{setBillingBusy(false);}
  }
+ async function openBillingPortal(){
+   if(!authToken){setBillingStatus("SIGN IN TO MANAGE YOUR SUBSCRIPTION.");return;}
+   setBillingBusy(true);setBillingStatus("OPENING SECURE SUBSCRIPTION MANAGEMENT…");
+   try{
+     const response=await fetch(API_BASE+"/me/billing/portal",{method:"POST",headers:{Authorization:"Bearer "+authToken,Accept:"application/json"}});
+     const data=await response.json();
+     if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:"Billing management is not configured.");
+     if(!data.portal_url)throw new Error("Payment provider did not return a management link.");
+     await Linking.openURL(data.portal_url);
+     setBillingStatus("SUBSCRIPTION MANAGEMENT OPENED · CHANGES SYNC AFTER VERIFIED PROVIDER EVENTS.");
+   }catch(error){setBillingStatus(String(error.message||"Could not open subscription management."));}
+   finally{setBillingBusy(false);}
+ }
  async function handleAuthMessage(event){
    try{
      const message=JSON.parse(event.nativeEvent.data||"{}");
@@ -683,6 +696,7 @@ function AppContent(){
    <Text style={s.mutedSmall}>Secure hosted checkout. Premium access is granted only after the backend verifies the payment provider's signed subscription event.</Text>
    <Pressable style={[s.button,{marginTop:10,opacity:billingBusy?0.55:1}]} disabled={billingBusy||paid||!authToken} onPress={startSubscriptionCheckout}><Text style={s.btnText}>{billingBusy?"PLEASE WAIT":paid?"SUBSCRIPTION ACTIVE":"SUBSCRIBE TO HUNTX PREMIUM"}</Text></Pressable>
    <Pressable style={[s.button,{marginTop:8,backgroundColor:"#101b31",borderColor:"#46608b"}]} disabled={billingBusy||!authToken} onPress={refreshBillingStatus}><Text style={s.btnText}>REFRESH SUBSCRIPTION STATUS</Text></Pressable>
+   <Pressable style={[s.button,{marginTop:8,backgroundColor:"#101b31",borderColor:"#46608b"}]} disabled={billingBusy||!authToken} onPress={openBillingPortal}><Text style={s.btnText}>MANAGE / CANCEL SUBSCRIPTION</Text></Pressable>
    <Text style={s.scanStatus}>{billingStatus}</Text>
   </View>
   <View style={[s.statusPanel,{marginTop:12}]}><Text style={s.statusEyebrow}>DEVICE NOTIFICATIONS</Text><Text style={s.statusTitle}>{notificationsEnabled?"ALERTS ENABLED":"ALERTS DISABLED"}</Text><Text style={s.mutedSmall}>Enable local reminders for the 10:00 AM and 7:00 PM trial signal windows. Reminders can arrive while the app is closed; open HUNTX to fetch the live recommendation. Actual signal delivery while closed needs remote push setup.</Text><Pressable style={[s.button,{marginTop:10}]} onPress={enableNotifications}><Text style={s.btnText}>{notificationsEnabled?"REFRESH NOTIFICATION PERMISSION":"ENABLE HUNTX ALERTS"}</Text></Pressable><Text style={s.scanStatus}>{notificationStatus}</Text></View>
