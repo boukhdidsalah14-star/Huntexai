@@ -215,6 +215,16 @@ def _migrate_trial_push_flag():
             existing={row[1] for row in conn.exec_driver_sql("PRAGMA table_info(trial_signal_deliveries)").fetchall()}
             if "push_sent" not in existing: conn.exec_driver_sql("ALTER TABLE trial_signal_deliveries ADD COLUMN push_sent BOOLEAN NOT NULL DEFAULT 0")
 _migrate_trial_push_flag()
+def _migrate_spider_execution_reconciliation():
+    with engine.begin() as conn:
+        if engine.dialect.name=="postgresql":
+            conn.exec_driver_sql("ALTER TABLE spider_executions ADD COLUMN IF NOT EXISTS provider_reference_id VARCHAR")
+            conn.exec_driver_sql("ALTER TABLE spider_executions ADD COLUMN IF NOT EXISTS signal_json TEXT")
+        elif engine.dialect.name=="sqlite":
+            existing={row[1] for row in conn.exec_driver_sql("PRAGMA table_info(spider_executions)").fetchall()}
+            if "provider_reference_id" not in existing: conn.exec_driver_sql("ALTER TABLE spider_executions ADD COLUMN provider_reference_id VARCHAR")
+            if "signal_json" not in existing: conn.exec_driver_sql("ALTER TABLE spider_executions ADD COLUMN signal_json TEXT")
+_migrate_spider_execution_reconciliation()
 NEON_AUTH_BASE_URL=os.getenv("NEON_AUTH_BASE_URL","").rstrip("/")
 NEON_AUTH_JWKS_URL=os.getenv("NEON_AUTH_JWKS_URL","")
 _jwks=PyJWKClient(NEON_AUTH_JWKS_URL,cache_keys=True) if NEON_AUTH_JWKS_URL else None
