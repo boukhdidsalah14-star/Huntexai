@@ -37,6 +37,8 @@
     "typescript": "~5.3.3"
   },
   "overrides": {
-    "@babel/helpers": "7.29.7"
+    "@babel/helpers": "7.29.7",
+    "tar": "^8.0.2",
+    "image-size": "^2.0.3"
   }
 }
