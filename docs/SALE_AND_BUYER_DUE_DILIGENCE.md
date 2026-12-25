@@ -43,7 +43,7 @@ The original crawler source of truth is `web/spider-crawler.html`; the mobile bu
 | Buyer handover | `docs/BUYER_TECHNICAL_HANDOVER.md` | Technical setup and acceptance |
 | Sale documents | `docs/SALE_LISTING.md`, `docs/TRANSACTION_DATA_ROOM_INDEX.md` | Buyer overview and evidence index |
 
-The repository has no declared open-source license. Before sale, verify ownership and transfer rights for all source code, designs, logos, images, fonts and third-party assets. Obtain contributor/IP assignments where needed and prepare a written bill of sale / IP assignment for the applicable jurisdiction.
+The repository is currently public and has no declared open-source license. A public repository is not an exclusive asset while it remains publicly accessible. Before an exclusive sale, agree on the timing of a private-visibility change or repository transfer to the buyer's organization, and verify ownership and transfer rights for all source code, designs, logos, images, fonts and third-party assets. Obtain contributor/IP assignments where needed and prepare a written bill of sale / IP assignment for the applicable jurisdiction.
 
 ## 3. Build and test evidence
 
@@ -183,6 +183,7 @@ Use the latest test build and preview only to demonstrate present code:
 ## 9. Transaction transfer checklist
 
 Before marketing:
+- [ ] Agree on repository privacy/ownership transfer; the current GitHub repository is public.
 - [ ] Verify IP ownership and third-party asset/license rights.
 - [ ] Check repository history, contributors, secrets and personal data.
 - [ ] Archive the exact final source commit, APK, iOS simulator artifact, workflow logs, test results and dependency audit.
