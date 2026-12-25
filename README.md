@@ -22,6 +22,8 @@ HUNTX AI is a Solana-focused memecoin research and trading-app codebase built wi
 
 See the [Buyer Technical Handover](docs/BUYER_TECHNICAL_HANDOVER.md) for the implementation boundary, verified status, buyer setup requirements, and safety requirements.
 
+See the [Sale and Buyer Due-Diligence Pack](docs/SALE_AND_BUYER_DUE_DILIGENCE.md) for the asset inventory, verified build evidence, explicit exclusions, buyer setup, demo sequence, and transaction transfer checklist.
+
 ## Important production limitations
 
 - Billing and payment-backed subscription activation are not implemented.
