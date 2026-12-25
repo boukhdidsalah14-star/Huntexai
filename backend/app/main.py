@@ -147,7 +147,9 @@ STANDARD={"spider_search","meme_discovery","wallet_analysis","token_research","m
 PREMIUM={"signals","auto_trading","advanced_trading","premium_analytics"}
 def entitlement(user):
     now=datetime.now(timezone.utc)
-    paid=bool(user.paid_until and user.paid_until>now)
+    paid_until=user.paid_until
+    if paid_until and paid_until.tzinfo is None: paid_until=paid_until.replace(tzinfo=timezone.utc)
+    paid=bool(paid_until and paid_until>now)
     start=user.trial_started_at
     if start and start.tzinfo is None: start=start.replace(tzinfo=timezone.utc)
     trial=bool(start and now<start+timedelta(days=TRIAL_DAYS) and not user.trial_disabled)
@@ -327,6 +329,23 @@ def create_billing_checkout(identity:dict=Depends(current_user)):
     if not session_data.get("url") or not session_data.get("id"):
         raise HTTPException(502,"Payment provider did not return a hosted checkout URL.")
     return {"ok":True,"checkout_url":session_data["url"],"checkout_session_id":session_data["id"]}
+
+@app.post("/me/billing/portal")
+def create_billing_portal(identity:dict=Depends(current_user)):
+    return_url=os.getenv("HUNTX_BILLING_RETURN_URL","").strip()
+    if not return_url or not os.getenv("STRIPE_SECRET_KEY"):
+        raise HTTPException(503,"Billing portal is not configured. Set the payment provider secret and return URL.")
+    with Session(engine) as db:
+        sub=db.query(BillingSubscription).filter(
+            BillingSubscription.user_id==identity["id"],
+            BillingSubscription.customer_id.is_not(None)
+        ).order_by(BillingSubscription.updated_at.desc()).first()
+        if not sub or not sub.customer_id:
+            raise HTTPException(404,"No payment-provider customer is linked to this account yet.")
+        result=_stripe_post_form("billing_portal/sessions",{"customer":sub.customer_id,"return_url":return_url})
+        if not result.get("url"):
+            raise HTTPException(502,"Payment provider did not return a billing-management URL.")
+        return {"ok":True,"portal_url":result["url"]}
 
 @app.get("/me/billing/status")
 def my_billing_status(identity:dict=Depends(current_user)):
