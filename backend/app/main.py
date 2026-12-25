@@ -168,6 +168,14 @@ class SignalPushDelivery(Base):
     signal_id=mapped_column(String,nullable=False)
     push_sent=mapped_column(Boolean,nullable=False,default=False)
     created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class AssistantUsage(Base):
+    __tablename__="assistant_usage"
+    __table_args__=(UniqueConstraint("user_id","usage_day",name="uq_assistant_usage_user_day"),)
+    id=mapped_column(Integer,primary_key=True,autoincrement=True)
+    user_id=mapped_column(String,index=True,nullable=False)
+    usage_day=mapped_column(String,nullable=False)
+    request_count=mapped_column(Integer,nullable=False,default=0)
+    updated_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),onupdate=lambda:datetime.now(timezone.utc))
 Base.metadata.create_all(engine)
 def _migrate_signal_history_outcomes():
     columns={"current_price":"FLOAT","return_percent":"FLOAT","outcome_status":"VARCHAR(40)"}
@@ -612,6 +620,69 @@ def unregister_push_device(payload:dict=Body(...),identity:dict=Depends(current_
         device=db.query(PushDevice).filter_by(token=token,user_id=identity["id"]).first()
         if device: db.delete(device);db.commit()
     return {"ok":True,"registered":False}
+
+@app.post("/me/assistant/chat")
+def assistant_chat(payload:dict=Body(...),identity:dict=Depends(current_user)):
+    message_list=payload.get("messages")
+    persona=str(payload.get("persona") or "jarvis").lower()
+    if persona not in ("jarvis","ultron","analyst"):
+        raise HTTPException(400,"Choose jarvis, ultron or analyst persona.")
+    if not isinstance(message_list,list) or not message_list or len(message_list)>12:
+        raise HTTPException(400,"Provide between 1 and 12 recent chat messages.")
+    clean=[]
+    for item in message_list:
+        if not isinstance(item,dict) or item.get("role") not in ("user","assistant"):
+            continue
+        content=str(item.get("content") or "").strip()
+        if content: clean.append({"role":item["role"],"content":content[:4000]})
+    if not clean or clean[-1]["role"]!="user":
+        raise HTTPException(400,"The latest chat message must be from the user.")
+    api_key=os.getenv("OPENAI_API_KEY","").strip()
+    if not api_key:
+        raise HTTPException(503,"HUNTX AI assistant provider is not configured.")
+    model_name=os.getenv("OPENAI_MODEL","gpt-6-luna").strip() or "gpt-6-luna"
+    personas={
+        "jarvis":"Speak like a composed, helpful futuristic operations assistant: calm, polished, concise and proactive.",
+        "ultron":"Speak with a bold, confident, high-energy science-fiction assistant style. Stay respectful and never threaten or glorify harm.",
+        "analyst":"Speak like a precise, evidence-first crypto market analyst. Separate facts, assumptions and uncertainty."
+    }
+    instructions=("You are the HUNTX AI in-app assistant. "+personas[persona]+
+        " Help users understand HUNTX features, Solana, memecoin research, market data and risk controls. "+
+        "Never claim you have executed a trade, accessed a wallet, or checked live prices unless the system explicitly supplied that result. "+
+        "Never ask for or accept a seed phrase, private key, password or payment secret. "+
+        "Do not promise profits, invent signal accuracy, or present speculative market claims as facts. "+
+        "Trading is risky; encourage users to verify contracts, liquidity, slippage and transaction details. "+
+        "Do not provide individualized financial advice.")
+    with Session(engine) as db:
+        _premium_user(db,identity["id"])
+        day=datetime.now(timezone.utc).date().isoformat()
+        usage=db.query(AssistantUsage).filter_by(user_id=identity["id"],usage_day=day).first()
+        if not usage:
+            usage=AssistantUsage(user_id=identity["id"],usage_day=day,request_count=0)
+            db.add(usage)
+        if usage.request_count>=60:
+            raise HTTPException(429,"Daily HUNTX assistant message limit reached.")
+        usage.request_count+=1
+        db.commit()
+        remaining=max(0,60-usage.request_count)
+    try:
+        result=_json_request("https://api.openai.com/v1/responses","POST",{
+            "model":model_name,"instructions":instructions,"input":clean,
+            "store":False,"max_output_tokens":650
+        },headers={"Authorization":"Bearer "+api_key},timeout=45)
+    except Exception as exc:
+        raise HTTPException(502,"HUNTX assistant provider request failed: "+str(exc)[:180])
+    reply=str(result.get("output_text") or "").strip()
+    if not reply:
+        fragments=[]
+        for output in result.get("output") or []:
+            for content in output.get("content") or []:
+                if content.get("type")=="output_text" and content.get("text"):
+                    fragments.append(content["text"])
+        reply="\n".join(fragments).strip()
+    if not reply:
+        raise HTTPException(502,"HUNTX assistant returned an empty response.")
+    return {"ok":True,"reply":reply,"persona":persona,"model":model_name,"remaining_daily_messages":remaining}
 
 @app.get("/me/entitlements")
 def my_entitlements(identity: dict = Depends(current_user)):
