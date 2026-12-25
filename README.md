@@ -24,6 +24,8 @@ See the [Buyer Technical Handover](docs/BUYER_TECHNICAL_HANDOVER.md) for the imp
 
 See the [Sale and Buyer Due-Diligence Pack](docs/SALE_AND_BUYER_DUE_DILIGENCE.md) for the asset inventory, verified build evidence, explicit exclusions, buyer setup, demo sequence, and transaction transfer checklist.
 
+A concise buyer-facing overview is in [Sale Listing](docs/SALE_LISTING.md).
+
 ## Important production limitations
 
 - Billing and payment-backed subscription activation are not implemented.
