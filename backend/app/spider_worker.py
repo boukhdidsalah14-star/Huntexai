@@ -153,6 +153,11 @@ def _execute_signal(user_id, wallet, signal, policy):
         execution_id=execution.id
 
     try:
+        supply=_solana_rpc("getTokenSupply",[mint,{"commitment":"confirmed"}])
+        decimals=int(supply["value"]["decimals"])
+        if decimals<0 or decimals>18: raise RuntimeError("Unsupported token decimal precision")
+        signal_price=Decimal(str(signal.get("priceUsd") or "0"))
+        if not signal_price.is_finite() or signal_price<=0: raise RuntimeError("Signal price is missing or invalid")
         if side=="BUY":
             with DbSession(engine) as db:
                 existing_position=db.query(TradeRecord).filter_by(user_id=user_id,token_address=mint,status="OPEN").first()
@@ -169,8 +174,6 @@ def _execute_signal(user_id, wallet, signal, policy):
             params={"inputMint":SOL_MINT,"outputMint":mint,"amount":str(lamports),"taker":wallet.public_address}
         else:
             pair=_json_request("https://api.dexscreener.com/tokens/v1/solana/"+mint,timeout=12)
-            supply=_solana_rpc("getTokenSupply",[mint,{"commitment":"confirmed"}])
-            decimals=int(supply["value"]["decimals"])
             accounts=_solana_rpc("getTokenAccountsByOwner",[wallet.public_address,{"mint":mint},{"encoding":"jsonParsed","commitment":"confirmed"}])
             raw=sum(int(x["account"]["data"]["parsed"]["info"]["tokenAmount"].get("amount") or "0") for x in (accounts or {}).get("value",[]))
             with DbSession(engine) as db:
@@ -186,6 +189,20 @@ def _execute_signal(user_id, wallet, signal, policy):
         order=_json_request(JUPITER_SWAP_V2+"/order?"+__import__("urllib.parse").parse.urlencode(params),headers=headers,timeout=30)
         if not order.get("transaction") or not order.get("requestId"):
             raise RuntimeError("Jupiter returned no executable swap route")
+        sol_price=Decimal(str(_sol_usd_price()))
+        output_atomic=Decimal(str(order.get("outAmount") or "0"))
+        if output_atomic<=0: raise RuntimeError("Jupiter route returned an empty output amount")
+        if side=="BUY":
+            output_tokens=output_atomic/(Decimal(10)**decimals)
+            implied_price=Decimal(str(policy.max_trade_usd))/output_tokens if output_tokens>0 else Decimal("0")
+            deviation=abs(implied_price/signal_price-Decimal("1")) if implied_price>0 else Decimal("999")
+        else:
+            input_tokens=Decimal(str(params["amount"]))/(Decimal(10)**decimals)
+            routed_value=(output_atomic/Decimal(1_000_000_000))*sol_price
+            expected_value=input_tokens*signal_price
+            deviation=abs(routed_value/expected_value-Decimal("1")) if expected_value>0 else Decimal("999")
+        if deviation>Decimal("0.05"):
+            raise RuntimeError("Jupiter execution price differs from the live signal reference by more than 5%; no signature requested")
         with DbSession(engine) as db:
             row=db.get(SpiderExecution,execution_id)
             row.status="ORDERED"
