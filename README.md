@@ -4,7 +4,7 @@ HUNTX AI is a Solana-focused memecoin research and trading application built wit
 
 ## Product
 - Separate research screens with the original spider-crawler preserved at `web/spider-crawler.html`; `mobile/crawlerHtml.js` is the bundled copy.
-- Market discovery, token search, charts, public wallet research and signal history.
+- Market discovery, token search, in-app X search surface, charts, public wallet research and signal history.
 - Ten-day research trial and two scheduled high-priority signal slots at 10:00 and 19:00 in the user's local time zone.
 - Phantom user-approved manual Jupiter swap flow.
 - Separate managed Spider Wallet code for optional autonomous Solana trading, with configurable risk limits, explicit opt-in, pause control and SOL withdrawal.
@@ -30,6 +30,7 @@ The code now contains the following provider integrations and workflows, but the
 | Phantom | User-approved Jupiter swap preparation, Phantom signing and on-chain trade verification | Phantom SDK key, production RPC/provider config and a controlled funded-wallet end-to-end test |
 | Notifications | Expo token registration, timezone storage, trial/premium signal, trade, system and estimated P/L push logic | EAS project, FCM/APNs setup, Expo credentials and running push worker/device acceptance test |
 | AI assistant | Premium Responses API chat, persona selection, daily usage limit and device speech output | OpenAI API key/model configuration, cost controls and device voice QA; voice input uses OS keyboard dictation in this candidate |
+| X search | In-app X search endpoint and UI surface | Buyer-owned authorized X API bearer token and provider acceptance |
 | Mobile releases | Android test APK and iOS simulator pipelines | Production signing credentials, EAS / store accounts, privacy disclosures and physical-device QA |
 
 The background worker is defined in `backend/render.yaml` as a separate Render worker. Both `SPIDER_WORKER_ENABLED` and `PUSH_WORKER_ENABLED` default to false. Do not turn them on until the provider policies and operational checks are complete.
