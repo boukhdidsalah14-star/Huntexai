@@ -4,6 +4,7 @@ from fastapi import FastAPI, HTTPException, Header, Depends, Body, Query
 from fastapi.middleware.cors import CORSMiddleware
 from app.crawler import router as crawler_router
 from app.wallet import router as wallet_router
+from app.money import format_usd, parse_usd
 from sqlalchemy import create_engine, String, DateTime, Boolean, Integer, Float, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, mapped_column, Session
 import os
@@ -30,7 +31,7 @@ class User(Base):
 class RiskPolicy(Base):
     __tablename__="risk_policies"
     user_id=mapped_column(String,primary_key=True)
-    max_trade_usd=mapped_column(Float,nullable=False,default=2.0)
+    max_trade_usd=mapped_column(Float,nullable=False,default=200.0)
     max_open_positions=mapped_column(Integer,nullable=False,default=3)
     daily_loss_limit_usd=mapped_column(Float,nullable=False,default=10.0)
     daily_profit_target_usd=mapped_column(Float,nullable=False,default=20.0)
@@ -903,6 +904,8 @@ def my_entitlements(identity: dict = Depends(current_user)):
 def _risk_payload(policy):
     return {"max_trade_usd":policy.max_trade_usd,"max_open_positions":policy.max_open_positions,
             "daily_loss_limit_usd":policy.daily_loss_limit_usd,"daily_profit_target_usd":policy.daily_profit_target_usd,
+            "unit":"USD",
+            "display":{"max_trade":format_usd(policy.max_trade_usd),"daily_loss_limit":format_usd(policy.daily_loss_limit_usd),"daily_profit_target":format_usd(policy.daily_profit_target_usd)},
             "updated_at":policy.updated_at.isoformat() if policy.updated_at else None}
 
 def _premium_user(db, user_id):
@@ -926,16 +929,16 @@ def get_my_risk_settings(identity:dict=Depends(current_user)):
         _premium_user(db,identity["id"])
         policy=db.get(RiskPolicy,identity["id"])
         if not policy:
-            return {"ok":True,"configured":False,"settings":{"max_trade_usd":2.0,"max_open_positions":3,"daily_loss_limit_usd":10.0,"daily_profit_target_usd":20.0}}
+            return {"ok":True,"configured":False,"unit":"USD","settings":{"max_trade_usd":200.0,"max_open_positions":3,"daily_loss_limit_usd":10.0,"daily_profit_target_usd":20.0,"unit":"USD","display":{"max_trade":format_usd(200.0),"daily_loss_limit":format_usd(10.0),"daily_profit_target":format_usd(20.0)}}}
         return {"ok":True,"configured":True,"settings":_risk_payload(policy)}
 
 @app.put("/me/risk-settings")
 def update_my_risk_settings(payload:dict=Body(...),identity:dict=Depends(current_user)):
     try:
-        max_trade=float(payload.get("max_trade_usd"))
+        max_trade=parse_usd(payload.get("max_trade_usd"))
         max_positions=int(payload.get("max_open_positions"))
-        loss_limit=float(payload.get("daily_loss_limit_usd"))
-        profit_target=float(payload.get("daily_profit_target_usd"))
+        loss_limit=parse_usd(payload.get("daily_loss_limit_usd"))
+        profit_target=parse_usd(payload.get("daily_profit_target_usd"))
     except (TypeError,ValueError,OverflowError):
         raise HTTPException(400,"All four risk settings must be valid positive numbers.")
     if not all(math.isfinite(x) and x>0 for x in (max_trade,loss_limit,profit_target)) or max_positions<1 or str(payload.get("max_open_positions")) not in (str(max_positions),str(max_positions)+".0"):
@@ -950,7 +953,7 @@ def update_my_risk_settings(payload:dict=Body(...),identity:dict=Depends(current
         policy.updated_at=datetime.now(timezone.utc)
         db.commit()
         db.refresh(policy)
-        return {"ok":True,"settings":_risk_payload(policy)}
+        return {"ok":True,"unit":"USD","settings":_risk_payload(policy)}
 
 @app.get("/me/trading/check")
 def check_trade_risk(amount_usd:float=0,identity:dict=Depends(current_user)):

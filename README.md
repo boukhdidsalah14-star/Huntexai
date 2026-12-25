@@ -61,3 +61,15 @@ The background worker is defined in `backend/render.yaml` as a separate Render w
 - [Transaction Data-Room Index](docs/TRANSACTION_DATA_ROOM_INDEX.md)
 
 This is a software asset / engineering candidate, not a claim of current revenue, profitable trading performance, store approval, or production security certification. The purchaser receives the code and documented integrations; external accounts, credentials, signing policies and commercial arrangements must be owned by the purchaser.
+
+## 2026-12-25 redesign and canonical money unit
+
+- Five-tab floating dark-glass navigation: RADAR, SIGNALS, AUTO (elevated ⚡), SPIDER AI, WALLET. ACCOUNT and ALERTS moved to top-right header icons.
+- HUNTX design tokens applied to the mobile app and web preview: `#06060A` background, `#0E0E16` cards, `#141420` inputs, `#1F1F2E` borders, `#00D9F5` cyan, `#7C3AED` violet, `#00F5A0` profit, `#FF3B6B` loss, `#F59E0B` warning, `#F8FAFC` text, `#64748B` muted.
+- RADAR now has in-app TOKENS / WALLETS / X POSTS research search, GAINERS / LOSERS / NEW / SCAN sections, a custom candlestick chart with zoom and horizontal scrolling, and quick links to the original spider feed, X research and global search.
+- AUTO shows a backend-driven ARMED / DISARMED banner, a 2×2 risk settings area and the separate managed Spider Wallet. Automation stays off by default.
+- WALLET separates MY SPIDER WALLET from SPY / TRACK WALLET. Phantom remains the separate manual user-approved wallet.
+- SIGNALS shows the amber PREMIUM LOCKED state when the account is not entitled.
+- Money unit: every `*_usd` value is USD in dollars (`200` = `$200.00`). The backend helper is `backend/app/money.py`; the mobile helper is `mobile/currency.js`. Tests: `backend/tests/test_money.py`, `npm run check:currency`.
+- The original spider crawler (`web/spider-crawler.html`, `mobile/crawlerHtml.js`) is byte-for-byte unchanged.
+- Buyer setup: see `.env.example` and [Buyer Configuration Guide](docs/BUYER_CONFIGURATION_GUIDE.md).
