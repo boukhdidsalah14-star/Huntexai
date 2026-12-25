@@ -18,6 +18,7 @@ from solders.keypair import Keypair
 from solders.pubkey import Pubkey
 from solders.transaction import Transaction
 import base64
+import os
 
 
 def _registered_routes(items):
@@ -116,6 +117,11 @@ class ApiSmokeTests(unittest.TestCase):
             ("POST", "/me/trading/execute"),
             ("GET", "/me/signals/history"),
             ("GET", "/me/trades"),
+            ("GET", "/fees/status"),
+            ("GET", "/me/fees"),
+            ("GET", "/admin/fees"),
+            ("POST", "/me/trading/fees/collect"),
+            ("POST", "/me/fees/evm/collect"),
         }
         self.assertTrue(expected.issubset(routes), f"Missing routes: {expected - routes}")
 
@@ -242,7 +248,8 @@ class ApiSmokeTests(unittest.TestCase):
             "symbol": "WORK", "name": "Worker Test", "priceUsd": 0.01,
             "setup": "LONG_SETUP", "riskFlags": [],
         }
-        with patch("app.spider_worker.engine", test_engine), \
+        with patch.dict(os.environ, {"SOLANA_FEE_WALLET_ADDRESS": str(Keypair().pubkey())}, clear=False), \
+             patch("app.spider_worker.engine", test_engine), \
              patch("app.spider_worker._solana_rpc", side_effect=rpc), \
              patch("app.spider_worker._sol_usd_price", return_value=100.0), \
              patch("app.spider_worker._json_request", return_value={
@@ -251,12 +258,13 @@ class ApiSmokeTests(unittest.TestCase):
              }), \
              patch("app.spider_worker._privy_rpc", return_value={"data": {"signature": "5" * 64}}), \
              patch("app.spider_worker._wait_for_confirmation", return_value={"confirmationStatus": "confirmed"}), \
-             patch("app.spider_worker._record_confirmed_trade") as record_trade, \
+             patch("app.spider_worker._record_confirmed_trade", return_value={"trade_ids": [1], "executed_sol_atomic": 99_995_000, "executed_usd": 9.9995, "sol_price_usd": 100.0}), \
+             patch("app.spider_worker._collect_spider_platform_fee") as collect_fee, \
              patch("app.spider_worker._send_push"):
             result = _execute_signal("worker-user", wallet, signal, policy)
 
         self.assertEqual(result, "CONFIRMED")
-        record_trade.assert_called_once()
+        self.assertEqual(collect_fee.call_count, 1)
         with Session(test_engine) as db:
             execution = db.query(SpiderExecution).filter_by(
                 user_id="worker-user", signal_id="solana:mint-worker:1h:123456:BUY"

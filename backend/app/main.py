@@ -5,6 +5,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.crawler import router as crawler_router
 from app.wallet import router as wallet_router
 from app.money import format_usd, parse_usd
+from app.fees import (
+    FEE_BPS, FEE_PERCENT, SUPPORTED_CHAINS, FeeError, FeeNotConfigured, FeeVerificationError,
+    all_chain_fee_configs, build_unsigned_solana_transfer_v0, calculate_fee_amount, calculate_fee_usd,
+    fee_preview, get_chain_fee_config, normalize_chain, require_chain_fee_config,
+    sol_tx_fee_lamports, solana_fee_tx_received_lamports, verify_evm_fee_transfer,
+)
 from sqlalchemy import create_engine, String, DateTime, Boolean, Integer, Float, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, mapped_column, Session
 import os
@@ -123,6 +129,32 @@ class BillingWebhookEvent(Base):
     id=mapped_column(String,primary_key=True)  # Stripe event ID; idempotency key
     event_type=mapped_column(String,nullable=False)
     received_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class PlatformFee(Base):
+    __tablename__="platform_fees"
+    __table_args__=(
+        UniqueConstraint("chain","trade_tx_id","side",name="uq_platform_fee_trade_tx_side"),
+        UniqueConstraint("chain","fee_tx_id",name="uq_platform_fee_chain_fee_tx"),
+    )
+    id=mapped_column(Integer,primary_key=True,autoincrement=True)
+    user_id=mapped_column(String,index=True,nullable=False)
+    trade_id=mapped_column(String,index=True,nullable=False)
+    trade_tx_id=mapped_column(String,nullable=False)
+    fee_tx_id=mapped_column(String,nullable=True)
+    chain=mapped_column(String,nullable=False)
+    side=mapped_column(String,nullable=False)
+    source=mapped_column(String,nullable=False,default="MANUAL_PHANTOM")
+    amount_usd=mapped_column(Float,nullable=True)
+    fee_amount=mapped_column(String,nullable=False)
+    fee_usd=mapped_column(Float,nullable=True)
+    currency=mapped_column(String,nullable=False)
+    token_contract=mapped_column(String,nullable=True)
+    receiving_wallet=mapped_column(String,nullable=False)
+    decimals=mapped_column(Integer,nullable=False,default=9)
+    status=mapped_column(String,nullable=False,default="PENDING")
+    onchain_verified=mapped_column(Boolean,nullable=False,default=False)
+    error=mapped_column(String,nullable=True)
+    created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+    collected_at=mapped_column(DateTime(timezone=True),nullable=True)
 class SpiderWallet(Base):
     __tablename__="spider_wallets"
     user_id=mapped_column(String,primary_key=True)
@@ -765,6 +797,7 @@ def configure_spider_automation(payload:dict=Body(...),identity:dict=Depends(cur
         if not wallet or wallet.status!="ACTIVE":
             raise HTTPException(409,"Create an active Spider Wallet before enabling automation.")
         if enabled:
+            _require_fee_chain("solana")
             heartbeat=db.get(WorkerHeartbeat,"huntx-background")
             heartbeat_time=heartbeat.last_seen_at if heartbeat else None
             if heartbeat_time and heartbeat_time.tzinfo is None: heartbeat_time=heartbeat_time.replace(tzinfo=timezone.utc)
@@ -1043,6 +1076,293 @@ def _risk_guard(db,user_id,amount_usd,exclude_request_id=None,exclude_spider_exe
         "realised_pnl_today_usd":round(realised,8),"daily_loss_limit_usd":policy.daily_loss_limit_usd,
         "daily_profit_target_usd":policy.daily_profit_target_usd}
 
+def _require_fee_chain(chain="solana"):
+    try:
+        return require_chain_fee_config(chain)
+    except FeeNotConfigured as exc:
+        raise HTTPException(503,str(exc))
+    except ValueError as exc:
+        raise HTTPException(400,str(exc))
+
+def _iso(value):
+    return value.isoformat() if value else None
+
+def _platform_fee_row_payload(row):
+    config = get_chain_fee_config(row.chain)
+    return {
+        "id": row.id, "trade_id": row.trade_id, "trade_tx_id": row.trade_tx_id, "fee_tx_id": row.fee_tx_id,
+        "chain": row.chain, "side": row.side, "source": row.source,
+        "fee_bps": FEE_BPS, "fee_percent": FEE_PERCENT,
+        "amount_usd": row.amount_usd, "fee_usd": row.fee_usd, "fee_amount": row.fee_amount,
+        "currency": row.currency, "token_contract": row.token_contract,
+        "receiving_wallet": row.receiving_wallet, "decimals": row.decimals,
+        "status": row.status, "collected": row.status=="COLLECTED",
+        "onchain_verified": bool(row.onchain_verified), "error": row.error,
+        "created_at": _iso(row.created_at), "collected_at": _iso(row.collected_at),
+        "display": {"fee_usd": format_usd(row.fee_usd) if row.fee_usd is not None else None},
+        "configured": config["configured"],
+        "notice": "1% HUNTX platform fee calculated from actual confirmed on-chain execution values. Failed, reverted or cancelled trades are never charged.",
+    }
+
+def _pending_solana_fee_transaction(row, payer):
+    if row.chain!="solana" or row.status!="PENDING" or not payer:
+        return None
+    try:
+        lamports=int((Decimal(row.fee_amount)*Decimal(10)**int(row.decimals)).to_integral_value(rounding=ROUND_DOWN))
+        if lamports<=0:
+            return None
+        latest=_solana_rpc("getLatestBlockhash",[{"commitment":"confirmed"}])
+        blockhash=latest["value"]["blockhash"]
+        return build_unsigned_solana_transfer_v0(payer,row.receiving_wallet,lamports,blockhash)
+    except Exception:
+        return None
+
+def _fee_row_with_transaction(row, payer=None):
+    payload=_platform_fee_row_payload(row)
+    payload["fee_lamports"]=None
+    payload["fee_transaction"]=None
+    if row.chain=="solana":
+        try:
+            payload["fee_lamports"]=int((Decimal(row.fee_amount)*Decimal(10)**int(row.decimals)).to_integral_value(rounding=ROUND_DOWN))
+        except Exception:
+            payload["fee_lamports"]=None
+    if row.status=="PENDING":
+        tx=_pending_solana_fee_transaction(row,payer)
+        payload["fee_transaction"]=tx
+        if tx is None:
+            payload["fee_transaction_error"]="Fee payment transaction could not be prepared. Refresh fees or contact support; no fee is marked collected until it is verified on-chain."
+        payload["collection"]="Sign the separate 1% platform fee transaction in Phantom to send the confirmed fee to the configured HUNTX fee wallet."
+    return payload
+
+def _get_or_create_pending_fee(db, user_id, trade_id, trade_tx_id, chain, side, source, amount_usd, fee_amount, fee_usd, config):
+    existing=db.query(PlatformFee).filter_by(chain=chain,trade_tx_id=trade_tx_id,side=side).first()
+    if existing:
+        return existing
+    row=PlatformFee(
+        user_id=user_id,trade_id=str(trade_id),trade_tx_id=trade_tx_id,chain=chain,side=side,source=source,
+        amount_usd=float(amount_usd) if amount_usd is not None else None,
+        fee_amount=str(fee_amount),fee_usd=float(fee_usd) if fee_usd is not None else None,
+        currency=config["currency"],token_contract=config["token_contract"],
+        receiving_wallet=config["receiving_wallet"],decimals=int(config["decimals"]),
+        status="PENDING",onchain_verified=False,
+    )
+    db.add(row)
+    db.flush()
+    return row
+
+def _manual_fee_for_trade(db, user_id, trade_id, wallet=None):
+    row=db.query(PlatformFee).filter_by(user_id=user_id,trade_id=str(trade_id),source="MANUAL_PHANTOM").order_by(PlatformFee.id.desc()).first()
+    return _fee_row_with_transaction(row,wallet) if row else None
+
+def _fee_configs_by_chain():
+    return {item["chain"]:item for item in all_chain_fee_configs()}
+
+def _fee_summary(db, user_id=None):
+    query=db.query(PlatformFee)
+    if user_id is not None:
+        query=query.filter(PlatformFee.user_id==user_id)
+    all_rows=query.all()
+    collected=[row for row in all_rows if row.status=="COLLECTED"]
+    pending=[row for row in all_rows if row.status=="PENDING"]
+    by_chain={}
+    by_currency={}
+    for row in collected:
+        entry=by_chain.setdefault(row.chain,{"chain":row.chain,"count":0,"total_fee_usd":0.0,"currencies":{}})
+        entry["count"]+=1
+        entry["total_fee_usd"]+=float(row.fee_usd or 0)
+        currency=entry["currencies"].setdefault(row.currency,{"currency":row.currency,"count":0,"total_fee_amount":"0","total_fee_usd":0.0})
+        currency["count"]+=1
+        currency["total_fee_amount"]=str(Decimal(currency["total_fee_amount"])+Decimal(str(row.fee_amount)))
+        currency["total_fee_usd"]+=float(row.fee_usd or 0)
+        top=by_currency.setdefault(row.currency,{"currency":row.currency,"count":0,"total_fee_amount":"0","total_fee_usd":0.0})
+        top["count"]+=1
+        top["total_fee_amount"]=str(Decimal(top["total_fee_amount"])+Decimal(str(row.fee_amount)))
+        top["total_fee_usd"]+=float(row.fee_usd or 0)
+    for group in list(by_chain.values())+list(by_currency.values()):
+        group["total_fee_usd"]=round(group["total_fee_usd"],2)
+        if "currencies" in group:
+            for item in group["currencies"].values():
+                item["total_fee_usd"]=round(item["total_fee_usd"],2)
+    return {
+        "ok":True,"fee_bps":FEE_BPS,"fee_percent":FEE_PERCENT,"unit":"USD",
+        "total_collected_usd":round(sum(float(row.fee_usd or 0) for row in collected),2),
+        "total_collected_count":len(collected),
+        "pending_count":len(pending),
+        "total_collected_by_chain":[{**v,"currencies":list(v["currencies"].values())} for v in by_chain.values()],
+        "total_collected_by_currency":list(by_currency.values()),
+        "chains":_fee_configs_by_chain(),
+    }
+
+@app.get("/fees/status")
+def platform_fee_status():
+    return {
+        "ok":True,"fee_bps":FEE_BPS,"fee_percent":FEE_PERCENT,
+        "rule":"1% of the actual confirmed BUY amount and 1% of the actual confirmed SELL proceeds. Failed, reverted or cancelled trades are never charged. Each trade is charged once.",
+        "chains":_fee_configs_by_chain(),
+        "notice":"A chain is CONFIGURED only when the project owner supplies its public receiving wallet (and any required fee-token settings) in environment variables. Missing configuration is reported as NOT_CONFIGURED; no fee is claimed as collected.",
+    }
+
+@app.get("/me/fees")
+def my_platform_fees(limit:int=100, identity:dict=Depends(current_user)):
+    limit=max(1,min(int(limit),200))
+    with Session(engine) as db:
+        rows=db.query(PlatformFee).filter(PlatformFee.user_id==identity["id"]).order_by(PlatformFee.created_at.desc()).limit(limit).all()
+        summary=_fee_summary(db, identity["id"])
+        return {"ok":True,"count":len(rows),"items":[_platform_fee_row_payload(row) for row in rows],**summary}
+
+@app.get("/admin/fees")
+def admin_platform_fees(limit:int=100, identity:dict=Depends(current_user)):
+    admin_ids={x.strip() for x in os.getenv("ADMIN_USER_IDS","").split(",") if x.strip()}
+    admin_emails={x.strip().lower() for x in os.getenv("ADMIN_EMAILS","").split(",") if x.strip()}
+    if not admin_ids and not admin_emails:
+        raise HTTPException(503,"Admin fee reporting is NOT CONFIGURED. Set ADMIN_USER_IDS or ADMIN_EMAILS.")
+    email=str(identity.get("email") or "").strip().lower()
+    if identity["id"] not in admin_ids and (not email or email not in admin_emails):
+        raise HTTPException(403,"Admin fee reporting requires an authorized admin account.")
+    limit=max(1,min(int(limit),200))
+    with Session(engine) as db:
+        rows=db.query(PlatformFee).order_by(PlatformFee.created_at.desc()).limit(limit).all()
+        return {"ok":True,"count":len(rows),"items":[_platform_fee_row_payload(row) for row in rows],**_fee_summary(db)}
+
+@app.post("/me/trading/fees/collect")
+def collect_manual_platform_fee(payload:dict=Body(...), identity:dict=Depends(current_user)):
+    trade_id=str(payload.get("trade_id") or "").strip()
+    signed_transaction=str(payload.get("signed_transaction") or "").strip()
+    if not trade_id:
+        raise HTTPException(400,"A trade ID is required to collect the platform fee.")
+    with Session(engine) as db:
+        row=db.query(PlatformFee).filter_by(user_id=identity["id"],trade_id=trade_id,source="MANUAL_PHANTOM").order_by(PlatformFee.id.desc()).first()
+        if not row:
+            raise HTTPException(404,"No platform fee record exists for this trade.")
+        if row.status=="COLLECTED":
+            return {"ok":True,"already_collected":True,"platform_fee":_fee_row_with_transaction(row)}
+        if row.chain!="solana":
+            raise HTTPException(400,"Only Solana fee collection uses the signed-transaction flow.")
+        fee_lamports=int((Decimal(row.fee_amount)*Decimal(10)**int(row.decimals)).to_integral_value(rounding=ROUND_DOWN))
+        if fee_lamports<=0:
+            raise HTTPException(409,"This trade has no positive platform fee to collect.")
+        if len(signed_transaction)<80 or len(signed_transaction)>20000:
+            raise HTTPException(400,"The signed 1% platform fee transaction is required.")
+        row_id=row.id
+        fee_wallet=row.receiving_wallet
+    try:
+        signature=_solana_rpc("sendTransaction",[signed_transaction,{"encoding":"base64","preflightCommitment":"confirmed"}])
+    except Exception as exc:
+        raise HTTPException(502,"Could not submit the platform fee transaction: "+str(exc)[:160])
+    if not signature:
+        raise HTTPException(502,"Solana RPC did not return a fee transaction signature.")
+    tx=None
+    last_error=None
+    for attempt in range(6):
+        try:
+            tx=_solana_rpc("getTransaction",[signature,{"encoding":"jsonParsed","commitment":"confirmed","maxSupportedTransactionVersion":0}])
+            if tx: break
+        except Exception as exc:
+            last_error=exc
+        if attempt<5: time.sleep(1)
+    with Session(engine) as db:
+        row=db.get(PlatformFee,row_id)
+        if not row:
+            raise HTTPException(404,"Platform fee record not found.")
+        if not tx:
+            row.error="Fee transaction was submitted but is not indexed yet. Retry collection shortly."
+            db.commit()
+            raise HTTPException(409,"The fee transaction was submitted but is not confirmed yet. Retry collection shortly.")
+        try:
+            received=solana_fee_tx_received_lamports(tx,fee_wallet,fee_lamports)
+        except FeeVerificationError as exc:
+            row.error=str(exc)[:500]
+            db.commit()
+            raise HTTPException(409,str(exc))
+        existing=db.query(PlatformFee).filter(PlatformFee.chain==row.chain,PlatformFee.fee_tx_id==signature,PlatformFee.id!=row.id).first()
+        if existing:
+            raise HTTPException(409,"This fee transaction is already recorded for another trade.")
+        row.status="COLLECTED"
+        row.onchain_verified=True
+        row.fee_tx_id=signature
+        row.collected_at=datetime.now(timezone.utc)
+        row.error=None
+        db.commit()
+        db.refresh(row)
+        return {"ok":True,"already_collected":False,"verified_received_lamports":received,"platform_fee":_fee_row_with_transaction(row)}
+
+@app.post("/me/fees/evm/collect")
+def collect_evm_platform_fee(payload:dict=Body(...), identity:dict=Depends(current_user)):
+    try:
+        chain=normalize_chain(payload.get("chain"))
+    except ValueError as exc:
+        raise HTTPException(400,str(exc))
+    if chain not in ("ethereum","bsc"):
+        raise HTTPException(400,"Use the Solana fee flow for Solana trades. This endpoint verifies Ethereum and BNB Chain fee payments.")
+    side=str(payload.get("side") or "").upper()
+    if side not in ("BUY","SELL"):
+        raise HTTPException(400,"Side must be BUY or SELL.")
+    config=_require_fee_chain(chain)
+    trade_id=str(payload.get("trade_id") or "").strip()
+    trade_tx_id=str(payload.get("trade_tx_id") or "").strip()
+    fee_tx_hash=str(payload.get("fee_tx_hash") or "").strip()
+    if not trade_id or not trade_tx_id:
+        raise HTTPException(400,"trade_id and the confirmed trade transaction hash are required.")
+    try:
+        executed_amount=Decimal(str(payload.get("executed_amount")))
+        if not executed_amount.is_finite() or executed_amount<=0:
+            raise ValueError()
+    except Exception:
+        raise HTTPException(400,"executed_amount must be the actual confirmed BUY amount or SELL proceeds in the configured fee currency.")
+    try:
+        fee_amount=calculate_fee_amount(executed_amount,chain)
+    except (FeeError,ValueError) as exc:
+        raise HTTPException(503 if isinstance(exc,FeeNotConfigured) else 400,str(exc))
+    fee_atomic=int((fee_amount*Decimal(10)**int(config["decimals"])).to_integral_value(rounding=ROUND_DOWN))
+    if fee_atomic<=0:
+        raise HTTPException(400,"The executed amount is below the minimum fee unit.")
+    price_usd=None
+    if payload.get("price_usd") is not None:
+        try:
+            price=Decimal(str(payload.get("price_usd")))
+            if not price.is_finite() or price<=0: raise ValueError()
+            price_usd=price
+        except Exception:
+            raise HTTPException(400,"price_usd must be a positive number when supplied.")
+    fee_usd=calculate_fee_usd(fee_amount,price_usd) if price_usd is not None else None
+    amount_usd=float(executed_amount*price_usd) if price_usd is not None else None
+    with Session(engine) as db:
+        existing=db.query(PlatformFee).filter_by(chain=chain,trade_tx_id=trade_tx_id,side=side).first()
+        if existing:
+            return {"ok":True,"already_recorded":True,"platform_fee":_platform_fee_row_payload(existing)}
+    try:
+        verified=verify_evm_fee_transfer(chain,fee_tx_hash,fee_atomic)
+    except FeeNotConfigured as exc:
+        raise HTTPException(503,str(exc))
+    except (FeeVerificationError,ValueError) as exc:
+        raise HTTPException(409,str(exc))
+    with Session(engine) as db:
+        existing=db.query(PlatformFee).filter_by(chain=chain,trade_tx_id=trade_tx_id,side=side).first()
+        if existing:
+            return {"ok":True,"already_recorded":True,"platform_fee":_platform_fee_row_payload(existing)}
+        duplicate_tx=db.query(PlatformFee).filter_by(chain=chain,fee_tx_id=fee_tx_hash).first()
+        if duplicate_tx:
+            raise HTTPException(409,"This fee transaction is already recorded for another trade.")
+        row=PlatformFee(
+            user_id=identity["id"],trade_id=trade_id,trade_tx_id=trade_tx_id,fee_tx_id=fee_tx_hash,
+            chain=chain,side=side,source="EVM_TRADE",
+            amount_usd=amount_usd,fee_amount=str(fee_amount),fee_usd=fee_usd,
+            currency=config["currency"],token_contract=config["token_contract"],
+            receiving_wallet=config["receiving_wallet"],decimals=int(config["decimals"]),
+            status="COLLECTED",onchain_verified=True,collected_at=datetime.now(timezone.utc),
+        )
+        db.add(row)
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+            existing=db.query(PlatformFee).filter_by(chain=chain,trade_tx_id=trade_tx_id,side=side).first()
+            if existing:
+                return {"ok":True,"already_recorded":True,"platform_fee":_platform_fee_row_payload(existing)}
+            raise HTTPException(409,"Platform fee could not be recorded; it may already exist.")
+        db.refresh(row)
+        return {"ok":True,"already_recorded":False,"verified":verified,"platform_fee":_platform_fee_row_payload(row)}
+
 @app.get("/me/trading/status")
 def trading_status(identity:dict=Depends(current_user)):
     with Session(engine) as db:
@@ -1087,6 +1407,7 @@ def create_trading_order(payload:dict=Body(...),identity:dict=Depends(current_us
         raise HTTPException(400,"Enter a valid Solana wallet address and token mint.")
     if mint==SOL_MINT: raise HTTPException(400,"Choose a token mint other than wrapped SOL.")
     if side not in ("BUY","SELL"): raise HTTPException(400,"Side must be BUY or SELL.")
+    fee_config=_require_fee_chain("solana")
     try:
         supply=_solana_rpc("getTokenSupply",[mint,{"commitment":"confirmed"}])
         decimals=int(supply["value"]["decimals"])
@@ -1137,6 +1458,19 @@ def create_trading_order(payload:dict=Body(...),identity:dict=Depends(current_us
         raise HTTPException(502,"Jupiter could not prepare this swap: "+str(exc)[:180])
     if not order.get("transaction") or not order.get("requestId"):
         raise HTTPException(409,"No executable Jupiter route is available for this token right now. This can happen with tokens still on an unsupported launch curve.")
+    if side=="BUY":
+        platform_fee=fee_preview("solana","BUY",Decimal(lamports)/Decimal(1_000_000_000),sol_price,estimated=True)
+        platform_fee["calculation_basis"]="1% of the actual confirmed SOL spent on the BUY, excluding network gas"
+    else:
+        try:
+            expected_sell_sol=Decimal(str(order.get("outAmount") or "0"))/Decimal(1_000_000_000)
+        except (InvalidOperation,TypeError,ValueError):
+            expected_sell_sol=None
+        platform_fee=fee_preview("solana","SELL",expected_sell_sol if expected_sell_sol and expected_sell_sol>0 else None,sol_price,estimated=True)
+        platform_fee["calculation_basis"]="1% of the actual confirmed SOL sell proceeds, excluding network gas; final amount is fixed on-chain confirmation"
+    platform_fee["receiving_wallet"]=fee_config["receiving_wallet"]
+    platform_fee["configured"]=True
+    platform_fee["status"]="CONFIGURED"
     expires=datetime.now(timezone.utc)+timedelta(minutes=3)
     with Session(engine) as db:
         _premium_user(db,identity["id"])
@@ -1154,7 +1488,9 @@ def create_trading_order(payload:dict=Body(...),identity:dict=Depends(current_us
     return {"ok":True,"request_id":order["requestId"],"transaction":order["transaction"],"router":order.get("router"),
         "input_mint":input_mint,"output_mint":output_mint,"input_amount":order.get("inAmount"),"output_amount":order.get("outAmount"),
         "fee_bps":order.get("feeBps"),"token_symbol":symbol,"token_name":name,"token_logo":logo,"token_mint":mint,
-        "side":side,"expires_at":expires.isoformat(),"signing":"Sign this transaction in your own wallet. HUNTX never receives your private key."}
+        "side":side,"expires_at":expires.isoformat(),"signing":"Sign this transaction in your own wallet. HUNTX never receives your private key.",
+        "platform_fee":platform_fee,
+        "platform_fee_notice":"A 1% HUNTX platform fee applies to this confirmed trade. It is shown here before you approve the swap. The final fee is calculated from actual confirmed on-chain execution values and collected in a separate verified SOL transfer; network gas is separate."}
 
 
 
@@ -1183,6 +1519,7 @@ def execute_trading_order(payload:dict=Body(...),identity:dict=Depends(current_u
         if not intent: raise HTTPException(404,"Trading order not found for this account.")
         if intent.status!="ORDERED" or intent.expires_at<datetime.now(timezone.utc):
             raise HTTPException(410,"This order has expired or was already processed.")
+        _require_fee_chain("solana")
         if intent.side=="BUY":
             _,guard=_risk_guard(db,identity["id"],float(intent.amount_usd),exclude_request_id=request_id)
             if not guard["allowed"]:
@@ -1226,7 +1563,7 @@ def confirm_trading_order(payload:dict=Body(...),identity:dict=Depends(current_u
         intent=db.query(TradeIntent).filter_by(user_id=identity["id"],request_id=request_id).first()
         if not intent: raise HTTPException(404,"Trading order not found for this account.")
         existing=db.query(TradeRecord).filter_by(external_id=request_id).first()
-        if existing: return {"ok":True,"already_recorded":True,"trade_id":existing.id,"status":existing.status}
+        if existing: return {"ok":True,"already_recorded":True,"trade_id":existing.id,"status":existing.status,"platform_fee":_manual_fee_for_trade(db,identity["id"],existing.id,intent.wallet_address)}
         if intent.status!="ORDERED" or intent.expires_at<datetime.now(timezone.utc):
             raise HTTPException(410,"This order has expired or was already processed.")
         wallet=intent.wallet_address
@@ -1277,7 +1614,7 @@ def confirm_trading_order(payload:dict=Body(...),identity:dict=Depends(current_u
         intent=db.query(TradeIntent).filter_by(user_id=identity["id"],request_id=request_id).with_for_update().first()
         if not intent: raise HTTPException(404,"Trading order not found.")
         existing=db.query(TradeRecord).filter_by(external_id=request_id).first()
-        if existing: return {"ok":True,"already_recorded":True,"trade_id":existing.id,"status":existing.status}
+        if existing: return {"ok":True,"already_recorded":True,"trade_id":existing.id,"status":existing.status,"platform_fee":_manual_fee_for_trade(db,identity["id"],existing.id,wallet)}
         if intent.status!="ORDERED": raise HTTPException(409,"Order intent was already processed.")
         qty=float(abs(token_delta)/(Decimal(10)**int(intent.token_decimals)))
         if not math.isfinite(qty) or qty<=0: raise HTTPException(409,"Could not verify the executed token quantity.")
@@ -1317,12 +1654,32 @@ def confirm_trading_order(payload:dict=Body(...),identity:dict=Depends(current_u
                 entry_price=(cost/matched if matched>0 else None),exit_price=price,quantity=qty,pnl_usd=pnl,
                 tx_signature=signature,opened_at=now,closed_at=now)
         db.add(record)
+        db.flush()
+        network_fee=int(meta.get("fee") or 0)
+        if side=="BUY":
+            actual_fee_basis_atomic=max(0,(-sol_delta)-network_fee)
+        else:
+            actual_fee_basis_atomic=max(0,sol_delta+network_fee)
+        fee_lamports=sol_tx_fee_lamports(actual_fee_basis_atomic)
+        fee_sol=Decimal(fee_lamports)/Decimal(1_000_000_000)
+        fee_usd=calculate_fee_usd(fee_sol,intent.sol_price_usd)
+        actual_fee_basis_usd=float(Decimal(actual_fee_basis_atomic)/Decimal(1_000_000_000)*Decimal(str(intent.sol_price_usd)))
+        platform_fee_row=None
+        if fee_lamports>0:
+            try:
+                fee_config=require_chain_fee_config("solana")
+            except FeeNotConfigured as exc:
+                db.rollback()
+                raise HTTPException(503,str(exc))
+            platform_fee_row=_get_or_create_pending_fee(db,identity["id"],str(record.id),signature,"solana",side,"MANUAL_PHANTOM",actual_fee_basis_usd,fee_sol,fee_usd,fee_config)
         intent.status="CONFIRMED"
         db.commit()
         db.refresh(record)
+        if platform_fee_row: db.refresh(platform_fee_row)
         response={"ok":True,"trade_id":record.id,"side":side,"status":record.status,"quantity":qty,
             "entry_price":record.entry_price,"exit_price":record.exit_price,"pnl_usd":record.pnl_usd,
-            "tx_signature":signature,"explorer_url":"https://solscan.io/tx/"+signature}
+            "tx_signature":signature,"explorer_url":"https://solscan.io/tx/"+signature,
+            "platform_fee":_fee_row_with_transaction(platform_fee_row,wallet) if platform_fee_row else None}
         _send_push_to_user(identity["id"],"HUNTX · Phantom trade confirmed",
             side+" "+str(record.symbol or "TOKEN")+" · confirmed on Solana",
             {"type":"phantom_trade","signature":signature,"token_mint":mint})

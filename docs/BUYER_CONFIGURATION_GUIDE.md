@@ -54,7 +54,44 @@ Both workers default to off. Set `SPIDER_WORKER_ENABLED=true` and `PUSH_WORKER_E
 
 ## 14. Dependency audit status (as of the completion commit)
 - Backend: `pip-audit -r backend/requirements.txt` reports no known vulnerabilities with FastAPI 0.168.5, Starlette 1.11.2 and PyJWT 2.15.1.
-- Mobile: `npm audit` still reports 26 findings (1 critical, 7 high, 18 moderate) with the safe `@xmldom/xmldom` override in `mobile/package.json`. An `image-size` 2.4.0 override was tried and removed because it breaks Metro asset bundling in the Android release build. The `image-size` finding is in Metro's nested 1.2.1 copy (JXL/HEIF/ICNS parsers not used for local app assets). The remaining findings are in the Expo SDK 52 build toolchain (the offered fix is a major upgrade to Expo 58) and in `@solana/web3.js` transitive packages with no non-major fix. Treat these as known residual risk. Plan an Expo SDK 58 migration and a Phantom / Solana SDK review, then re-run Android, iOS and `npm audit` before store release.
+- Mobile: `npm audit` reports 28 findings (1 critical, 8 high, 19 moderate). Two overrides were tried and reverted because they break the native builds: `image-size` 2.4.0 breaks Metro asset bundling in the Android release build, and `@xmldom/xmldom` 0.9 breaks `@expo/plist` during iOS prebuild. Only the existing `@babel/helpers` override remains. The findings are in the Expo SDK 52 build toolchain and Metro's nested `image-size` 1.2.1 (JXL/HEIF/ICNS parsers not used for local app assets, fix needs the major Expo 58 upgrade), and in `@solana/web3.js` transitive packages with no non-major fix. Treat these as known residual risk. Plan an Expo SDK 58 migration and a Phantom / Solana SDK review, then re-run Android, iOS and `npm audit` before store release.
+
+## 15. Platform trading fees (mandatory — 1% on every confirmed BUY and SELL)
+
+HUNTX collects a 1% platform fee (100 bps) on every confirmed BUY and SELL. Fees are calculated from the actual confirmed on-chain execution value, never from requested quote amounts. Failed, reverted or cancelled transactions are never charged. Each trade is charged at most once. Network gas and router fees are separate from the HUNTX fee.
+
+### Receiving-wallet and currency variables (owner-supplied)
+Use the real public receiving addresses supplied by the project owner. Do not invent, substitute or reuse an address from another chain.
+
+| Chain | Required variable(s) | Default currency | Optional token configuration |
+|---|---|---|---|
+| Solana | `SOLANA_FEE_WALLET_ADDRESS` | SOL (native) | `SOLANA_FEE_TOKEN_MINT`, `SOLANA_FEE_CURRENCY`, `SOLANA_FEE_DECIMALS` |
+| Ethereum | `ETH_FEE_WALLET_ADDRESS`, `ETH_RPC_URL` | ETH (native) | `ETH_FEE_TOKEN_ADDRESS`, `ETH_FEE_CURRENCY`, `ETH_FEE_DECIMALS` |
+| BNB Chain (BSC) | `BSC_FEE_WALLET_ADDRESS`, `BSC_RPC_URL` | BNB (native) | `BSC_FEE_TOKEN_ADDRESS`, `BSC_FEE_CURRENCY`, `BSC_FEE_DECIMALS` |
+
+Admin fee reporting: `ADMIN_USER_IDS` (comma-separated user IDs) or `ADMIN_EMAILS` (comma-separated emails).
+
+Receiving addresses are public configuration values. Never commit private keys or wallet secrets. The configured RPC URLs are used only to verify fee transfers.
+
+### What happens when configuration is missing
+- A chain reports `NOT_CONFIGURED` on `GET /fees/status` when its fee wallet address (or, for EVM, its RPC URL; or, when a token is configured, its currency/decimals) is missing or invalid.
+- No fee is claimed as collected for that chain. Mobile shows `NOT_CONFIGURED`.
+- When Solana fee configuration is missing, new manual Solana orders, Spider Wallet automation activation and Spider Wallet executions are blocked until the owner configures `SOLANA_FEE_WALLET_ADDRESS`.
+
+### How fees are calculated and collected
+- Rule: BUY fee = 1% of the actual confirmed buy amount; SELL fee = 1% of the actual confirmed sell proceeds; rounded down to the fee currency's smallest unit. USD reporting uses the confirmed fee amount multiplied by the stored SOL/USD reference, rounded for display.
+- Solana manual Phantom trades: `POST /me/trading/order` returns a `platform_fee` preview (1%, fee amount, USD value, receiving wallet) shown in the app before Phantom approval. After the confirmed swap, the backend computes the fee from actual confirmed values (excluding network gas), stores a `PENDING` fee and returns an unsigned SOL fee-transfer transaction. The user signs it in Phantom; `POST /me/trading/fees/collect` broadcasts it, waits for confirmation, verifies the fee-wallet balance increase on-chain and marks it `COLLECTED`.
+- Solana Spider Wallet trades: after trade confirmation the worker computes the 1% fee from confirmed values, signs and sends a SOL transfer through the Privy-managed wallet to the fee wallet, verifies it on-chain and records it `COLLECTED`. Pending fees are retried during worker reconciliation.
+- Ethereum / BNB Chain: `POST /me/fees/evm/collect` verifies a confirmed fee transfer to the configured fee wallet (native transfer, or ERC-20/BEP-20 `Transfer` logs from the exact configured token contract) and records `COLLECTED`. HUNTX's current trading UI and execution engine handle Solana only; EVM fee collection is ready for an EVM trade execution caller, but live EVM trading is not implemented in this codebase. Do not market EVM trading as live.
+- Reporting: the `platform_fees` table stores fee transaction ID, trade transaction ID, chain, trade ID, side, source, executed USD value, fee amount, fee USD, currency, token contract, receiving wallet, status, verification flag and timestamps. `GET /me/fees` gives the signed-in user's fee history and total collected fees; `GET /admin/fees` gives all-user totals for configured admins. Only `COLLECTED` rows are included in totals; `PENDING` rows are reported separately.
+
+### Acceptance tests before enabling real money
+- Verify `GET /fees/status` shows `CONFIGURED` with the owner's exact addresses for the chains you enable.
+- Run one small manual Phantom BUY and one SELL on mainnet with a controlled wallet. Confirm the trade is recorded, the separate 1% fee transaction is verified to the fee wallet, and the fee appears as `COLLECTED` with the right transaction ID, trade ID, chain, amount, currency, timestamp and receiving wallet.
+- Run one Spider Wallet automated BUY and SELL on mainnet. Confirm the worker collects and records the 1% fee from confirmed trade values.
+- Test a failed or cancelled trade and confirm no fee is recorded or collected.
+- Test retry/idempotency and confirm no trade or fee transaction is recorded twice.
+- Test missing/invalid fee configuration and confirm `NOT_CONFIGURED` is shown and no fee is claimed.
 
 ## What still needs external verification
 Real mainnet trading, live Stripe payments, physical-device push delivery, TestFlight/Play Store release and an independent security audit are **not** verified by code or unit tests. Complete those with funded test accounts before enabling real money.

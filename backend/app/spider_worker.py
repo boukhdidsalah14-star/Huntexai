@@ -20,9 +20,13 @@ from sqlalchemy.orm import Session
 from app.crawler import live_technical_signals
 from app.main import (
     SpiderAutomation, SpiderExecution, SpiderWallet, PushDevice, SignalPushDelivery, PnlNotificationState,
-    TrialSignalDelivery, TradeRecord, User, WorkerHeartbeat, Session as DbSession, engine, entitlement,
+    TrialSignalDelivery, TradeRecord, User, WorkerHeartbeat, PlatformFee, Session as DbSession, engine, entitlement,
     _risk_guard, _sol_usd_price, _solana_rpc, _json_request, _privy_request, _high_priority_trial_signals,
-    _trial_due_slots, SOL_MINT, JUPITER_SWAP_V2,
+    _trial_due_slots, SOL_MINT, JUPITER_SWAP_V2, _build_unsigned_spider_transfer, _get_or_create_pending_fee,
+)
+from app.fees import (
+    FeeNotConfigured, FeeVerificationError, calculate_fee_usd, require_chain_fee_config,
+    sol_tx_fee_lamports, solana_fee_tx_received_lamports,
 )
 from zoneinfo import ZoneInfo
 
@@ -249,24 +253,36 @@ def _record_confirmed_trade(user_id, wallet_address, signal, side, signature, am
     if side=="BUY":
         fill_value_usd=float(amount_usd)
         price=fill_value_usd/float(token_delta) if token_delta>0 else 0.0
+        actual_fee_basis_atomic=max(0,int((-sol_delta)-network_fee))
     else:
         received_lamports=max(0,sol_delta+network_fee)
         fill_value_usd=(received_lamports/1_000_000_000)*float(sol_price_usd)
         price=fill_value_usd/float(abs(token_delta)) if token_delta<0 else 0.0
+        actual_fee_basis_atomic=int(received_lamports)
+    actual_fee_basis_usd=float(Decimal(actual_fee_basis_atomic)/Decimal(1_000_000_000)*Decimal(str(sol_price_usd)))
+    fee_info={"trade_ids":[],"side":side,"executed_sol_atomic":actual_fee_basis_atomic,
+              "executed_usd":actual_fee_basis_usd,"sol_price_usd":float(sol_price_usd),"already_recorded":False}
     delta=_token_delta(tx,wallet_address,str(signal.get("tokenAddress") or ""))
     with DbSession(engine) as db:
-        if db.query(TradeRecord).filter_by(user_id=user_id,tx_signature=signature).first():
-            return
+        existing_trade=db.query(TradeRecord).filter_by(user_id=user_id,tx_signature=signature).first()
+        if existing_trade:
+            fee_info["trade_ids"]=[existing_trade.id]
+            fee_info["already_recorded"]=True
+            return fee_info
+        trade_ids=[]
         if side=="BUY":
             if delta<=0:
                 raise RuntimeError("Confirmed BUY did not produce a positive token balance delta")
-            db.add(TradeRecord(
+            buy_record=TradeRecord(
                 user_id=user_id,external_id=signature,symbol=str(signal.get("symbol") or "TOKEN"),
                 name=signal.get("name"),logo=signal.get("logo"),chain_id="solana",
                 token_address=signal.get("tokenAddress"),pool_address=signal.get("poolAddress"),
                 side="BUY",status="OPEN",entry_price=price,quantity=float(delta),
                 tx_signature=signature,opened_at=now,
-            ))
+            )
+            db.add(buy_record)
+            db.flush()
+            trade_ids.append(buy_record.id)
         else:
             if delta>=0:
                 raise RuntimeError("Confirmed SELL did not reduce the token balance")
@@ -283,12 +299,15 @@ def _record_confirmed_trade(user_id, wallet_address, signal, side, signature, am
                 if close_qty<=0: continue
                 remaining_qty=row_quantity-close_qty
                 if remaining_qty>0:
-                    db.add(TradeRecord(
+                    remainder_record=TradeRecord(
                         user_id=user_id, symbol=row.symbol, name=row.name, logo=row.logo,
                         chain_id=row.chain_id, token_address=row.token_address, pool_address=row.pool_address,
                         side="BUY", status="OPEN", entry_price=row.entry_price,
                         quantity=float(remaining_qty), opened_at=row.opened_at,
-                    ))
+                    )
+                    db.add(remainder_record)
+                    db.flush()
+                    trade_ids.append(remainder_record.id)
                 row.status="CLOSED"
                 row.side="SELL"
                 row.exit_price=price
@@ -296,16 +315,106 @@ def _record_confirmed_trade(user_id, wallet_address, signal, side, signature, am
                 row.quantity=float(close_qty)
                 row.tx_signature=signature
                 row.closed_at=now
+                trade_ids.append(row.id)
                 remaining_sold-=close_qty
             if remaining_sold>Decimal("0.00000001"):
                 raise RuntimeError("Sold amount exceeded HUNTX-tracked open position quantity")
         db.commit()
+        fee_info["trade_ids"]=trade_ids
+        return fee_info
 
+
+def _submit_spider_fee_transfer(row_id):
+    with DbSession(engine) as db:
+        row=db.get(PlatformFee,row_id)
+        if not row or row.status=="COLLECTED":
+            return row
+        user_id=row.user_id
+        recipient=row.receiving_wallet
+        trade_tx_id=row.trade_tx_id
+        decimals=int(row.decimals or 9)
+        lamports=int((Decimal(str(row.fee_amount))*(Decimal(10)**decimals)).to_integral_value(rounding=ROUND_DOWN))
+        wallet=db.get(SpiderWallet,user_id)
+        if lamports<=0 or not wallet or wallet.status!="ACTIVE":
+            row.error="No active Spider Wallet or positive fee amount available for fee collection."
+            db.commit()
+            return row
+        wallet_address=wallet.public_address
+        provider_wallet_id=wallet.provider_wallet_id
+    try:
+        latest=_solana_rpc("getLatestBlockhash",[{"commitment":"confirmed"}])
+        blockhash=latest["value"]["blockhash"]
+        tx_b64=_build_unsigned_spider_transfer(wallet_address,recipient,lamports,blockhash)
+        ref="huntx-fee-"+hashlib.sha256((str(user_id)+trade_tx_id+str(lamports)).encode()).hexdigest()[:32]
+        result=_privy_rpc(provider_wallet_id,tx_b64,ref)
+        data=result.get("data") or {}
+        signature=str(data.get("signature") or data.get("hash") or data.get("transaction_hash") or "")
+        if not signature:
+            raise RuntimeError("Privy did not return a platform fee transaction signature")
+        _wait_for_confirmation(signature)
+        tx=_solana_rpc("getTransaction",[signature,{"encoding":"jsonParsed","commitment":"confirmed","maxSupportedTransactionVersion":0}])
+        solana_fee_tx_received_lamports(tx,recipient,lamports)
+        with DbSession(engine) as db:
+            row=db.get(PlatformFee,row_id)
+            if row and row.status!="COLLECTED":
+                row.status="COLLECTED"
+                row.onchain_verified=True
+                row.fee_tx_id=signature
+                row.collected_at=datetime.now(timezone.utc)
+                row.error=None
+                db.commit()
+            return row
+    except Exception as exc:
+        with DbSession(engine) as db:
+            row=db.get(PlatformFee,row_id)
+            if row and row.status!="COLLECTED":
+                row.error=str(exc)[:500]
+                db.commit()
+            return row
+
+def _collect_spider_platform_fee(user_id, wallet_address, side, trade_signature, fee_info):
+    try:
+        config=require_chain_fee_config("solana")
+    except Exception as exc:
+        log.warning("Spider platform fee NOT CONFIGURED for %s: %s",str(trade_signature)[:12],str(exc)[:160])
+        return None
+    if not isinstance(fee_info,dict):
+        return None
+    basis=int(fee_info.get("executed_sol_atomic") or 0)
+    if basis<=0:
+        return None
+    lamports=sol_tx_fee_lamports(basis)
+    if lamports<=0:
+        return None
+    fee_sol=Decimal(lamports)/Decimal(1_000_000_000)
+    fee_usd=calculate_fee_usd(fee_sol,fee_info.get("sol_price_usd") or 0)
+    trade_ids=fee_info.get("trade_ids") or []
+    trade_id=str(trade_ids[0]) if trade_ids else ""
+    with DbSession(engine) as db:
+        row=_get_or_create_pending_fee(db,user_id,trade_id,trade_signature,"solana",side,"SPIDER_WALLET",
+            fee_info.get("executed_usd"),fee_sol,fee_usd,config)
+        db.commit()
+        row_id=row.id
+        status=row.status
+    if status=="COLLECTED":
+        return row
+    return _submit_spider_fee_transfer(row_id)
+
+def reconcile_pending_fees():
+    with DbSession(engine) as db:
+        rows=db.query(PlatformFee).filter_by(chain="solana",source="SPIDER_WALLET",status="PENDING").all()
+        ids=[row.id for row in rows]
+    for row_id in ids:
+        try:
+            _submit_spider_fee_transfer(row_id)
+        except Exception as exc:
+            log.warning("Spider platform fee reconciliation failed for %s: %s",row_id,str(exc)[:180])
 
 def _execute_signal(user_id, wallet, signal, policy):
     mint=str(signal.get("tokenAddress") or "")
     if not mint or signal.get("chainId")!="solana" or signal.get("riskFlags"):
         return "SKIPPED"
+    require_chain_fee_config("solana")
     side="BUY" if signal.get("setup")=="LONG_SETUP" else "SELL"
     signal_id=":".join([str(signal.get("id")),str(signal.get("timeframe")),str(signal.get("candleTime")),side])
     with DbSession(engine) as db:
@@ -342,9 +451,10 @@ def _execute_signal(user_id, wallet, signal, policy):
                     raise RuntimeError("Risk guard blocked entry: "+",".join(guard["reasons"]))
             lamports=int((Decimal(str(policy.max_trade_usd))/sol_price*Decimal(1_000_000_000)).to_integral_value(rounding=ROUND_DOWN))
             buy_amount_usd=(Decimal(lamports)/Decimal(1_000_000_000))*sol_price
+            estimated_fee_lamports=sol_tx_fee_lamports(lamports)
             balance=int((_solana_rpc("getBalance",[wallet.public_address,{"commitment":"confirmed"}]) or {}).get("value",0))
-            if lamports<=0 or balance<lamports+RESERVE_LAMPORTS:
-                raise RuntimeError("Spider Wallet does not have enough SOL for this order and reserve")
+            if lamports<=0 or balance<lamports+estimated_fee_lamports+RESERVE_LAMPORTS:
+                raise RuntimeError("Spider Wallet does not have enough SOL for this order, the 1% platform fee and reserve")
             params={"inputMint":SOL_MINT,"outputMint":mint,"amount":str(lamports),"taker":wallet.public_address}
         else:
             pair=_json_request("https://api.dexscreener.com/tokens/v1/solana/"+mint,timeout=12)
@@ -398,8 +508,12 @@ def _execute_signal(user_id, wallet, signal, policy):
         tx=_solana_rpc("getTransaction",[signature,{"encoding":"jsonParsed","commitment":"confirmed","maxSupportedTransactionVersion":0}])
         if not tx or not tx.get("meta") or tx["meta"].get("err") is not None:
             raise RuntimeError("Confirmed transaction metadata is unavailable or reports an error")
-        _record_confirmed_trade(user_id,wallet.public_address,signal,side,signature,
+        fee_info=_record_confirmed_trade(user_id,wallet.public_address,signal,side,signature,
                                 float(buy_amount_usd if side=="BUY" else 0),tx,float(sol_price))
+        try:
+            _collect_spider_platform_fee(user_id,wallet.public_address,side,signature,fee_info)
+        except Exception as fee_exc:
+            log.warning("Spider platform fee pending for %s: %s",str(signature)[:12],str(fee_exc)[:180])
         with DbSession(engine) as db:
             row=db.get(SpiderExecution,execution_id)
             row.status="CONFIRMED"
@@ -484,7 +598,11 @@ def reconcile_pending_executions():
             if not tx or not tx.get("meta") or tx["meta"].get("err") is not None:
                 continue
             signal=json.loads(item["signal_json"] or "{}")
-            _record_confirmed_trade(item["user_id"],item["wallet_address"],signal,item["side"],signature,item["amount_usd"],tx,_sol_usd_price())
+            fee_info=_record_confirmed_trade(item["user_id"],item["wallet_address"],signal,item["side"],signature,item["amount_usd"],tx,_sol_usd_price())
+            try:
+                _collect_spider_platform_fee(item["user_id"],item["wallet_address"],item["side"],signature,fee_info)
+            except Exception as fee_exc:
+                log.warning("Spider platform fee pending for %s: %s",str(signature)[:12],str(fee_exc)[:180])
             with DbSession(engine) as db:
                 row=db.get(SpiderExecution,item["id"])
                 row.status="CONFIRMED"
@@ -500,6 +618,7 @@ def reconcile_pending_executions():
 
 def run_once():
     reconcile_pending_executions()
+    reconcile_pending_fees()
     with DbSession(engine) as db:
         rows=db.query(SpiderAutomation,SpiderWallet).join(
             SpiderWallet,SpiderWallet.user_id==SpiderAutomation.user_id

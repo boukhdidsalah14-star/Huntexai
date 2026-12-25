@@ -39,7 +39,6 @@
     "typescript": "~5.3.3"
   },
   "overrides": {
-    "@babel/helpers": "7.29.7",
-    "@xmldom/xmldom": "^0.9.12"
+    "@babel/helpers": "7.29.7"
   }
 }

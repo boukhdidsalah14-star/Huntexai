@@ -314,6 +314,14 @@ function AppContent() {
   const [tradeOrderStatus, setTradeOrderStatus] = useState(
     "CONNECT A SOLANA WALLET TO PREPARE A VERIFIED ORDER.",
   );
+  const [feeChains, setFeeChains] = useState({});
+  const [feeSummary, setFeeSummary] = useState(null);
+  const [feeHistory, setFeeHistory] = useState([]);
+  const [feeStatusText, setFeeStatusText] = useState(
+    "PLATFORM FEE STATUS NOT CHECKED",
+  );
+  const [tradeFeePreview, setTradeFeePreview] = useState(null);
+  const [tradeFeeNotice, setTradeFeeNotice] = useState("");
   useEffect(() => {
     const address =
       addresses?.find?.((x) => x?.solana)?.solana ||
@@ -1187,6 +1195,12 @@ function AppContent() {
       loadSpiderWallet();
   }, [activeTab, authToken]);
   useEffect(() => {
+    loadFeeStatus();
+  }, []);
+  useEffect(() => {
+    if (authToken) loadMyFees(authToken);
+  }, [authToken]);
+  useEffect(() => {
     AsyncStorage.getItem("huntx_assistant_history_v1")
       .then((raw) => {
         if (raw) {
@@ -1711,6 +1725,66 @@ function AppContent() {
       setSignalHistoryStatus(String(e.message || "Signal history unavailable"));
     }
   }
+  async function loadFeeStatus() {
+    try {
+      const response = await fetch(API_BASE + "/fees/status", {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      });
+      const data = await response.json();
+      if (!response.ok)
+        throw new Error(data.detail || "Fee status unavailable");
+      const chains = data.chains || {};
+      setFeeChains(chains);
+      const parts = ["solana", "ethereum", "bsc"].map((chainKey) => {
+        const item = chains[chainKey];
+        return (
+          chainKey.toUpperCase() + " " + (item ? item.status : "NOT_CONFIGURED")
+        );
+      });
+      setFeeStatusText("1% PLATFORM FEE · " + parts.join(" · "));
+    } catch (error) {
+      setFeeStatusText(
+        "1% PLATFORM FEE STATUS UNAVAILABLE · " +
+          String(error.message || "NOT CONFIGURED"),
+      );
+    }
+  }
+  async function loadMyFees(token = authToken) {
+    if (!token) {
+      setFeeSummary(null);
+      setFeeHistory([]);
+      return;
+    }
+    try {
+      const response = await fetch(API_BASE + "/me/fees?limit=50", {
+        headers: {
+          Authorization: "Bearer " + token,
+          Accept: "application/json",
+        },
+        cache: "no-store",
+      });
+      const data = await response.json();
+      if (!response.ok)
+        throw new Error(data.detail || "Fee history unavailable");
+      setFeeSummary(data);
+      setFeeHistory(Array.isArray(data.items) ? data.items : []);
+      setFeeStatusText(
+        "TOTAL COLLECTED " +
+          formatUsd(Number(data.total_collected_usd || 0)) +
+          " · " +
+          String(data.total_collected_count || 0) +
+          " FEES · " +
+          String(data.pending_count || 0) +
+          " PENDING",
+      );
+    } catch (error) {
+      setFeeStatusText(
+        "FEE HISTORY UNAVAILABLE · " +
+          String(error.message || "Sign in and retry"),
+      );
+    }
+  }
   async function loadTradeHistory(token = authToken) {
     if (!token) {
       setTradeHistoryStatus(
@@ -1827,8 +1901,28 @@ function AppContent() {
       if (!order.transaction || !order.request_id)
         throw new Error("Jupiter did not return a signable transaction.");
       pendingRequestId = order.request_id;
+      const orderFee = order.platform_fee || null;
+      setTradeFeePreview(orderFee);
+      setTradeFeeNotice("");
+      const orderFeeText = orderFee
+        ? " · 1% PLATFORM FEE" +
+          (orderFee.fee_amount != null
+            ? " ≈ " +
+              String(Number(orderFee.fee_amount).toFixed(6)) +
+              " " +
+              String(orderFee.currency || "")
+            : "") +
+          (orderFee.fee_usd != null
+            ? " (" + formatUsd(orderFee.fee_usd) + ")"
+            : "") +
+          " → " +
+          String(orderFee.receiving_wallet || "NOT CONFIGURED").slice(0, 6) +
+          "…" +
+          String(orderFee.receiving_wallet || "").slice(-4)
+        : "";
       setTradeOrderStatus(
-        "Review the transaction in Phantom. Nothing is sent until you approve it.",
+        "REVIEW THE 1% PLATFORM FEE, THEN APPROVE THE SWAP IN PHANTOM. Nothing is sent until you approve it." +
+          orderFeeText,
       );
       const unsigned = VersionedTransaction.deserialize(
         Buffer.from(order.transaction, "base64"),
@@ -1858,6 +1952,59 @@ function AppContent() {
               "Jupiter could not confirm this trade.",
         );
       const rec = execution.record || {};
+      let feeState = "1% PLATFORM FEE PENDING";
+      let feeNote = "";
+      const pendingFee = rec.platform_fee || null;
+      if (pendingFee && pendingFee.status === "COLLECTED") {
+        feeState = "1% PLATFORM FEE COLLECTED";
+      } else if (pendingFee && pendingFee.fee_transaction) {
+        setTradeOrderStatus(
+          "TRADE CONFIRMED ON-CHAIN · APPROVE THE SEPARATE 1% PLATFORM FEE TRANSACTION IN PHANTOM…",
+        );
+        try {
+          const feeUnsigned = VersionedTransaction.deserialize(
+            Buffer.from(pendingFee.fee_transaction, "base64"),
+          );
+          const feeSigned =
+            await phantom.providers.solana.signTransaction(feeUnsigned);
+          const feeCollectResponse = await fetch(
+            API_BASE + "/me/trading/fees/collect",
+            {
+              method: "POST",
+              headers,
+              body: JSON.stringify({
+                trade_id: rec.trade_id,
+                signed_transaction: Buffer.from(feeSigned.serialize()).toString(
+                  "base64",
+                ),
+              }),
+            },
+          );
+          const feeCollect = await feeCollectResponse.json();
+          if (!feeCollectResponse.ok)
+            throw new Error(
+              typeof feeCollect.detail === "string"
+                ? feeCollect.detail
+                : "Platform fee transaction was not confirmed.",
+            );
+          const collectedFee = feeCollect.platform_fee || {};
+          if (collectedFee.status === "COLLECTED") {
+            feeState = "1% PLATFORM FEE COLLECTED";
+            setTradeFeePreview(collectedFee);
+          } else {
+            feeState = "1% PLATFORM FEE PENDING";
+          }
+        } catch (feeError) {
+          feeState = "1% PLATFORM FEE PENDING";
+          feeNote =
+            " · Fee not collected yet: " +
+            String(feeError.message || "approval not completed");
+        }
+      } else if (pendingFee && pendingFee.status === "NOT_CONFIGURED") {
+        feeState = "1% PLATFORM FEE NOT CONFIGURED";
+        feeNote = " · No fee was claimed as collected.";
+      }
+      setTradeFeeNotice(feeState + feeNote);
       setTradeOrderStatus(
         "CONFIRMED ON-CHAIN · " +
           String(rec.side || side) +
@@ -1867,7 +2014,9 @@ function AppContent() {
           String(order.token_symbol || "TOKEN") +
           " · " +
           String(rec.tx_signature || "").slice(0, 12) +
-          "…",
+          "… · " +
+          feeState +
+          feeNote,
       );
       setTradeTokenAmount("");
       await sendLocalAlert(
@@ -1875,9 +2024,13 @@ function AppContent() {
         String(rec.side || side) +
           " " +
           String(order.token_symbol || "TOKEN") +
-          " was confirmed on Solana.",
+          " was confirmed on Solana. " +
+          feeState +
+          feeNote,
       );
       await loadTradeHistory(authToken);
+      await loadMyFees(authToken);
+      await loadFeeStatus();
     } catch (error) {
       if (pendingRequestId && !executionSubmitted) {
         try {
@@ -4430,6 +4583,18 @@ function AppContent() {
                                 {quickBuyBlocker || "NOT ELIGIBLE"}
                               </Text>
                             )}
+                            <Text
+                              style={{
+                                color: "#F59E0B",
+                                fontSize: 8,
+                                fontWeight: "800",
+                                marginTop: 4,
+                              }}
+                            >
+                              1% HUNTX PLATFORM FEE APPLIES TO THE CONFIRMED BUY
+                              · DISCLOSED BEFORE PHANTOM APPROVAL · NEVER
+                              CHARGED ON FAILED OR CANCELLED TRADES
+                            </Text>
                             {authToken && paid ? (
                               <Text
                                 style={{
@@ -4902,6 +5067,37 @@ function AppContent() {
                   {tradeOrderBusy ? "PROCESSING…" : "SELL WITH PHANTOM · SOL"}
                 </Text>
               </Pressable>
+              {tradeFeePreview ? (
+                <View
+                  style={[
+                    s.statusPanel,
+                    { marginTop: 10, borderColor: "#00D9F5" },
+                  ]}
+                >
+                  <Text style={s.statusEyebrow}>
+                    NEXT ORDER · 1% PLATFORM FEE DISCLOSURE
+                  </Text>
+                  <Text style={s.mutedSmall}>
+                    {String(tradeFeePreview.side || "")} · 1% ·{" "}
+                    {tradeFeePreview.fee_amount != null
+                      ? String(Number(tradeFeePreview.fee_amount).toFixed(6)) +
+                        " " +
+                        String(tradeFeePreview.currency || "")
+                      : "CALCULATED ON CONFIRMATION"}
+                    {tradeFeePreview.fee_usd != null
+                      ? " (" + formatUsd(tradeFeePreview.fee_usd) + ")"
+                      : ""}
+                  </Text>
+                  <Text selectable style={s.mutedSmall}>
+                    RECEIVING WALLET ·{" "}
+                    {tradeFeePreview.receiving_wallet || "NOT CONFIGURED"}
+                  </Text>
+                  <Text style={s.mutedSmall}>{tradeFeePreview.notice}</Text>
+                </View>
+              ) : null}
+              {tradeFeeNotice ? (
+                <Text style={s.scanStatus}>{tradeFeeNotice}</Text>
+              ) : null}
               <Text style={s.scanStatus}>{tradeOrderStatus}</Text>
               <Text style={s.mutedSmall}>
                 Each Phantom swap requires your wallet's approval. HUNTX never
@@ -4909,6 +5105,43 @@ function AppContent() {
                 for separate autonomous trading after it has been configured and
                 explicitly enabled.
               </Text>
+              <Text style={s.section}>PLATFORM TRADING FEE · 1%</Text>
+              <View style={s.statusPanel}>
+                <Text style={s.statusEyebrow}>
+                  MANDATORY 1% ON EVERY CONFIRMED BUY AND SELL
+                </Text>
+                <Text style={s.mutedSmall}>
+                  BUY fee is 1% of the actual confirmed buy amount. SELL fee is
+                  1% of the actual confirmed sell proceeds. It applies to manual
+                  Phantom trades and Spider Wallet automated trades. Failed,
+                  reverted or cancelled transactions are never charged. Network
+                  gas and router fees are separate. Spider Wallet payment is
+                  automatic from the managed wallet; Phantom asks you to sign
+                  the separate 1% fee transfer after confirmation.
+                </Text>
+                {["solana", "ethereum", "bsc"].map((chainKey) => {
+                  const feeChain = feeChains[chainKey];
+                  return (
+                    <View key={chainKey} style={{ marginTop: 8 }}>
+                      <Text style={s.feature}>
+                        {chainKey.toUpperCase()} ·{" "}
+                        {feeChain ? feeChain.status : "NOT_CHECKED"} ·{" "}
+                        {feeChain?.currency || "—"}
+                      </Text>
+                      <Text selectable style={s.mutedSmall}>
+                        {feeChain?.configured
+                          ? "RECEIVING WALLET · " +
+                            String(feeChain.receiving_wallet || "")
+                          : "NOT CONFIGURED · " +
+                            String(
+                              feeChain?.reason || "fee wallet not supplied",
+                            )}
+                      </Text>
+                    </View>
+                  );
+                })}
+                <Text style={s.scanStatus}>{feeStatusText}</Text>
+              </View>
               <Text style={s.section}>YOUR RISK SETTINGS</Text>
               <View style={s.riskGrid}>
                 <View style={s.riskCard}>
@@ -5607,6 +5840,75 @@ function AppContent() {
                     <Text style={s.btnText}>MANAGE / CANCEL SUBSCRIPTION</Text>
                   </Pressable>
                   <Text style={s.scanStatus}>{billingStatus}</Text>
+                </View>
+                <View
+                  style={[
+                    s.statusPanel,
+                    { marginTop: 12, borderColor: "#00D9F5" },
+                  ]}
+                >
+                  <Text style={s.statusEyebrow}>
+                    PLATFORM TRADING FEES · 1% · ACCOUNT REPORT
+                  </Text>
+                  <Text style={s.statusTitle}>
+                    {feeSummary
+                      ? "TOTAL COLLECTED " +
+                        formatUsd(Number(feeSummary.total_collected_usd || 0))
+                      : "FEE REPORTING NOT LOADED"}
+                  </Text>
+                  <Text style={s.mutedSmall}>
+                    Confirmed platform fees on Solana, Ethereum and BNB Chain.
+                    Pending fees are not counted as collected. Every collected
+                    record includes transaction ID, chain, trade ID, amount,
+                    currency, timestamp and receiving wallet.
+                  </Text>
+                  {feeHistory.slice(0, 8).map((fee) => (
+                    <View
+                      key={String(fee.id)}
+                      style={{
+                        paddingVertical: 6,
+                        borderBottomWidth: 1,
+                        borderBottomColor: "#1F1F2E",
+                      }}
+                    >
+                      <Text style={s.feature}>
+                        {String(fee.chain || "").toUpperCase()} ·{" "}
+                        {String(fee.side || "")} · {String(fee.status || "")}
+                      </Text>
+                      <Text style={s.mutedSmall}>
+                        {fee.fee_amount != null
+                          ? String(fee.fee_amount) +
+                            " " +
+                            String(fee.currency || "")
+                          : "—"}
+                        {fee.fee_usd != null
+                          ? " · " + formatUsd(Number(fee.fee_usd))
+                          : ""}
+                        {" · RECEIVING "}
+                        {String(fee.receiving_wallet || "").slice(0, 6)}…
+                        {String(fee.receiving_wallet || "").slice(-4)}
+                      </Text>
+                      <Text selectable style={s.mutedSmall}>
+                        TX {fee.fee_tx_id || "PENDING"} · TRADE #
+                        {String(fee.trade_id || "")}
+                      </Text>
+                    </View>
+                  ))}
+                  <Pressable
+                    style={[
+                      s.button,
+                      {
+                        marginTop: 8,
+                        backgroundColor: "#101b31",
+                        borderColor: "#46608b",
+                      },
+                    ]}
+                    disabled={!authToken}
+                    onPress={() => loadMyFees(authToken)}
+                  >
+                    <Text style={s.btnText}>REFRESH FEE HISTORY</Text>
+                  </Pressable>
+                  <Text style={s.scanStatus}>{feeStatusText}</Text>
                 </View>
                 <View style={[s.statusPanel, { marginTop: 12 }]}>
                   <Text style={s.statusEyebrow}>DEVICE NOTIFICATIONS</Text>

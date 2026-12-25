@@ -38,6 +38,16 @@ Preserve the original spider crawler. Do not replace it with a new visualization
 - The wallet is managed by the configured signing provider, not a Phantom self-custody wallet. The buyer must create a restrictive Solana signing policy that allows only the required swap instructions and user-authorized withdrawal behavior.
 - SPL token withdrawals are not implemented; the current withdrawal endpoint transfers SOL only.
 
+### Platform trading fees (mandatory)
+- 1% platform fee (100 bps) on every confirmed BUY and SELL, calculated from actual confirmed execution values, rounded down to the fee currency unit, never charged on failed/reverted/cancelled transactions and never charged twice.
+- Solana manual Phantom trades: fee preview disclosed before Phantom approval; after the swap is confirmed, the actual fee is fixed from confirmed on-chain values and collected through a separate Phantom-signed SOL transfer that the backend broadcasts, confirms and verifies on-chain (fee wallet balance increase) before recording `COLLECTED`.
+- Solana Spider Wallet automated trades: the worker calculates the fee from confirmed trade values, sends the SOL transfer through the Privy-managed wallet and records it `COLLECTED` only after on-chain verification. Pending Spider fees are retried in reconciliation.
+- Ethereum and BNB Chain: fee calculation, configuration and on-chain verification (native transfer or ERC-20/BEP-20 `Transfer` logs from the configured token contract) are implemented through `POST /me/fees/evm/collect`. HUNTX's current trading UI and execution engine execute Solana trades only; EVM fee collection is a verified hook for an EVM execution caller, not live EVM trading.
+- `platform_fees` table stores fee transaction ID, trade transaction ID, chain, trade ID, side, source, executed USD value, fee amount, fee USD, currency, token contract, receiving wallet, status, verification flag and timestamps, with unique constraints preventing duplicate charges.
+- Reporting: `GET /fees/status`, `GET /me/fees` and `GET /admin/fees` (admin access requires `ADMIN_USER_IDS` or `ADMIN_EMAILS`). Mobile AUTO and ACCOUNT screens disclose fees and show fee history/totals.
+- Receiving wallets are owner-supplied public addresses (`SOLANA_FEE_WALLET_ADDRESS`, `ETH_FEE_WALLET_ADDRESS`, `BSC_FEE_WALLET_ADDRESS`). Missing or invalid configuration reports `NOT_CONFIGURED`; when Solana fee configuration is missing, new Solana orders and Spider Wallet automation are blocked. No address is invented or borrowed from another chain.
+- Backend tests cover all three chains, BUY and SELL, rounding, failed transactions, duplicate prevention, confirmed on-chain collection and reporting (`backend/tests/test_fees.py`). Live mainnet fee collection with the owner's funded wallets has not been verified here and must be accepted by the buyer.
+
 ### Billing and subscriptions
 - Stripe hosted Checkout session creation.
 - Stripe webhook signature and timestamp verification, event idempotency, subscription state tracking, paid-entitlement synchronization and payment-failure handling.
@@ -83,6 +93,15 @@ The following environment variables are declared in the Render Blueprint as buye
 
 Configure Stripe to send the required checkout, customer subscription, invoice paid and invoice payment failed events to `/webhooks/stripe`. Enable/configure the customer billing portal.
 
+### Platform fee wallets and reporting (API and worker)
+- `SOLANA_FEE_WALLET_ADDRESS` (required for Solana fee collection; public address)
+- `ETH_FEE_WALLET_ADDRESS`, `ETH_RPC_URL`, optional `ETH_FEE_TOKEN_ADDRESS`, `ETH_FEE_CURRENCY`, `ETH_FEE_DECIMALS`
+- `BSC_FEE_WALLET_ADDRESS`, `BSC_RPC_URL`, optional `BSC_FEE_TOKEN_ADDRESS`, `BSC_FEE_CURRENCY`, `BSC_FEE_DECIMALS`
+- Optional Solana SPL fee token: `SOLANA_FEE_TOKEN_MINT`, `SOLANA_FEE_CURRENCY`, `SOLANA_FEE_DECIMALS`
+- `ADMIN_USER_IDS` or `ADMIN_EMAILS` for `/admin/fees` reporting
+
+Use the actual receiving addresses supplied by the project owner. Never commit wallet private keys or secrets; receiving addresses are public configuration values. Missing or invalid configuration reports `NOT_CONFIGURED` and no fee is claimed as collected.
+
 ### Privy / Jupiter / Solana (API and worker)
 - `PRIVY_APP_ID`
 - `PRIVY_APP_SECRET`
@@ -122,8 +141,8 @@ Never commit secrets or paste them into chat.
 2. Complete dependency audit remediation and repeat the audit.
 3. Verify migrations on a clean database and an upgraded database snapshot.
 4. Test Stripe checkout, signature verification, duplicate webhooks, renewal, payment failure, cancellation and entitlement expiry.
-5. Test Phantom manual BUY and SELL with a controlled wallet and confirm all recorded transactions on-chain.
-6. Test Spider Wallet provisioning, balance display, policy enforcement, buy/sell, duplicate prevention, risk stops, pause, subscription expiry and SOL withdrawal on a dedicated funded test wallet.
+5. Test Phantom manual BUY and SELL with a controlled wallet and confirm all recorded transactions on-chain, including the separate 1% platform fee transfer, on-chain fee verification, fee history/totals and `COLLECTED` status.
+6. Test Spider Wallet provisioning, balance display, policy enforcement, buy/sell, 1% platform fee collection, duplicate prevention, risk stops, pause, subscription expiry and SOL withdrawal on a dedicated funded test wallet. Confirm missing/invalid fee configuration reports `NOT_CONFIGURED` and blocks new Solana orders/automation.
 7. Test token price deviation checks, failed and delayed RPC confirmation, worker restart and recovery from submitted-but-unconfirmed transactions.
 8. Test remote push on physical Android and iOS devices, including time-zone boundaries, trial 10:00/19:00 schedule, signal alerts, trade alerts, system alerts and estimated P/L.
 9. Test assistant persona switching, message limits, provider failure, voice output and device accessibility.
