@@ -13,6 +13,10 @@ on:
       - "mobile/package-lock.json"
       - ".github/workflows/mobile-audit.yml"
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   audit:
     runs-on: ubuntu-latest
