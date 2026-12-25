@@ -100,7 +100,7 @@ def _send_pnl_notifications(user_id):
 def run_notifications_once():
     now=datetime.now(timezone.utc)
     with DbSession(engine) as db:
-        devices=db.query(PushDevice).all()
+        devices=db.query(PushDevice).order_by(PushDevice.updated_at.desc()).all()
         user_ids=sorted(set(x.user_id for x in devices))
         zone_by_user={}
         for device in devices:
