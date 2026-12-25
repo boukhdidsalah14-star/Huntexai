@@ -694,7 +694,6 @@ def configure_spider_automation(payload:dict=Body(...),identity:dict=Depends(cur
 @app.post("/me/spider-wallet/pause")
 def pause_spider_automation(identity:dict=Depends(current_user)):
     with Session(engine) as db:
-        _premium_user(db,identity["id"])
         automation=db.get(SpiderAutomation,identity["id"])
         if automation:
             automation.enabled=False
