@@ -227,6 +227,14 @@ def _migrate_spider_execution_reconciliation():
             if "provider_reference_id" not in existing: conn.exec_driver_sql("ALTER TABLE spider_executions ADD COLUMN provider_reference_id VARCHAR")
             if "signal_json" not in existing: conn.exec_driver_sql("ALTER TABLE spider_executions ADD COLUMN signal_json TEXT")
 _migrate_spider_execution_reconciliation()
+def _migrate_spider_withdrawal_reference():
+    with engine.begin() as conn:
+        if engine.dialect.name=="postgresql":
+            conn.exec_driver_sql("ALTER TABLE spider_withdrawals ADD COLUMN IF NOT EXISTS provider_reference_id VARCHAR")
+        elif engine.dialect.name=="sqlite":
+            existing={row[1] for row in conn.exec_driver_sql("PRAGMA table_info(spider_withdrawals)").fetchall()}
+            if "provider_reference_id" not in existing: conn.exec_driver_sql("ALTER TABLE spider_withdrawals ADD COLUMN provider_reference_id VARCHAR")
+_migrate_spider_withdrawal_reference()
 NEON_AUTH_BASE_URL=os.getenv("NEON_AUTH_BASE_URL","").rstrip("/")
 NEON_AUTH_JWKS_URL=os.getenv("NEON_AUTH_JWKS_URL","")
 _jwks=PyJWKClient(NEON_AUTH_JWKS_URL,cache_keys=True) if NEON_AUTH_JWKS_URL else None
