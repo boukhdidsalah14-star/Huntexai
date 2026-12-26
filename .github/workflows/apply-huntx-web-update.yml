@@ -39,7 +39,11 @@ jobs:
           TARGET_REF: ${{ inputs.ref }}
         run: |
           set -euo pipefail
-          printf '%s%s%s%s%s' "$C1" "$C2" "$C3" "$C4" "$C5" | base64 -d > /tmp/u.tgz
+          for n in 1 2 3 4 5; do
+            v="C$n"
+            printf 'chunk %s sha %s\n' "$n" "$(printf '%s' "${!v}" | tr -d '\n\r ' | sha256sum | cut -d' ' -f1)"
+          done
+          printf '%s%s%s%s%s' "$C1" "$C2" "$C3" "$C4" "$C5" | tr -d '\n\r ' | base64 -d > /tmp/u.tgz
           echo "$EXPECTED_SHA  /tmp/u.tgz" | sha256sum -c -
           rm -rf /tmp/u && mkdir -p /tmp/u && tar -xzf /tmp/u.tgz -C /tmp/u
           cp /tmp/u/.gitignore .gitignore
