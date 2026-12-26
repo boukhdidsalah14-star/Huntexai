@@ -21,6 +21,7 @@ jobs:
         with:
           node-version: 22
       - run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - run: grep -rhE -A12 "type (InitOtpResult|VerifyOtpParams|VerifyOtpResult|LoginWithOtpParams) =" node_modules/@turnkey/core/dist --include=*.d.ts || true
       - run: npm run check
       - run: npm run build
       - run: npm ls --depth=0
