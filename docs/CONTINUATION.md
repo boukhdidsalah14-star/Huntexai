@@ -28,3 +28,8 @@ The complete HUNTX AI app on Android and iOS. Not a demo, prototype or sale-read
 8. Security: npm advisories (see SPRINT_REPORT_2026-12-25.md), public repository decision.
 9. Check chart timeframes 1m-1d, token logos, bubble map, X/global search and market tabs on a device.
 10. Payments: merchant wallet, plan, end-to-end test.
+
+## Update: Spider Wallet (26 December)
+- Owner approved: one wallet per user, which the user can recover and revoke.
+- Branch `feature/spider-wallet-per-user` (from main, not merged): in-app creation with a limited signing policy, off by default. 311 backend tests (Turnkey faked) and the Android build passed; check the iOS run.
+- Next: in-app Turnkey email sign-in for recovery, export and revoke; then a real Turnkey test. See `docs/ENVIRONMENT.md` on that branch.
