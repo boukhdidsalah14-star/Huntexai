@@ -10,7 +10,7 @@ def tx(err=None):
     balance = lambda i, owner: {"accountIndex": i, "owner": owner, "mint": MINT, "uiTokenAmount": {"decimals": 6}}
     return {"blockTime": 5, "meta": {"err": err, "preTokenBalances": [balance(2, A)], "postTokenBalances": [balance(3, B)],
                                      "innerInstructions": [{"instructions": [{"program": "spl-token", "parsed": {
-                                         "type": "transfer", "info": {"source": ATA_A, "destination": ATA_B, "amount": "2500000"}}}}]}]},
+                                         "type": "transfer", "info": {"source": ATA_A, "destination": ATA_B, "amount": "2500000"}}}]}]},
             "transaction": {"message": {"accountKeys": [{"pubkey": k} for k in (A, B, ATA_A, ATA_B)], "instructions": [
                 {"program": "system", "parsed": {"type": "transfer", "info": {"source": A, "destination": B, "lamports": 1500000000}}}]}}}
 
