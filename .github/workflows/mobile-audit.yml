@@ -1,0 +1,58 @@
+name: Mobile Dependency Audit
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "mobile/package.json"
+      - "mobile/package-lock.json"
+      - ".github/workflows/mobile-audit.yml"
+  pull_request:
+    paths:
+      - "mobile/package.json"
+      - "mobile/package-lock.json"
+      - ".github/workflows/mobile-audit.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: npm install
+      - name: Run npm audit and print exact advisory summary
+        working-directory: mobile
+        run: |
+          npm audit --json > npm-audit.json || true
+          node - <<'NODE'
+          const fs = require("fs");
+          const report = JSON.parse(fs.readFileSync("npm-audit.json", "utf8"));
+          const meta = report.metadata?.vulnerabilities || {};
+          console.log("Vulnerability totals:", JSON.stringify(meta));
+          for (const [name, item] of Object.entries(report.vulnerabilities || {})) {
+            console.log(JSON.stringify({
+              package: name,
+              severity: item.severity,
+              direct: item.isDirect,
+              range: item.range,
+              fixAvailable: item.fixAvailable,
+              advisories: (item.via || []).map(v => typeof v === "string" ? v : {
+                title: v.title, url: v.url, range: v.range, cwe: v.cwe, cvss: v.cvss?.score
+              })
+            }));
+          }
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HUNTX-AI-mobile-npm-audit
+          path: mobile/npm-audit.json
+          retention-days: 14

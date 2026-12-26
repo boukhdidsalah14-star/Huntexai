@@ -1,0 +1,37 @@
+name: Apply HUNTX web update on branch (temporary)
+on:
+  push:
+    paths:
+      - '.tmp_chunks/READY'
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: github.ref == 'refs/heads/feature/huntx-redesign'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Assemble and commit
+        run: |
+          set -euo pipefail
+          ls -l .tmp_chunks
+          sha256sum .tmp_chunks/part_* || true
+          cat .tmp_chunks/part_* | tr -d '\n\r ' | base64 -d > /tmp/u.tgz
+          echo "46b75cfe5bde7e27ce7d2b3e2159455bf0e6502d6d134f9b691650493fdcd042  /tmp/u.tgz" | sha256sum -c -
+          rm -rf /tmp/u && mkdir -p /tmp/u && tar -xzf /tmp/u.tgz -C /tmp/u
+          cp /tmp/u/.gitignore .gitignore
+          cp /tmp/u/README.md README.md
+          cp /tmp/u/web/index.html web/index.html
+          cp /tmp/u/web/auth.html web/auth.html
+          cp /tmp/u/web/config.js web/config.js
+          mkdir -p scripts
+          cp /tmp/u/scripts/web-preview-server.js scripts/web-preview-server.js
+          git rm -r --quiet .tmp_chunks
+          git rm --quiet .github/workflows/apply-huntx-web-update-branch.yml
+          git add .gitignore README.md web/index.html web/auth.html web/config.js scripts/web-preview-server.js
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "feat(web): complete HUNTX web app and delivery status"
+          git push origin HEAD:feature/huntx-redesign

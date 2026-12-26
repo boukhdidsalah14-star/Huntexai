@@ -9,12 +9,19 @@ on:
     paths:
       - "mobile/**"
       - ".github/workflows/ios-simulator.yml"
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-ios-simulator:
     runs-on: macos-15
     timeout-minutes: 45
     env:
       EXPO_PUBLIC_PHANTOM_SDK_KEY: ${{ secrets.PHANTOM_SDK_KEY }}
+      EXPO_PUBLIC_API_BASE: ${{ vars.HUNTX_API_BASE }}
+      EXPO_PUBLIC_AUTH_URL: ${{ vars.HUNTX_AUTH_URL }}
+      EXPO_PUBLIC_EAS_PROJECT_ID: ${{ vars.EXPO_PUBLIC_EAS_PROJECT_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -37,7 +44,7 @@ jobs:
         working-directory: mobile
         env:
           CI: "1"
-        run: npx expo prebuild --platform ios --non-interactive
+        run: npx expo prebuild --platform ios
       - name: Build iOS Simulator app without signing
         working-directory: mobile/ios
         run: |

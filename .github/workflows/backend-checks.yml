@@ -11,6 +11,10 @@ on:
       - "backend/**"
       - ".github/workflows/backend-checks.yml"
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -29,6 +33,8 @@ jobs:
           cache-dependency-path: backend/requirements.txt
       - name: Install backend dependencies
         run: python -m pip install --upgrade pip && pip install -r requirements.txt
+      - name: Validate Render Blueprint YAML syntax
+        run: ruby -e 'require "yaml"; YAML.load_file("render.yaml")'
       - name: Compile backend modules
         run: python -m compileall -q app
       - name: Run crawler and API smoke tests

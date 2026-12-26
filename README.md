@@ -1,41 +1,127 @@
 # HUNTX AI
 
-HUNTX AI is a Solana-focused Android/iOS memecoin research app built with Expo React Native and a FastAPI backend.
+HUNTX AI is a Solana-focused memecoin research and trading application built with Expo / React Native and a FastAPI backend. This repository contains the mobile app, API, original spider crawler, background worker, build workflows and buyer handover.
 
-## Current app scope
+## Product
+- Separate research screens with the original spider-crawler preserved at `web/spider-crawler.html`; `mobile/crawlerHtml.js` is the bundled copy.
+- Market discovery, token search, in-app X search surface, charts, public wallet research and signal history.
+- Ten-day research trial and two scheduled high-priority signal slots at 10:00 and 19:00 in the user's local time zone.
+- Phantom user-approved manual Jupiter swap flow.
+- Ethereum and BNB Chain (BSC): only fee configuration and on-chain fee-transfer verification exist. EVM trading and live EVM fee collection are not live; Solana is the only live trading flow.
+- Separate managed Spider Wallet code for optional autonomous Solana trading, with configurable risk limits, explicit opt-in, pause control and SOL withdrawal.
+- Hosted Stripe subscription checkout and customer billing portal.
+- Remote Expo push notifications for signals, trial slots, confirmed Spider Wallet trades, system alerts and estimated position P/L.
+- Separate HUNTX AI assistant screen with Jarvis / Ultron / Analyst personas, orb / face modes and spoken replies.
 
-- Dark interface with purple and light-blue accents.
-- Original spider crawler in `web/spider-crawler.html`; keep this implementation as the source of truth rather than redesigning it.
-- Token discovery and market research, wallet analysis, portfolio tracking, global search, and X search.
-- Market charts and token research tools where provider data is available.
-- Signals screen with selectable 15m, 1h, 4h, and 1d timeframes, scan refresh, and signal history.
-- Auto Trader area with trade history and user-configurable risk settings.
-- Local notifications for supported in-app signal and trade events.
-- Trial and paid-feature UI. Billing is not connected yet.
+## Engineering candidate
+- Active engineering branch: `feature/customer-ready-platform-2026-12-25`
+- Release baseline: `release/android-test-2026-12-25`
+- Keep this candidate separate until review and explicit release approval.
+- Android test APK workflow, iOS Simulator workflow and backend checks are run through GitHub Actions.
+- The current Android test workflow forces `EXPO_PUBLIC_TEST_MODE=true`; it is not a production trading build.
+- The iOS result is a simulator build, not App Store / TestFlight distribution.
 
-## Risk settings
+## Implemented integration code vs live production status
+The code now contains the following provider integrations and workflows, but they are not live until buyer/operator credentials, accounts, policy setup and deployment are supplied and tested:
 
-The user chooses their own maximum trade amount, maximum open positions, daily loss limit, and daily profit target. The app must not silently impose a fixed $6 maximum or another hard-coded user-facing trade cap.
+| Feature | Code in repository | Still required before production |
+|---|---|---|
+| Billing | Stripe Checkout, signed webhook verification, subscription records, billing portal and entitlement sync | Stripe account, product/price, webhook secret, return URLs, tax/refund setup and end-to-end payment test |
+| Spider Wallet | Privy-managed Solana wallet provisioning, Jupiter execution worker, server risk checks, on-chain confirmation, emergency pause and SOL withdrawal | Privy app credentials, restrictive Solana policy, Jupiter/RPC credentials, always-on Render worker, funded test wallet, security review and live transaction tests |
+| Phantom | User-approved Jupiter swap preparation, Phantom signing and on-chain trade verification | Phantom SDK key, production RPC/provider config and a controlled funded-wallet end-to-end test |
+| EVM fee configuration and verification (Ethereum / BNB Chain) | Fee wallet/RPC/token configuration status and on-chain fee-transfer verification endpoint only; EVM trading and live fee collection are not live | Owner-supplied Ethereum and BSC RPC URLs and fee wallets; do not treat EVM trading or fee collection as live or market it as live |
+| Notifications | Expo token registration, timezone storage, trial/premium signal, trade, system and estimated P/L push logic | EAS project, FCM/APNs setup, Expo credentials and running push worker/device acceptance test |
+| AI assistant | Premium Responses API chat, persona selection, daily usage limit and device speech output | OpenAI API key/model configuration, cost controls and device voice QA; voice input uses OS keyboard dictation in this candidate |
+| X search | In-app X search endpoint and UI surface | Buyer-owned authorized X API bearer token and provider acceptance |
+| Mobile releases | Android test APK and iOS simulator pipelines | Production signing credentials, EAS / store accounts, privacy disclosures and physical-device QA |
 
-## Build status
+The background worker is defined in `backend/render.yaml` as a separate Render worker. Both `SPIDER_WORKER_ENABLED` and `PUSH_WORKER_ENABLED` default to false. Do not turn them on until the provider policies and operational checks are complete.
 
-- Android standalone APK workflow completed successfully for the current December 18, 2026 build. The APK is available as the `HUNTX-AI-Android-standalone-APK` artifact in GitHub Actions; artifacts expire, so retain a downloaded copy.
-- iOS simulator build is being run separately. A simulator build is not an App Store release.
-- Backend health endpoint is deployed at https://huntx-ai-api.onrender.com/health.
-- Preview: https://huntx-ai-visual-preview.onrender.com
+## Safety and accuracy
+- No fixed hidden trade cap: users set their own max trade, max open positions, daily loss and daily profit limits.
+- Spider Wallet is separate from Phantom. HUNTX does not collect the user's Phantom seed phrase or store raw wallet private keys.
+- Spider Wallet is a managed wallet; its provider policy must restrict allowed programs and transfers. Users should fund it only with amounts they can afford to lose.
+- A submitted transaction is not a confirmed trade. The app records execution only after on-chain confirmation and balance-effect checks.
+- The withdrawal flow currently supports SOL withdrawals; SPL token withdrawal is not implemented.
+- Signal setups are research indicators, not forecasts or guaranteed profitable advice.
+- Never fabricate market, social, signal, wallet, subscription or trade data. Surface unavailable or stale provider states clearly.
 
-## Not enabled / remaining before production
+## Verification still required
+- Current code and tests must pass the latest Android, iOS and backend workflows on the PR #16 head commit.
+- Backend dependency audit: `pip-audit -r backend/requirements.txt` reports 0 known vulnerabilities after upgrading FastAPI to 0.168.5 and PyJWT to 2.15.1.
+- Mobile dependency audit: 28 findings (1 critical, 8 high, 19 moderate). Two overrides were tried and reverted because they break the native builds: `image-size` 2.4.0 exports an object and breaks Metro asset bundling in the Android release build, and `@xmldom/xmldom` 0.9 rejects the mime type used by `@expo/plist` during iOS prebuild. Only the existing `@babel/helpers` override remains. The findings are in the Expo SDK 52 build toolchain and Metro's nested `image-size` 1.2.1 (JXL/HEIF/ICNS parsers not used for local app assets), fixable only by a major Expo 58 migration, and in `@solana/web3.js` transitive packages (`bigint-buffer`, `jayson`, `rpc-websockets`, `uuid`) with no non-major fix available. They are tracked as residual risk and need a planned SDK upgrade plus build verification; do not treat the mobile audit as clean.
+- Test Stripe checkout, webhook replay/idempotency, renewal, failed payment, cancellation and entitlement revocation with a test account.
+- Test Privy wallet provisioning, Jupiter order, server signing policy, on-chain confirmation, emergency pause, risk stops and SOL withdrawal with a dedicated funded test wallet.
+- Test Phantom manual swaps with a controlled wallet.
+- Test Ethereum and BNB Chain fee configuration and on-chain fee-transfer verification only. Do not market or enable EVM trading or live EVM fee collection; Solana is the only live trading flow.
+- Test push delivery on physical Android and iOS devices, including trial schedule/time zones and expired subscriptions.
+- Test assistant cost/rate limits and voice output on devices.
+- Complete independent security review, physical-device QA, accessibility and app-store compliance.
 
-- **Payments and subscription activation:** not integrated. Trial/premium UI is not proof of payment or entitlement.
-- **Live unattended trading:** deliberately deferred. Current Phantom swap signing remains user-approved/manual; do not enable unattended execution until the user explicitly chooses a secure separate trading-wallet custody model, risk enforcement, audit logging, and tests.
-- **Remote push notifications:** local in-app notifications are implemented; background/remote push delivery still needs Expo/EAS project setup and FCM/APNs credentials.
-- **iOS distribution:** App Store/TestFlight release requires Apple signing and distribution setup.
-- **Production hardening:** verify authentication and authorization, persistent database configuration, provider availability, rate limits, monitoring, and end-to-end device testing before public production launch.
+## Sale documents
+- [Buyer Technical Handover](docs/BUYER_TECHNICAL_HANDOVER.md)
+- [Sale and Buyer Due-Diligence Pack](docs/SALE_AND_BUYER_DUE_DILIGENCE.md)
+- [Sale Listing](docs/SALE_LISTING.md)
+- [Transaction Data-Room Index](docs/TRANSACTION_DATA_ROOM_INDEX.md)
 
-## Data integrity and safety
+This is a software asset / engineering candidate, not a claim of current revenue, profitable trading performance, store approval, or production security certification. The purchaser receives the code and documented integrations; external accounts, credentials, signing policies and commercial arrangements must be owned by the purchaser.
 
-- Do not fabricate token, social, signal, wallet, or execution data. Show unavailable/stale status when providers do not return reliable data.
-- Signal scores and backtests are research aids, not guarantees or validated trading advice.
-- Never request or store the user's main Phantom recovery phrase or private key.
-- Never represent a submitted or simulated action as a confirmed on-chain trade. Only show an execution as confirmed after verifying its transaction.
-- Keep real automatic trading disabled until separately authorized and fully tested.
+## 2026-12-25 redesign and canonical money unit
+
+- Five-tab floating dark-glass navigation: RADAR, SIGNALS, AUTO (elevated ⚡), SPIDER AI, WALLET. ACCOUNT and ALERTS moved to top-right header icons.
+- HUNTX design tokens applied to the mobile app and web preview: `#06060A` background, `#0E0E16` cards, `#141420` inputs, `#1F1F2E` borders, `#00D9F5` cyan, `#7C3AED` violet, `#00F5A0` profit, `#FF3B6B` loss, `#F59E0B` warning, `#F8FAFC` text, `#64748B` muted.
+- RADAR now has in-app TOKENS / WALLETS / X POSTS research search, GAINERS / LOSERS / NEW / SCAN sections, a custom candlestick chart with zoom and horizontal scrolling, and quick links to the original spider feed, X research and global search.
+- AUTO shows a backend-driven ARMED / DISARMED banner, a 2×2 risk settings area and the separate managed Spider Wallet. Automation stays off by default.
+- WALLET separates MY SPIDER WALLET from SPY / TRACK WALLET. Phantom remains the separate manual user-approved wallet.
+- SIGNALS shows the amber PREMIUM LOCKED state when the account is not entitled.
+- Money unit: every `*_usd` value is USD in dollars (`200` = `$200.00`). The backend helper is `backend/app/money.py`; the mobile helper is `mobile/currency.js`. Tests: `backend/tests/test_money.py`, `npm run check:currency`.
+- The original spider crawler (`web/spider-crawler.html`, `mobile/crawlerHtml.js`) is byte-for-byte unchanged.
+- Buyer setup: see `.env.example` and [Buyer Configuration Guide](docs/BUYER_CONFIGURATION_GUIDE.md).
+
+## 2026-12-25 completion pass
+
+- SPIDER AI assistant replies now carry validated Solana mint addresses (`token_mints`, extracted server-side). The app loads live token details from `/crawler/search` and shows an inline token card inside the assistant message.
+- QUICK BUY appears on a token card only when the account is premium and signed in, Phantom is connected and the SDK key is configured, a positive buy amount is set at or below the saved per-trade maximum, the order is not busy, and the live market index returned the token. It only prepares a Jupiter order for Phantom approval; server risk limits still apply. Otherwise the card shows the exact blocker.
+- Candlestick chart markers: confirmed BUY / SELL records from `/me/trades` and saved LONG / EXIT signals from `/me/signals/history` are mapped to the nearest candle inside the visible time range. No marker is drawn without a matching account record.
+- Risk settings use a compact 2×2 grid. Daily loss and profit displays use `formatUsd` (for example `$10.00`).
+- `GET /me/trading/check` now uses the same risk guard as order creation, so pending BUY orders count toward the open-position limit.
+- WALLET adds SHARE / COPY ADDRESS through the device share sheet. Verified 24-hour P/L remains shown as unavailable because the backend has no verified source for it.
+- Android back button closes the auth modal, the selected trade chart, header screens (ALERTS / ACCOUNT and old RADAR subscreens) and the token chart overlay.
+- Misleading copy about Stripe and unattended automation was corrected to reflect real configuration requirements.
+- Backend tests: 48 passed (`backend/tests/test_core.py`, `test_money.py`, `test_fees.py`). `pip-audit` clean. Mobile checks: prettier parse, `check-jsx`, `check-currency`, `sync-crawler --check` all pass.
+- Original crawler files stay byte-for-byte unchanged.
+
+## 2026-12-25 platform trading fees (mandatory)
+
+HUNTX AI collects a **1% platform fee (100 bps)** on every confirmed BUY and every confirmed SELL. The fee is calculated from the actual confirmed execution value, never from a requested quote amount. Failed, reverted or cancelled transactions are never charged. A trade can be charged only once.
+
+### Fee rules
+- BUY fee: 1% of the actual confirmed buy amount.
+- SELL fee: 1% of the actual confirmed sell proceeds.
+- Applies to manual Phantom trades and Spider Wallet automated trades on Solana, and to the Ethereum / BNB Chain fee verification endpoint. Solana is the only live trading flow; live EVM fee collection is not implemented.
+- Network gas and router fees are separate and are never treated as part of the HUNTX 1% fee.
+- Fees are rounded down to the fee currency's smallest unit so HUNTX never overcharges.
+- The 1% fee never replaces or bypasses slippage controls, user risk limits, premium entitlement or wallet authorization.
+
+### Receiving wallets and currencies (owner-supplied, no invented addresses)
+- Solana: `SOLANA_FEE_WALLET_ADDRESS` (public address). Currency: native SOL by default. Optional SPL fee token: `SOLANA_FEE_TOKEN_MINT` plus `SOLANA_FEE_CURRENCY` and `SOLANA_FEE_DECIMALS`.
+- Ethereum: `ETH_FEE_WALLET_ADDRESS` (public address), `ETH_RPC_URL`. Currency: native ETH by default. Optional ERC-20 fee token: `ETH_FEE_TOKEN_ADDRESS`, `ETH_FEE_CURRENCY`, `ETH_FEE_DECIMALS`.
+- BNB Chain: `BSC_FEE_WALLET_ADDRESS` (public address), `BSC_RPC_URL`. Currency: native BNB by default. Optional BEP-20 fee token: `BSC_FEE_TOKEN_ADDRESS`, `BSC_FEE_CURRENCY`, `BSC_FEE_DECIMALS`.
+- No wallet secret or private key is stored or committed. Receiving addresses are public configuration values.
+- If an address or required fee-token setting (or EVM RPC URL) is missing or invalid, that chain reports `NOT_CONFIGURED`. No fee is claimed as collected. When the Solana fee wallet is missing, new Solana manual orders and Spider Wallet automation are blocked with `NOT CONFIGURED`.
+
+### Collection and recording
+- Solana manual Phantom trades: the order response shows the 1% fee (amount, USD value, receiving wallet) before Phantom approval. After the confirmed swap, the backend calculates the fee from actual confirmed SOL spent (BUY, excluding network gas) or actual confirmed SOL proceeds (SELL), records a `PENDING` fee, and returns an unsigned SOL fee-transfer transaction. The user signs it in Phantom; the backend broadcasts, confirms and verifies the fee wallet balance increase on-chain, then marks the fee `COLLECTED`.
+- Solana Spider Wallet automated trades: after the confirmed trade, the worker calculates the fee from actual confirmed values and sends a SOL fee transfer through the Privy-managed wallet to the configured fee wallet. The fee is marked `COLLECTED` only after on-chain verification. Pending Spider fees are retried by worker reconciliation.
+- Ethereum / BNB Chain: only fee configuration (`GET /fees/status`, `NOT_CONFIGURED` behavior) and on-chain fee-transfer verification (`POST /me/fees/evm/collect`) exist. Live EVM trading and live EVM fee collection are not implemented; Solana is the only live trading flow. Do not market Ethereum / BNB Chain fee collection as live.
+- Database table `platform_fees` records: transaction ID (`fee_tx_id`), trade transaction ID (`trade_tx_id`), chain, trade ID, side, source, actual executed USD value, fee amount, fee USD, currency, token contract, receiving wallet, status, on-chain verification flag and timestamps. Unique constraints prevent charging the same trade or fee transaction twice.
+- Reporting: `GET /fees/status` (public configuration status), `GET /me/fees` (user fee history and total collected fees), `GET /admin/fees` (all-user totals; requires `ADMIN_USER_IDS` or `ADMIN_EMAILS`). Only `COLLECTED` fees count toward totals; `PENDING` fees are shown separately.
+- Mobile: AUTO discloses the 1% fee per order before Phantom approval on Solana and shows chain configuration status; ACCOUNT shows total collected fees and fee history; SPIDER AI QUICK BUY cards state that the 1% fee applies. Solana is the only live trading flow.
+- Tests: `backend/tests/test_fees.py` covers fee rules and verification, including Ethereum and BNB Chain fee configuration/verification behavior. Additional EVM helper tests in `backend/tests/test_evm.py` do not mean EVM trading or fee collection is live.
+
+## 2026-12-26 Ethereum and BNB Chain status (not live)
+
+- Ethereum and BNB Chain are not live trading or live fee-collection chains. Only fee configuration and on-chain fee-transfer verification exist for those chains.
+- Solana is the only live trading flow (manual Phantom trades and Spider Wallet automated trades).
+- EVM execution and fee-collection code in this branch is unverified draft code. It is not activated, has not been tested on mainnet with a funded wallet, and must not be marketed as live.
+- Backend tests passed at 62 tests (`test_core.py`, `test_money.py`, `test_fees.py`, `test_evm.py`). Passing unit tests do not make EVM trading or EVM fee collection live.
