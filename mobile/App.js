@@ -52,6 +52,9 @@ const API_BASE = (
 const AUTH_URL =
   process.env.EXPO_PUBLIC_AUTH_URL ||
   "https://huntx-ai-visual-preview.onrender.com/auth.html";
+const EVM_TRADE_URL = (
+  process.env.EXPO_PUBLIC_EVM_TRADE_URL || API_BASE + "/evm-trade.html"
+).trim();
 const TEST_MODE = process.env.EXPO_PUBLIC_TEST_MODE === "true";
 
 Notifications.setNotificationHandler({
@@ -322,6 +325,17 @@ function AppContent() {
   );
   const [tradeFeePreview, setTradeFeePreview] = useState(null);
   const [tradeFeeNotice, setTradeFeeNotice] = useState("");
+  const [evmStatus, setEvmStatus] = useState({});
+  const [evmChain, setEvmChain] = useState("ethereum");
+  const [evmTokenAddress, setEvmTokenAddress] = useState("");
+  const [evmAmountUsd, setEvmAmountUsd] = useState("50");
+  const [evmTokenAmount, setEvmTokenAmount] = useState("");
+  const [evmTradeBusy, setEvmTradeBusy] = useState(false);
+  const [evmTradeStatus, setEvmTradeStatus] = useState(
+    "CONNECT YOUR BUYER WALLET IN THE SECURE EVM TRADE PAGE TO BUY OR SELL ON ETHEREUM OR BNB CHAIN.",
+  );
+  const [evmFeeNotice, setEvmFeeNotice] = useState("");
+  const [evmLastLink, setEvmLastLink] = useState("");
   useEffect(() => {
     const address =
       addresses?.find?.((x) => x?.solana)?.solana ||
@@ -1196,6 +1210,7 @@ function AppContent() {
   }, [activeTab, authToken]);
   useEffect(() => {
     loadFeeStatus();
+    loadEvmStatus();
   }, []);
   useEffect(() => {
     if (authToken) loadMyFees(authToken);
@@ -1530,6 +1545,7 @@ function AppContent() {
       loadSignalHistory(authToken);
       loadTradeHistory(authToken);
       loadAccountRiskSettings(authToken);
+      loadEvmStatus();
     }
   }, [authToken, paid]);
   useEffect(() => {
@@ -1808,6 +1824,142 @@ function AppContent() {
       );
     } catch (e) {
       setTradeHistoryStatus(String(e.message || "Trade history unavailable"));
+    }
+  }
+  async function loadEvmStatus() {
+    try {
+      const response = await fetch(API_BASE + "/trading/evm/status", {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      });
+      const data = await response.json();
+      if (!response.ok)
+        throw new Error(data.detail || "EVM execution status unavailable");
+      setEvmStatus(data.chains || {});
+    } catch (error) {
+      setEvmStatus({});
+      setEvmTradeStatus(
+        "EVM EXECUTION STATUS UNAVAILABLE · " +
+          String(error.message || "NOT CONFIGURED"),
+      );
+    }
+  }
+  async function openEvmTrade(side) {
+    if (evmTradeBusy) return;
+    if (TEST_MODE) {
+      setEvmTradeStatus(
+        "TRADING DISABLED IN THIS TEST BUILD · No wallet transaction will be signed or submitted.",
+      );
+      return;
+    }
+    if (!paid || !authToken) {
+      setEvmTradeStatus(
+        "Verified premium sign-in is required for Ethereum and BNB Chain trading.",
+      );
+      return;
+    }
+    const chain = evmChain === "bsc" ? "bsc" : "ethereum";
+    const token = evmTokenAddress.trim();
+    const chainState = evmStatus[chain];
+    if (!chainState || !chainState.configured) {
+      setEvmTradeStatus(
+        "EVM EXECUTION NOT CONFIGURED FOR " +
+          chain.toUpperCase() +
+          " · " +
+          String(
+            chainState?.reason ||
+              "Ask the operator to configure the fee wallet, RPC URL and 0x API key.",
+          ),
+      );
+      return;
+    }
+    if (!/^0x[a-fA-F0-9]{40}$/.test(token)) {
+      setEvmTradeStatus(
+        "Enter a valid Ethereum or BNB Chain token contract address.",
+      );
+      return;
+    }
+    const amount =
+      side === "BUY" ? Number(evmAmountUsd) : Number(evmTokenAmount);
+    if (!(amount > 0) || !Number.isFinite(amount)) {
+      setEvmTradeStatus(
+        side === "BUY"
+          ? "Enter a positive USD buy amount."
+          : "Enter a positive token amount to sell.",
+      );
+      return;
+    }
+    if (side === "BUY" && amount > maxTradeUsd) {
+      setEvmTradeStatus(
+        "BUY BLOCKED · Your amount exceeds your saved per-trade maximum of " +
+          formatUsd(maxTradeUsd) +
+          ". Update your risk settings or lower the order amount.",
+      );
+      return;
+    }
+    if (!/^https?:\/\//i.test(EVM_TRADE_URL)) {
+      setEvmTradeStatus(
+        "EVM TRADE PAGE URL IS NOT CONFIGURED. Set EXPO_PUBLIC_EVM_TRADE_URL.",
+      );
+      return;
+    }
+    setEvmTradeBusy(true);
+    setEvmTradeStatus("Creating a short-lived EVM handoff session…");
+    setEvmFeeNotice("");
+    try {
+      const response = await fetch(API_BASE + "/me/trading/evm/handoff", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + authToken,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          chain,
+          token_address: token,
+          side,
+          amount,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok)
+        throw new Error(
+          typeof data.detail === "string"
+            ? data.detail
+            : "Could not create an EVM trade session.",
+        );
+      const query =
+        "code=" +
+        encodeURIComponent(data.code) +
+        "&chain=" +
+        chain +
+        "&token=" +
+        encodeURIComponent(token) +
+        "&side=" +
+        side +
+        "&amount=" +
+        encodeURIComponent(String(amount)) +
+        "&api=" +
+        encodeURIComponent(API_BASE);
+      const pageUrl =
+        EVM_TRADE_URL + (EVM_TRADE_URL.includes("?") ? "&" : "?") + query;
+      setEvmLastLink(pageUrl);
+      setEvmFeeNotice(
+        "1% HUNTX PLATFORM FEE · The trade page shows the exact fee amount and receiving wallet before your wallet approves the swap. The final fee uses confirmed on-chain values and is collected in a separate verified transfer. Failed, reverted or cancelled transactions are never charged.",
+      );
+      const metamaskUrl =
+        "https://metamask.app.link/dapp/" +
+        pageUrl.replace(/^https?:\/\//i, "");
+      await Linking.openURL(metamaskUrl);
+      setEvmTradeStatus(
+        "Opened in MetaMask's wallet browser. Review the 1% fee, approve the swap in your own wallet, then approve the separate 1% fee transfer.",
+      );
+    } catch (error) {
+      setEvmTradeStatus(
+        String(error.message || "Could not open the EVM trade page."),
+      );
+    } finally {
+      setEvmTradeBusy(false);
     }
   }
   async function executeWalletOrder(side, options = {}) {
@@ -5104,6 +5256,182 @@ function AppContent() {
                 asks for or stores a recovery phrase. Use Spider Wallet above
                 for separate autonomous trading after it has been configured and
                 explicitly enabled.
+              </Text>
+              <Text style={s.section}>ETHEREUM / BNB CHAIN · BUYER WALLET</Text>
+              <Text style={s.mutedSmall}>
+                HUNTX prepares an Ethereum or BNB Chain swap from a live 0x
+                quote, checks your server risk limits for buys, and opens a
+                secure trade page in your own EVM wallet. Your wallet signs and
+                sends every transaction. HUNTX verifies the confirmed receipt
+                before recording the trade and calculating the 1% fee. Solana
+                Phantom trading stays separate above.
+              </Text>
+              <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
+                {["ethereum", "bsc"].map((chainKey) => (
+                  <Pressable
+                    key={chainKey}
+                    onPress={() => {
+                      setEvmChain(chainKey);
+                      setEvmTradeStatus(
+                        "Selected " +
+                          (chainKey === "bsc"
+                            ? "BNB Chain (BSC)"
+                            : "Ethereum") +
+                          ". Prepare the order to see the 1% fee before wallet approval.",
+                      );
+                    }}
+                    style={[
+                      s.button,
+                      {
+                        flex: 1,
+                        marginTop: 0,
+                        backgroundColor:
+                          evmChain === chainKey ? "#16445d" : "#0E0E16",
+                        borderWidth: 1,
+                        borderColor:
+                          evmChain === chainKey ? "#00D9F5" : "#1F1F2E",
+                      },
+                    ]}
+                  >
+                    <Text style={s.btnText}>
+                      {chainKey === "bsc" ? "BNB CHAIN (BSC)" : "ETHEREUM"}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Text style={s.scanStatus}>
+                {evmStatus[evmChain]
+                  ? evmChain.toUpperCase() +
+                    " · " +
+                    String(evmStatus[evmChain].status || "NOT_CONFIGURED") +
+                    (evmStatus[evmChain].configured
+                      ? " · 0x router · max slippage " +
+                        String(evmStatus[evmChain].max_slippage_bps) +
+                        " bps"
+                      : " · " +
+                        String(
+                          evmStatus[evmChain].reason || "configuration missing",
+                        ))
+                  : "EVM EXECUTION STATUS NOT CHECKED"}
+              </Text>
+              <Text style={s.mutedSmall}>
+                {evmStatus[evmChain]?.wallet_authorization ||
+                  "Your own EVM wallet signs and broadcasts every transaction. HUNTX never asks for a private key or seed phrase."}
+              </Text>
+              <TextInput
+                value={evmTokenAddress}
+                onChangeText={setEvmTokenAddress}
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder="Token contract address (0x…)"
+                placeholderTextColor="#64748B"
+                style={s.input}
+              />
+              <TextInput
+                value={evmAmountUsd}
+                onChangeText={setEvmAmountUsd}
+                keyboardType="decimal-pad"
+                placeholder="BUY amount in USD"
+                placeholderTextColor="#64748B"
+                style={s.input}
+              />
+              <Pressable
+                disabled={
+                  evmTradeBusy ||
+                  TEST_MODE ||
+                  !paid ||
+                  !authToken ||
+                  !evmStatus[evmChain]?.configured
+                }
+                onPress={() => openEvmTrade("BUY")}
+                style={[
+                  s.button,
+                  {
+                    marginTop: 6,
+                    opacity:
+                      evmTradeBusy ||
+                      TEST_MODE ||
+                      !paid ||
+                      !authToken ||
+                      !evmStatus[evmChain]?.configured
+                        ? 0.45
+                        : 1,
+                  },
+                ]}
+              >
+                <Text style={s.btnText}>
+                  {evmTradeBusy
+                    ? "OPENING WALLET BROWSER…"
+                    : "OPEN BUY IN METAMASK · " +
+                      (evmChain === "bsc" ? "BSC" : "ETH") +
+                      " · 1% FEE SHOWN FIRST"}
+                </Text>
+              </Pressable>
+              <TextInput
+                value={evmTokenAmount}
+                onChangeText={setEvmTokenAmount}
+                keyboardType="decimal-pad"
+                placeholder="SELL token quantity"
+                placeholderTextColor="#64748B"
+                style={s.input}
+              />
+              <Pressable
+                disabled={
+                  evmTradeBusy ||
+                  TEST_MODE ||
+                  !paid ||
+                  !authToken ||
+                  !evmStatus[evmChain]?.configured
+                }
+                onPress={() => openEvmTrade("SELL")}
+                style={[
+                  s.button,
+                  {
+                    marginTop: 6,
+                    backgroundColor: "#18344a",
+                    opacity:
+                      evmTradeBusy ||
+                      TEST_MODE ||
+                      !paid ||
+                      !authToken ||
+                      !evmStatus[evmChain]?.configured
+                        ? 0.45
+                        : 1,
+                  },
+                ]}
+              >
+                <Text style={[s.btnText, { color: "#d9f7ff" }]}>
+                  {evmTradeBusy
+                    ? "OPENING WALLET BROWSER…"
+                    : "OPEN SELL IN METAMASK · " +
+                      (evmChain === "bsc" ? "BSC" : "ETH") +
+                      " · 1% FEE SHOWN FIRST"}
+                </Text>
+              </Pressable>
+              {evmLastLink ? (
+                <Pressable
+                  style={[
+                    s.button,
+                    { marginTop: 6, backgroundColor: "#15243a" },
+                  ]}
+                  onPress={() => Share.share({ message: evmLastLink })}
+                >
+                  <Text style={[s.btnText, { color: "#cfe9ff" }]}>
+                    SHARE SINGLE-USE TRADE LINK
+                  </Text>
+                </Pressable>
+              ) : null}
+              {evmFeeNotice ? (
+                <Text style={s.mutedSmall}>{evmFeeNotice}</Text>
+              ) : null}
+              <Text style={s.scanStatus}>{evmTradeStatus}</Text>
+              <Text style={s.mutedSmall}>
+                The trade page runs at {"evm-trade.html"} in your wallet
+                browser. It shows the 1% fee and receiving wallet before you
+                approve the swap, then asks your wallet to send the separate 1%
+                fee transfer after confirmation. Failed, reverted or cancelled
+                transactions are never charged, and HUNTX never receives your
+                private key or seed phrase.
               </Text>
               <Text style={s.section}>PLATFORM TRADING FEE · 1%</Text>
               <View style={s.statusPanel}>

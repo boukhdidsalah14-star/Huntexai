@@ -1,0 +1,583 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="theme-color" content="#06060A">
+<title>HUNTX AI · Ethereum / BNB Chain Trade</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:#06060A;color:#F8FAFC;font:14px Inter,system-ui,-apple-system,sans-serif;padding:16px;display:flex;justify-content:center}
+main{width:min(100%,520px)}
+.brand{font-size:22px;font-weight:900;letter-spacing:2px;margin:6px 0 2px}
+.brand b{color:#00D9F5}
+.sub{color:#64748B;font-size:12px;line-height:1.55;margin:4px 0 14px}
+.card{background:#0E0E16;border:1px solid #1F1F2E;border-radius:18px;padding:16px;margin-bottom:12px}
+.card h2{font-size:11px;letter-spacing:1.4px;color:#00D9F5;margin:0 0 10px;font-weight:900}
+label{display:block;color:#94a3b8;font-size:11px;margin:10px 0 5px;letter-spacing:.4px}
+input,select{width:100%;padding:13px;border-radius:12px;border:1px solid #1F1F2E;background:#141420;color:#F8FAFC;font-size:14px;outline:none}
+input:focus,select:focus{border-color:#00D9F5}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row>*{flex:1;min-width:140px}
+button{border:0;border-radius:12px;padding:14px;font-weight:900;font-size:13px;letter-spacing:.4px;cursor:pointer;background:linear-gradient(90deg,#7C3AED,#00D9F5);color:#F8FAFC;width:100%;margin-top:10px}
+button.secondary{background:#15243a;color:#cfe9ff}
+button.danger{background:#3a1626;color:#ffd7e2}
+button:disabled{opacity:.45;cursor:not-allowed}
+.status{min-height:20px;color:#00D9F5;font-size:12px;line-height:1.55;overflow-wrap:anywhere;margin-top:8px;white-space:pre-wrap}
+.warn{color:#F59E0B}
+.bad{color:#FF3B6B}
+.good{color:#00F5A0}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;overflow-wrap:anywhere}
+.kv{display:flex;justify-content:space-between;gap:10px;font-size:12px;padding:4px 0;color:#cbd5e1}
+.kv b{color:#F8FAFC;text-align:right;overflow-wrap:anywhere}
+.notice{color:#64748B;font-size:11px;line-height:1.55;margin-top:8px}
+.hide{display:none!important}
+.chip{display:inline-block;padding:4px 8px;border-radius:999px;border:1px solid #1F1F2E;font-size:10px;color:#94a3b8;margin-right:6px}
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">HUNTX <b>AI</b></div>
+  <div class="sub">Ethereum and BNB Chain buying and selling with your own wallet. HUNTX builds the transaction, your wallet approves it, and the backend verifies the confirmed on-chain result before it records the trade and calculates the 1% platform fee.</div>
+
+  <div class="card">
+    <h2>CHAIN AND WALLET</h2>
+    <div class="row">
+      <div>
+        <label for="chainSelect">NETWORK</label>
+        <select id="chainSelect">
+          <option value="ethereum">Ethereum Mainnet</option>
+          <option value="bsc">BNB Smart Chain (BSC)</option>
+        </select>
+      </div>
+      <div>
+        <label for="tokenInput">TOKEN CONTRACT</label>
+        <input id="tokenInput" placeholder="0x… ERC-20 / BEP-20 token" autocomplete="off" spellcheck="false">
+      </div>
+    </div>
+    <label for="sideSelect">SIDE</label>
+    <select id="sideSelect">
+      <option value="BUY">BUY with native ETH or BNB</option>
+      <option value="SELL">SELL token for native ETH or BNB</option>
+    </select>
+    <label for="amountInput" id="amountLabel">BUY AMOUNT IN USD</label>
+    <input id="amountInput" inputmode="decimal" placeholder="Amount" autocomplete="off">
+    <button id="connectBtn" type="button">CONNECT BUYER WALLET</button>
+    <div id="walletLine" class="status"></div>
+    <div id="chainLine" class="status"></div>
+    <button id="prepareBtn" type="button" disabled>PREPARE ORDER AND SHOW 1% FEE</button>
+    <div id="statusLine" class="status"></div>
+  </div>
+
+  <div id="orderCard" class="card hide">
+    <h2>ORDER REVIEW · NOTHING SENT YET</h2>
+    <div id="orderSummary"></div>
+    <div id="feeDisclosure" class="card" style="margin:10px 0 0;background:#0a1622;border-color:#00D9F5"></div>
+    <button id="sendSwapBtn" type="button">APPROVE SWAP IN MY WALLET</button>
+    <button id="cancelOrderBtn" type="button" class="secondary">CANCEL PREPARED ORDER</button>
+    <div class="notice">Your wallet shows the final transaction before you approve it. HUNTX never receives your private key or seed phrase. A submitted transaction is not a confirmed trade.</div>
+  </div>
+
+  <div id="tradeCard" class="card hide">
+    <h2>CONFIRMED TRADE</h2>
+    <div id="tradeSummary"></div>
+    <div id="feeCard" class="card hide" style="margin:10px 0 0;background:#0a1622;border-color:#00D9F5">
+      <h2>1% PLATFORM FEE · SEPARATE TRANSFER</h2>
+      <div id="feeSummary"></div>
+      <button id="sendFeeBtn" type="button">APPROVE 1% FEE TRANSFER IN MY WALLET</button>
+      <div id="feeStatus" class="status"></div>
+    </div>
+    <div id="tradeStatus" class="status"></div>
+    <button id="newTradeBtn" type="button" class="secondary">START ANOTHER TRADE</button>
+  </div>
+
+  <div class="card">
+    <h2>HOW THIS WORKS</h2>
+    <div class="notice">
+      • HUNTX prepares an unsigned swap from a live 0x AllowanceHolder quote with server-side slippage limits.
+      • For a SELL, your wallet first approves exactly the token amount you sell.
+      • Your wallet signs and broadcasts every transaction. HUNTX only verifies the confirmed receipt, sender wallet, target, calldata, value and token transfer logs.
+      • A 1% HUNTX platform fee applies to every confirmed BUY amount and SELL proceeds, rounded down, excluding network gas. Failed, reverted or cancelled transactions are never charged.
+      • After the trade is confirmed, your wallet sends the separate 1% fee transfer to the HUNTX receiving wallet. The fee is marked collected only after on-chain verification.
+      • Never share your wallet recovery phrase or private key. HUNTX will never ask for them.
+    </div>
+  </div>
+</main>
+<script>
+(function(){
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const DEFAULT_API = "https://huntx-ai-api.onrender.com";
+  const CHAIN_INFO = {
+    ethereum: { id: 1, hex: "0x1", name: "Ethereum", native: "ETH", explorer: "https://etherscan.io/tx/" },
+    bsc: { id: 56, hex: "0x38", name: "BNB Chain", native: "BNB", explorer: "https://bscscan.com/tx/" },
+  };
+  const params = new URLSearchParams(window.location.search);
+  const rawApi = String(params.get("api") || "").replace(/\/+$/, "");
+  const API = /^https:\/\//i.test(rawApi) || /^http:\/\/localhost(:\d+)?$/i.test(rawApi) ? rawApi : DEFAULT_API;
+  const prefill = {
+    code: params.get("code") || "",
+    chain: params.get("chain") || "ethereum",
+    token: params.get("token") || "",
+    side: (params.get("side") || "BUY").toUpperCase(),
+    amount: params.get("amount") || "",
+  };
+  try { window.history.replaceState(null, "", window.location.pathname); } catch (e) {}
+  let sessionToken = "";
+  let provider = null;
+  let wallet = "";
+  let currentOrder = null;
+  let busy = false;
+  let tradeState = null;
+
+  function sleep(ms){ return new Promise((resolve) => setTimeout(resolve, ms)); }
+  function setText(id, text, cls){
+    const node = $(id);
+    node.textContent = text || "";
+    node.className = "status" + (cls ? " " + cls : "");
+    return node;
+  }
+  function detailMessage(data, fallback){
+    const d = data && data.detail;
+    if (typeof d === "string") return d;
+    if (d && typeof d.message === "string") return d.message;
+    return fallback;
+  }
+  function fmtAmount(value, decimals){
+    const n = Number(value);
+    if (!Number.isFinite(n)) return String(value == null ? "—" : value);
+    const d = Number.isInteger(decimals) ? Math.min(Math.max(decimals, 0), 12) : 8;
+    return n.toFixed(d).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+  }
+  function fmtUsd(value){
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "—";
+    return "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function shortHash(value){
+    const s = String(value || "");
+    return s.length > 18 ? s.slice(0, 10) + "…" + s.slice(-6) : s;
+  }
+  function kv(label, value){
+    const row = document.createElement("div");
+    row.className = "kv";
+    const a = document.createElement("span"); a.textContent = label;
+    const b = document.createElement("b"); b.textContent = value == null ? "—" : String(value);
+    row.appendChild(a); row.appendChild(b);
+    return row;
+  }
+  function clear(node){ while (node.firstChild) node.removeChild(node.firstChild); }
+  function setBusy(state){
+    busy = !!state;
+    $("connectBtn").disabled = busy;
+    $("prepareBtn").disabled = busy || !wallet || !sessionToken;
+    $("sendSwapBtn").disabled = busy || !currentOrder;
+    $("cancelOrderBtn").disabled = busy || !currentOrder;
+    $("sendFeeBtn").disabled = busy;
+  }
+  function currentChain(){ return $("chainSelect").value === "bsc" ? "bsc" : "ethereum"; }
+  function currentSide(){ return $("sideSelect").value === "SELL" ? "SELL" : "BUY"; }
+  function updateAmountLabel(){
+    $("amountLabel").textContent = currentSide() === "BUY" ? "BUY AMOUNT IN USD" : "SELL TOKEN QUANTITY";
+  }
+  function resetPrepared(){
+    currentOrder = null;
+    $("orderCard").classList.add("hide");
+    setBusy(false);
+  }
+  async function apiFetch(path, options){
+    const opts = Object.assign({ method: "GET", headers: {} }, options || {});
+    opts.headers = Object.assign({ "Accept": "application/json" }, opts.headers || {});
+    if (sessionToken) opts.headers["X-HUNTX-EVM-Session"] = sessionToken;
+    if (opts.body) opts.headers["Content-Type"] = "application/json";
+    const response = await fetch(API + path, opts);
+    let data = {};
+    try { data = await response.json(); } catch (e) {}
+    if (!response.ok) {
+      const error = new Error(detailMessage(data, "Request failed (" + response.status + ")."));
+      error.status = response.status;
+      error.data = data;
+      throw error;
+    }
+    return data;
+  }
+  function renderFee(targetId, fee){
+    const box = $(targetId);
+    clear(box);
+    if (!fee) {
+      const p = document.createElement("div"); p.className = "notice"; p.textContent = "No platform fee row is available yet.";
+      box.appendChild(p); return;
+    }
+    const title = document.createElement("div");
+    title.className = "kv";
+    const t1 = document.createElement("b");
+    t1.textContent = "1% HUNTX PLATFORM FEE · " + String(fee.side || "");
+    title.appendChild(t1);
+    box.appendChild(title);
+    if (fee.fee_amount != null) box.appendChild(kv("Fee amount", fmtAmount(fee.fee_amount, 8) + " " + String(fee.currency || "")));
+    else box.appendChild(kv("Fee amount", "CALCULATED ON CONFIRMATION"));
+    if (fee.fee_usd != null) box.appendChild(kv("Estimated USD value", fmtUsd(fee.fee_usd)));
+    box.appendChild(kv("Status", String(fee.status || "PENDING")));
+    const w = document.createElement("div");
+    w.className = "mono"; w.style.marginTop = "6px";
+    w.textContent = "RECEIVING WALLET · " + String(fee.receiving_wallet || "NOT CONFIGURED");
+    box.appendChild(w);
+    if (fee.calculation_basis) {
+      const b = document.createElement("div"); b.className = "notice"; b.textContent = fee.calculation_basis; box.appendChild(b);
+    }
+    if (fee.notice) {
+      const n = document.createElement("div"); n.className = "notice"; n.textContent = fee.notice; box.appendChild(n);
+    }
+  }
+  async function loadChainStatus(){
+    try {
+      const status = await fetch(API + "/trading/evm/status", { headers: { Accept: "application/json" } }).then((r) => r.json());
+      const chain = currentChain();
+      const item = status && status.chains ? status.chains[chain] : null;
+      if (!item) { setText("chainLine", "EVM execution status unavailable."); return; }
+      if (item.configured) setText("chainLine", item.name + " EXECUTION · CONFIGURED · 0x router · max slippage " + item.max_slippage_bps + " bps · " + item.confirmations + " confirmation(s)", "good");
+      else setText("chainLine", item.name + " EXECUTION · NOT_CONFIGURED · " + String(item.reason || "configuration missing"), "warn");
+    } catch (e) {
+      setText("chainLine", "EVM execution status unavailable: " + String(e.message || e), "warn");
+    }
+  }
+  function findProvider(){
+    if (window.ethereum) return window.ethereum;
+    if (window.phantom && window.phantom.ethereum) return window.phantom.ethereum;
+    return null;
+  }
+  async function ensureChain(){
+    const info = CHAIN_INFO[currentChain()];
+    const currentHex = await provider.request({ method: "eth_chainId" });
+    if (String(currentHex).toLowerCase() === info.hex) return;
+    setText("chainLine", "Ask your wallet to switch to " + info.name + "…", "warn");
+    try {
+      await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: info.hex }] });
+    } catch (error) {
+      const code = error && (error.code || (error.data && error.data.originalError && error.data.originalError.code));
+      if (currentChain() === "bsc" && (code === 4902 || /unrecognized|unknown|not found/i.test(String(error.message || "")))) {
+        await provider.request({ method: "wallet_addEthereumChain", params: [{
+          chainId: "0x38",
+          chainName: "BNB Smart Chain Mainnet",
+          nativeCurrency: { name: "BNB", symbol: "BNB", decimals: 18 },
+          rpcUrls: ["https://bsc-dataseed.binance.org"],
+          blockExplorerUrls: ["https://bscscan.com"],
+        }] });
+      } else {
+        throw new Error("Switch your wallet to " + info.name + " and try again. " + String(error.message || ""));
+      }
+    }
+    const afterHex = await provider.request({ method: "eth_chainId" });
+    if (String(afterHex).toLowerCase() !== info.hex) throw new Error("Your wallet is not on " + info.name + ".");
+  }
+  async function connectWallet(){
+    if (busy) return;
+    try {
+      provider = findProvider();
+      if (!provider) throw new Error("No EVM wallet provider was found. Open this page inside MetaMask or another EVM wallet browser.");
+      setBusy(true);
+      const accounts = await provider.request({ method: "eth_requestAccounts" });
+      if (!accounts || !accounts[0]) throw new Error("The wallet did not return an account.");
+      wallet = String(accounts[0]);
+      await ensureChain();
+      $("walletLine").textContent = "BUYER WALLET · " + wallet;
+      $("walletLine").className = "status good";
+      setText("statusLine", "Wallet connected on " + CHAIN_INFO[currentChain()].name + ". Prepare an order to see the 1% fee before any swap is sent.");
+      await loadChainStatus();
+    } catch (e) {
+      setText("statusLine", String(e.message || e), "bad");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function waitForReceipt(hash, label){
+    for (let i = 0; i < 100; i++) {
+      try {
+        const receipt = await provider.request({ method: "eth_getTransactionReceipt", params: [hash] });
+        if (receipt) {
+          if (receipt.status === "0x0" || receipt.status === 0) throw new Error(label + " failed on-chain.");
+          return receipt;
+        }
+      } catch (error) {
+        if (/failed on-chain/i.test(String(error.message || ""))) throw error;
+      }
+      await sleep(3000);
+    }
+    throw new Error(label + " was submitted but not confirmed in time. Check your wallet before retrying.");
+  }
+  async function sendWalletTransaction(tx, label){
+    const payload = { from: wallet, to: tx.to, data: tx.data || "0x", value: tx.value || "0x0" };
+    if (tx.gas) {
+      const gasHex = String(tx.gas).startsWith("0x") ? tx.gas : "0x" + Number(tx.gas).toString(16);
+      payload.gas = gasHex;
+    }
+    setText("statusLine", "Approve " + label + " in your wallet…", "warn");
+    const hash = await provider.request({ method: "eth_sendTransaction", params: [payload] });
+    if (!hash || !/^0x[0-9a-fA-F]{64}$/.test(String(hash))) throw new Error("The wallet did not return a transaction hash.");
+    return String(hash);
+  }
+  async function prepareOrder(){
+    if (busy) return;
+    if (!wallet) { setText("statusLine", "Connect your buyer wallet first.", "warn"); return; }
+    const chain = currentChain();
+    const side = currentSide();
+    const token = $("tokenInput").value.trim();
+    const amount = $("amountInput").value.trim();
+    if (!/^0x[a-fA-F0-9]{40}$/.test(token)) { setText("statusLine", "Enter a valid 0x token contract address.", "bad"); return; }
+    if (!(Number(amount) > 0) || !Number.isFinite(Number(amount))) { setText("statusLine", "Enter a positive amount.", "bad"); return; }
+    resetPrepared();
+    setBusy(true);
+    try {
+      await ensureChain();
+      let approvalRounds = 0;
+      let order = null;
+      while (approvalRounds < 3) {
+        setText("statusLine", "Requesting a live 0x quote and server risk check for " + CHAIN_INFO[chain].name + "…");
+        const body = { chain, wallet_address: wallet, token_address: token, side };
+        if (side === "BUY") body.amount_usd = Number(amount); else body.token_amount = Number(amount);
+        const result = await apiFetch("/me/trading/evm/order", { method: "POST", body: JSON.stringify(body) });
+        if (result.status === "APPROVAL_REQUIRED") {
+          approvalRounds += 1;
+          const approval = result.approval || {};
+          setText("statusLine", "SELL needs a token allowance. Your wallet will approve exactly " + fmtAmount(approval.amount_atomic, 0) + " atomic units of the token for the 0x allowance holder. No swap is sent yet.", "warn");
+          renderFee("feeDisclosure", result.platform_fee);
+          const approvalHash = await sendWalletTransaction(result.approval_transaction, "token approval");
+          setText("statusLine", "Approval transaction sent: " + shortHash(approvalHash) + ". Waiting for on-chain confirmation before requesting a fresh SELL quote…");
+          await waitForReceipt(approvalHash, "Token approval");
+          await sleep(1500);
+          continue;
+        }
+        if (result.status === "ORDERED" && result.swap_transaction && result.order_id) { order = result; break; }
+        throw new Error("The backend did not return a prepared swap transaction.");
+      }
+      if (!order) throw new Error("Token allowance was not ready in time. Try again after the approval is confirmed.");
+      currentOrder = order;
+      renderOrder(order);
+      setBusy(false);
+    } catch (e) {
+      setText("statusLine", String(e.message || e), "bad");
+      setBusy(false);
+    }
+  }
+  function renderOrder(order){
+    const box = $("orderSummary");
+    clear(box);
+    const chainInfo = CHAIN_INFO[order.chain] || CHAIN_INFO.ethereum;
+    box.appendChild(kv("Network", chainInfo.name + " · chain " + String(order.chain_id)));
+    box.appendChild(kv("Side", String(order.side)));
+    box.appendChild(kv("Token", String(order.token_symbol || "TOKEN") + " · " + shortHash(order.token_address)));
+    if (order.side === "BUY") {
+      box.appendChild(kv("You pay", "about " + fmtAmount(Number(order.native_amount_atomic) / 1e18, 8) + " " + chainInfo.native + " (" + fmtUsd(order.amount_usd) + ")"));
+      box.appendChild(kv("Minimum tokens to receive", fmtAmount(Number(order.quote.min_buy_amount) / Math.pow(10, Number(order.token_decimals || 18)), 8) + " " + String(order.token_symbol || "")));
+    } else {
+      box.appendChild(kv("You sell", fmtAmount(Number(order.token_amount_atomic) / Math.pow(10, Number(order.token_decimals || 18)), 8) + " " + String(order.token_symbol || "")));
+      box.appendChild(kv("Minimum " + chainInfo.native + " to receive", fmtAmount(Number(order.quote.min_buy_amount) / 1e18, 8) + " " + chainInfo.native));
+    }
+    box.appendChild(kv("Slippage limit", String(order.quote.slippage_bps) + " bps"));
+    box.appendChild(kv("Order expires", order.expires_at ? new Date(order.expires_at).toLocaleTimeString() : "soon"));
+    box.appendChild(kv("Router", String(order.router || "0x AllowanceHolder Swap API v2")));
+    renderFee("feeDisclosure", order.platform_fee);
+    const notice = document.createElement("div");
+    notice.className = "notice";
+    notice.textContent = order.platform_fee_notice || "";
+    $("feeDisclosure").appendChild(notice);
+    $("orderCard").classList.remove("hide");
+    setText("statusLine", "REVIEW THE 1% PLATFORM FEE ABOVE, THEN APPROVE THE SWAP IN YOUR WALLET. Nothing has been sent yet.");
+  }
+  async function sendSwap(){
+    if (busy || !currentOrder) return;
+    const order = currentOrder;
+    setBusy(true);
+    try {
+      if (new Date(order.expires_at).getTime() <= Date.now() + 2000) throw new Error("This prepared order expired. Cancel it and prepare a fresh order.");
+      const txHash = await sendWalletTransaction(order.swap_transaction, "swap transaction");
+      setText("statusLine", "Swap transaction sent: " + shortHash(txHash) + ". Waiting for on-chain confirmation and balance-effect verification…");
+      $("orderCard").classList.add("hide");
+      let confirmed = null;
+      let attempts = 0;
+      let lastPending = "";
+      while (attempts < 120) {
+        attempts += 1;
+        try {
+          confirmed = await apiFetch("/me/trading/evm/confirm", { method: "POST", body: JSON.stringify({ order_id: order.order_id, tx_hash: txHash }) });
+          break;
+        } catch (error) {
+          const msg = String(error.message || "");
+          if (error.status === 409 && /not mined|not indexed|not available|waiting for confirmations|retry confirmation/i.test(msg)) {
+            lastPending = msg;
+            await sleep(3000);
+            continue;
+          }
+          throw error;
+        }
+      }
+      if (!confirmed) throw new Error("The swap was sent but confirmation verification is still pending. Keep the transaction hash " + txHash + " and check HUNTX trade history later.");
+      currentOrder = null;
+      tradeState = { order, txHash, result: confirmed };
+      renderConfirmedTrade(tradeState);
+      setBusy(false);
+    } catch (e) {
+      setText("statusLine", String(e.message || e), "bad");
+      setText("tradeStatus", String(e.message || e), "bad");
+      $("tradeCard").classList.remove("hide");
+      setBusy(false);
+    }
+  }
+  function renderConfirmedTrade(state){
+    const result = state.result || {};
+    const order = state.order || {};
+    const chain = result.chain || order.chain || "ethereum";
+    const chainInfo = CHAIN_INFO[chain] || CHAIN_INFO.ethereum;
+    const box = $("tradeSummary");
+    clear(box);
+    box.appendChild(kv("Status", "CONFIRMED ON-CHAIN · " + String(result.status || "")));
+    box.appendChild(kv("Network", chainInfo.name));
+    box.appendChild(kv("Trade ID", String(result.trade_id || "")));
+    box.appendChild(kv("Side · quantity", String(result.side || order.side) + " · " + fmtAmount(result.quantity, 8) + " " + String(result.token_symbol || order.token_symbol || "TOKEN")));
+    if (result.entry_price != null) box.appendChild(kv("Entry price", fmtUsd(result.entry_price)));
+    if (result.exit_price != null) box.appendChild(kv("Exit price", fmtUsd(result.exit_price)));
+    if (result.pnl_usd != null) box.appendChild(kv("Realised P/L", fmtUsd(result.pnl_usd)));
+    if (result.verified_execution) {
+      const v = result.verified_execution;
+      box.appendChild(kv("Verified " + String(v.native_currency || "") + " value", fmtAmount(Number(v.native_basis_atomic) / 1e18, 8) + " " + String(v.native_currency || "") + " (" + fmtUsd(v.native_usd_value) + ")"));
+      box.appendChild(kv("Verified sender wallet", shortHash(v.sender)));
+    }
+    const txLine = document.createElement("div");
+    txLine.className = "mono"; txLine.style.marginTop = "6px";
+    txLine.textContent = "TRADE TX · " + String(result.tx_hash || state.txHash);
+    box.appendChild(txLine);
+    $("tradeCard").classList.remove("hide");
+    $("feeCard").classList.add("hide");
+    $("feeStatus").textContent = "";
+    setText("tradeStatus", "Trade recorded from confirmed on-chain values. " + (result.platform_fee && result.platform_fee.status === "COLLECTED" ? "The 1% platform fee is already marked COLLECTED." : "Approve the separate 1% fee transfer below to complete fee collection."), "good");
+    const fee = result.platform_fee;
+    if (fee && fee.status === "PENDING" && fee.fee_transaction) {
+      $("feeCard").classList.remove("hide");
+      renderFee("feeSummary", fee);
+      const extra = document.createElement("div");
+      extra.className = "notice";
+      extra.textContent = "This transfer is separate from the trade. Network gas is paid by your wallet and is not part of the 1% fee.";
+      $("feeSummary").appendChild(extra);
+    } else if (fee && fee.status === "COLLECTED") {
+      $("feeCard").classList.remove("hide");
+      renderFee("feeSummary", fee);
+      setText("feeStatus", "1% PLATFORM FEE COLLECTED · " + String(fee.fee_tx_id || ""), "good");
+    } else {
+      $("tradeStatus").textContent = "Trade recorded. No positive 1% platform fee row was created for this amount.";
+    }
+  }
+  async function sendFee(){
+    if (busy || !tradeState) return;
+    const result = tradeState.result || {};
+    const order = tradeState.order || {};
+    const fee = result.platform_fee;
+    if (!fee || !fee.fee_transaction) { setText("feeStatus", "No pending fee transaction is available.", "warn"); return; }
+    const chain = result.chain || order.chain;
+    setBusy(true);
+    try {
+      const feeHash = await sendWalletTransaction(fee.fee_transaction, "1% platform fee transfer");
+      setText("feeStatus", "Fee transfer sent: " + shortHash(feeHash) + ". Waiting for on-chain verification to the configured fee wallet…", "warn");
+      let collected = null;
+      let attempts = 0;
+      while (attempts < 120) {
+        attempts += 1;
+        try {
+          const response = await apiFetch("/me/fees/evm/collect", { method: "POST", body: JSON.stringify({
+            chain,
+            side: result.side || order.side,
+            trade_id: result.trade_id,
+            trade_tx_id: result.tx_hash || tradeState.txHash,
+            fee_tx_hash: feeHash,
+          }) });
+          collected = response;
+          break;
+        } catch (error) {
+          const msg = String(error.message || "");
+          if (error.status === 409 && /not available yet|not indexed|retry/i.test(msg)) {
+            await sleep(3000);
+            continue;
+          }
+          throw error;
+        }
+      }
+      if (!collected) throw new Error("The fee transfer was sent but is not verified yet. Keep the transaction hash " + feeHash + " and check HUNTX ACCOUNT fee history later.");
+      const platformFee = collected.platform_fee || {};
+      if (platformFee.status !== "COLLECTED") throw new Error("The backend did not mark the platform fee as collected.");
+      result.platform_fee = platformFee;
+      tradeState.result = result;
+      renderFee("feeSummary", platformFee);
+      setText("feeStatus", "1% PLATFORM FEE COLLECTED · verified on-chain · " + String(platformFee.fee_tx_id || feeHash), "good");
+      setText("tradeStatus", "Trade and 1% platform fee are confirmed on-chain. Refresh HUNTX ACCOUNT to see the fee history and totals.", "good");
+      $("sendFeeBtn").disabled = true;
+      setBusy(false);
+    } catch (e) {
+      setText("feeStatus", String(e.message || e), "bad");
+      setBusy(false);
+    }
+  }
+  async function cancelOrder(){
+    if (busy || !currentOrder) return;
+    const order = currentOrder;
+    setBusy(true);
+    try {
+      await apiFetch("/me/trading/evm/cancel", { method: "POST", body: JSON.stringify({ order_id: order.order_id }) }).catch(() => {});
+    } finally {
+      currentOrder = null;
+      $("orderCard").classList.add("hide");
+      setText("statusLine", "Prepared order cancelled. No transaction was sent.");
+      setBusy(false);
+    }
+  }
+  function resetForNewTrade(){
+    currentOrder = null;
+    tradeState = null;
+    $("orderCard").classList.add("hide");
+    $("tradeCard").classList.add("hide");
+    $("feeCard").classList.add("hide");
+    $("amountInput").value = "";
+    setText("statusLine", "Enter the next token contract and amount, then prepare the order to see the 1% fee before wallet approval.");
+    setBusy(false);
+  }
+  async function init(){
+    $("chainSelect").value = prefill.chain === "bsc" ? "bsc" : "ethereum";
+    $("sideSelect").value = prefill.side === "SELL" ? "SELL" : "BUY";
+    $("tokenInput").value = prefill.token;
+    $("amountInput").value = prefill.amount;
+    updateAmountLabel();
+    $("prepareBtn").disabled = true;
+    $("connectBtn").addEventListener("click", connectWallet);
+    $("prepareBtn").addEventListener("click", prepareOrder);
+    $("sendSwapBtn").addEventListener("click", sendSwap);
+    $("cancelOrderBtn").addEventListener("click", cancelOrder);
+    $("sendFeeBtn").addEventListener("click", sendFee);
+    $("newTradeBtn").addEventListener("click", resetForNewTrade);
+    $("chainSelect").addEventListener("change", () => { resetPrepared(); loadChainStatus(); });
+    $("sideSelect").addEventListener("change", () => { updateAmountLabel(); resetPrepared(); });
+    $("tokenInput").addEventListener("input", resetPrepared);
+    $("amountInput").addEventListener("input", resetPrepared);
+    if (!prefill.code) {
+      setText("statusLine", "No single-use HUNTX handoff code was provided. Open this page from the HUNTX app's Ethereum / BNB Chain trade section.", "bad");
+      return;
+    }
+    try {
+      const exchange = await fetch(API + "/trading/evm/handoff/exchange", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ code: prefill.code }),
+      });
+      const data = await exchange.json().catch(() => ({}));
+      if (!exchange.ok) throw new Error(detailMessage(data, "Could not start the EVM trade session."));
+      sessionToken = String(data.session_token || "");
+      if (!sessionToken) throw new Error("The backend did not return a trade session.");
+      setText("statusLine", "Secure trade session ready. Connect your buyer wallet, then prepare the order to see the 1% fee before any swap approval.", "good");
+      await loadChainStatus();
+    } catch (e) {
+      setText("statusLine", String(e.message || e), "bad");
+    }
+    setBusy(false);
+  }
+  init();
+})();
+</script>
+</body>
+</html>

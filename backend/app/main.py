@@ -2,6 +2,7 @@ from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import FastAPI, HTTPException, Header, Depends, Body, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
 from app.crawler import router as crawler_router
 from app.wallet import router as wallet_router
 from app.money import format_usd, parse_usd
@@ -11,6 +12,11 @@ from app.fees import (
     fee_preview, get_chain_fee_config, normalize_chain, require_chain_fee_config,
     sol_tx_fee_lamports, solana_fee_tx_received_lamports, verify_evm_fee_transfer,
 )
+from app import evm as evm_engine
+from app.evm import (
+    EvmAuthorizationError, EvmExecutionError, EvmNotConfigured, EvmPending, EvmQuoteError, EvmVerificationError,
+)
+from pathlib import Path
 from sqlalchemy import create_engine, String, DateTime, Boolean, Integer, Float, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, mapped_column, Session
 import os
@@ -20,7 +26,7 @@ import math
 from decimal import Decimal, InvalidOperation, ROUND_DOWN
 from urllib.request import Request, urlopen
 from urllib.parse import urlencode
-import json, re, time, hmac, hashlib, base64, uuid
+import json, re, time, hmac, hashlib, base64, uuid, secrets
 from fastapi import Request
 
 DATABASE_URL=os.getenv("DATABASE_URL","sqlite:///./huntx.db")
@@ -155,6 +161,49 @@ class PlatformFee(Base):
     error=mapped_column(String,nullable=True)
     created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
     collected_at=mapped_column(DateTime(timezone=True),nullable=True)
+class EvmTradeOrder(Base):
+    __tablename__="evm_trade_orders"
+    id=mapped_column(Integer,primary_key=True,autoincrement=True)
+    order_id=mapped_column(String,unique=True,index=True,nullable=False)
+    user_id=mapped_column(String,index=True,nullable=False)
+    chain=mapped_column(String,nullable=False)
+    wallet_address=mapped_column(String,nullable=False)
+    token_address=mapped_column(String,nullable=False)
+    side=mapped_column(String,nullable=False)
+    amount_usd=mapped_column(Float,nullable=True)
+    native_amount_atomic=mapped_column(String,nullable=False,default="0")
+    token_amount_atomic=mapped_column(String,nullable=False,default="0")
+    token_decimals=mapped_column(Integer,nullable=False,default=18)
+    native_price_usd=mapped_column(Float,nullable=False)
+    symbol=mapped_column(String,nullable=True)
+    name=mapped_column(String,nullable=True)
+    logo=mapped_column(String,nullable=True)
+    pool_address=mapped_column(String,nullable=True)
+    router=mapped_column(String,nullable=True)
+    quote_to=mapped_column(String,nullable=False)
+    quote_data=mapped_column(String,nullable=False)
+    quote_value=mapped_column(String,nullable=False,default="0")
+    quote_sell_amount=mapped_column(String,nullable=False)
+    quote_min_buy_amount=mapped_column(String,nullable=False)
+    quote_buy_amount=mapped_column(String,nullable=False)
+    quote_expiration=mapped_column(DateTime(timezone=True),nullable=True)
+    slippage_bps=mapped_column(Integer,nullable=False,default=100)
+    status=mapped_column(String,nullable=False,default="ORDERED")
+    tx_hash=mapped_column(String,nullable=True)
+    trade_id=mapped_column(Integer,nullable=True)
+    error=mapped_column(String,nullable=True)
+    created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+    expires_at=mapped_column(DateTime(timezone=True),nullable=False)
+    confirmed_at=mapped_column(DateTime(timezone=True),nullable=True)
+class EvmWalletSession(Base):
+    __tablename__="evm_wallet_sessions"
+    id=mapped_column(Integer,primary_key=True,autoincrement=True)
+    user_id=mapped_column(String,index=True,nullable=False)
+    code_hash=mapped_column(String,unique=True,nullable=False)
+    session_hash=mapped_column(String,unique=True,nullable=True)
+    expires_at=mapped_column(DateTime(timezone=True),nullable=False)
+    session_expires_at=mapped_column(DateTime(timezone=True),nullable=True)
+    created_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
 class SpiderWallet(Base):
     __tablename__="spider_wallets"
     user_id=mapped_column(String,primary_key=True)
@@ -336,6 +385,32 @@ def current_user(claims: dict = Depends(authenticated_claims)):
             user.email=email
             db.commit()
         return {"id":uid,"email":email}
+
+def _evm_session_lookup(token):
+    token=str(token or "").strip()
+    if not token:
+        return None
+    digest=hashlib.sha256(token.encode()).hexdigest()
+    with Session(engine) as db:
+        row=db.query(EvmWalletSession).filter_by(session_hash=digest).first()
+        if not row:
+            return None
+        expires=row.session_expires_at
+        if expires and expires.tzinfo is None: expires=expires.replace(tzinfo=timezone.utc)
+        if not expires or expires<=datetime.now(timezone.utc):
+            return None
+        return {"id":row.user_id,"email":None}
+
+def evm_trade_identity(request: Request, authorization: str | None = Header(default=None)):
+    """Accept a standard HUNTX session or the short-lived EVM trade-page session."""
+    session_token=request.headers.get("x-huntx-evm-session")
+    if session_token:
+        identity=_evm_session_lookup(session_token)
+        if not identity:
+            raise HTTPException(401,"The EVM wallet trade session is invalid or expired. Open the trade page again from the HUNTX app.")
+        return identity
+    claims=authenticated_claims(authorization)
+    return current_user(claims)
 
 
 def _trial_due_slots(local_now):
@@ -1045,7 +1120,7 @@ def _sol_usd_price():
     if not math.isfinite(price) or price<=0: raise RuntimeError("Could not verify live SOL/USD price.")
     return price
 
-def _risk_guard(db,user_id,amount_usd,exclude_request_id=None,exclude_spider_execution_id=None):
+def _risk_guard(db,user_id,amount_usd,exclude_request_id=None,exclude_spider_execution_id=None,exclude_evm_order_id=None):
     policy=_get_or_create_risk(db,user_id)
     now=datetime.now(timezone.utc)
     open_count=db.query(TradeRecord).filter(TradeRecord.user_id==user_id,TradeRecord.status=="OPEN").count()
@@ -1059,7 +1134,15 @@ def _risk_guard(db,user_id,amount_usd,exclude_request_id=None,exclude_spider_exe
     )
     if exclude_spider_execution_id:
         pending_auto_query=pending_auto_query.filter(SpiderExecution.id!=exclude_spider_execution_id)
-    pending=pending_manual_query.count()+pending_auto_query.count()
+    pending_evm_query=db.query(EvmTradeOrder).filter(
+        EvmTradeOrder.user_id==user_id,
+        EvmTradeOrder.side=="BUY",
+        EvmTradeOrder.status=="ORDERED",
+        EvmTradeOrder.expires_at>now,
+    )
+    if exclude_evm_order_id:
+        pending_evm_query=pending_evm_query.filter(EvmTradeOrder.id!=exclude_evm_order_id)
+    pending=pending_manual_query.count()+pending_auto_query.count()+pending_evm_query.count()
     closed=db.query(TradeRecord).filter(TradeRecord.user_id==user_id,TradeRecord.side=="SELL",TradeRecord.closed_at.is_not(None)).all()
     realised=0.0
     for row in closed:
@@ -1117,21 +1200,45 @@ def _pending_solana_fee_transaction(row, payer):
     except Exception:
         return None
 
+def _pending_evm_fee_transaction(row, payer):
+    if row.chain not in ("ethereum","bsc") or row.status!="PENDING" or not payer:
+        return None
+    try:
+        fee_atomic=int((Decimal(row.fee_amount)*Decimal(10)**int(row.decimals)).to_integral_value(rounding=ROUND_DOWN))
+        if fee_atomic<=0:
+            return None
+        return evm_engine.build_fee_transfer_transaction(row.chain,fee_atomic,row.receiving_wallet,row.token_contract,payer)
+    except Exception:
+        return None
+
 def _fee_row_with_transaction(row, payer=None):
     payload=_platform_fee_row_payload(row)
     payload["fee_lamports"]=None
+    payload["fee_atomic"]=None
     payload["fee_transaction"]=None
     if row.chain=="solana":
         try:
             payload["fee_lamports"]=int((Decimal(row.fee_amount)*Decimal(10)**int(row.decimals)).to_integral_value(rounding=ROUND_DOWN))
         except Exception:
             payload["fee_lamports"]=None
+    elif row.chain in ("ethereum","bsc"):
+        try:
+            payload["fee_atomic"]=int((Decimal(row.fee_amount)*Decimal(10)**int(row.decimals)).to_integral_value(rounding=ROUND_DOWN))
+        except Exception:
+            payload["fee_atomic"]=None
     if row.status=="PENDING":
-        tx=_pending_solana_fee_transaction(row,payer)
-        payload["fee_transaction"]=tx
-        if tx is None:
-            payload["fee_transaction_error"]="Fee payment transaction could not be prepared. Refresh fees or contact support; no fee is marked collected until it is verified on-chain."
-        payload["collection"]="Sign the separate 1% platform fee transaction in Phantom to send the confirmed fee to the configured HUNTX fee wallet."
+        if row.chain=="solana":
+            tx=_pending_solana_fee_transaction(row,payer)
+            payload["fee_transaction"]=tx
+            if tx is None:
+                payload["fee_transaction_error"]="Fee payment transaction could not be prepared. Refresh fees or contact support; no fee is marked collected until it is verified on-chain."
+            payload["collection"]="Sign the separate 1% platform fee transaction in Phantom to send the confirmed fee to the configured HUNTX fee wallet."
+        elif row.chain in ("ethereum","bsc"):
+            tx=_pending_evm_fee_transaction(row,payer)
+            payload["fee_transaction"]=tx
+            if tx is None:
+                payload["fee_transaction_error"]="Fee payment transaction could not be prepared. Refresh fees or contact support; no fee is marked collected until it is verified on-chain."
+            payload["collection"]="Sign the separate 1% platform fee transfer in your EVM wallet to send the confirmed fee to the configured HUNTX fee wallet."
     return payload
 
 def _get_or_create_pending_fee(db, user_id, trade_id, trade_tx_id, chain, side, source, amount_usd, fee_amount, fee_usd, config):
@@ -1150,8 +1257,8 @@ def _get_or_create_pending_fee(db, user_id, trade_id, trade_tx_id, chain, side, 
     db.flush()
     return row
 
-def _manual_fee_for_trade(db, user_id, trade_id, wallet=None):
-    row=db.query(PlatformFee).filter_by(user_id=user_id,trade_id=str(trade_id),source="MANUAL_PHANTOM").order_by(PlatformFee.id.desc()).first()
+def _manual_fee_for_trade(db, user_id, trade_id, wallet=None, source="MANUAL_PHANTOM"):
+    row=db.query(PlatformFee).filter_by(user_id=user_id,trade_id=str(trade_id),source=source).order_by(PlatformFee.id.desc()).first()
     return _fee_row_with_transaction(row,wallet) if row else None
 
 def _fee_configs_by_chain():
@@ -1287,7 +1394,7 @@ def collect_manual_platform_fee(payload:dict=Body(...), identity:dict=Depends(cu
         return {"ok":True,"already_collected":False,"verified_received_lamports":received,"platform_fee":_fee_row_with_transaction(row)}
 
 @app.post("/me/fees/evm/collect")
-def collect_evm_platform_fee(payload:dict=Body(...), identity:dict=Depends(current_user)):
+def collect_evm_platform_fee(payload:dict=Body(...), identity:dict=Depends(evm_trade_identity)):
     try:
         chain=normalize_chain(payload.get("chain"))
     except ValueError as exc:
@@ -1298,38 +1405,71 @@ def collect_evm_platform_fee(payload:dict=Body(...), identity:dict=Depends(curre
     if side not in ("BUY","SELL"):
         raise HTTPException(400,"Side must be BUY or SELL.")
     config=_require_fee_chain(chain)
-    trade_id=str(payload.get("trade_id") or "").strip()
     trade_tx_id=str(payload.get("trade_tx_id") or "").strip()
     fee_tx_hash=str(payload.get("fee_tx_hash") or "").strip()
-    if not trade_id or not trade_tx_id:
-        raise HTTPException(400,"trade_id and the confirmed trade transaction hash are required.")
-    try:
-        executed_amount=Decimal(str(payload.get("executed_amount")))
-        if not executed_amount.is_finite() or executed_amount<=0:
-            raise ValueError()
-    except Exception:
-        raise HTTPException(400,"executed_amount must be the actual confirmed BUY amount or SELL proceeds in the configured fee currency.")
-    try:
-        fee_amount=calculate_fee_amount(executed_amount,chain)
-    except (FeeError,ValueError) as exc:
-        raise HTTPException(503 if isinstance(exc,FeeNotConfigured) else 400,str(exc))
-    fee_atomic=int((fee_amount*Decimal(10)**int(config["decimals"])).to_integral_value(rounding=ROUND_DOWN))
-    if fee_atomic<=0:
-        raise HTTPException(400,"The executed amount is below the minimum fee unit.")
-    price_usd=None
-    if payload.get("price_usd") is not None:
-        try:
-            price=Decimal(str(payload.get("price_usd")))
-            if not price.is_finite() or price<=0: raise ValueError()
-            price_usd=price
-        except Exception:
-            raise HTTPException(400,"price_usd must be a positive number when supplied.")
-    fee_usd=calculate_fee_usd(fee_amount,price_usd) if price_usd is not None else None
-    amount_usd=float(executed_amount*price_usd) if price_usd is not None else None
+    if not trade_tx_id:
+        raise HTTPException(400,"The confirmed trade transaction hash is required.")
+    if not fee_tx_hash or not evm_engine.is_tx_hash(fee_tx_hash):
+        raise HTTPException(400,"A valid 0x-prefixed 32-byte fee transaction hash is required.")
+    if fee_tx_hash.lower()==trade_tx_id.lower():
+        raise HTTPException(400,"The fee transaction must be separate from the trade transaction.")
     with Session(engine) as db:
         existing=db.query(PlatformFee).filter_by(chain=chain,trade_tx_id=trade_tx_id,side=side).first()
         if existing:
+            if existing.source=="EVM_BUYER_WALLET":
+                if existing.user_id!=identity["id"]:
+                    raise HTTPException(403,"You cannot collect another account's platform fee.")
+                if existing.status=="COLLECTED":
+                    return {"ok":True,"already_recorded":True,"platform_fee":_platform_fee_row_payload(existing)}
+                expected_atomic=int((Decimal(existing.fee_amount)*Decimal(10)**int(existing.decimals)).to_integral_value(rounding=ROUND_DOWN))
+                if expected_atomic<=0:
+                    raise HTTPException(409,"This trade has no positive platform fee to collect.")
+                try:
+                    verified=verify_evm_fee_transfer(chain,fee_tx_hash,expected_atomic)
+                except FeeNotConfigured as exc:
+                    raise HTTPException(503,str(exc))
+                except (FeeVerificationError,ValueError) as exc:
+                    existing.error=str(exc)[:500]
+                    db.commit()
+                    raise HTTPException(409,str(exc))
+                duplicate_tx=db.query(PlatformFee).filter(PlatformFee.chain==chain,PlatformFee.fee_tx_id==fee_tx_hash,PlatformFee.id!=existing.id).first()
+                if duplicate_tx:
+                    raise HTTPException(409,"This fee transaction is already recorded for another trade.")
+                existing.status="COLLECTED"
+                existing.onchain_verified=True
+                existing.fee_tx_id=fee_tx_hash
+                existing.collected_at=datetime.now(timezone.utc)
+                existing.error=None
+                db.commit()
+                db.refresh(existing)
+                return {"ok":True,"already_recorded":False,"verified":verified,"platform_fee":_platform_fee_row_payload(existing)}
             return {"ok":True,"already_recorded":True,"platform_fee":_platform_fee_row_payload(existing)}
+        trade_id=str(payload.get("trade_id") or "").strip()
+        if not trade_id:
+            raise HTTPException(400,"trade_id and the confirmed trade transaction hash are required.")
+        try:
+            executed_amount=Decimal(str(payload.get("executed_amount")))
+            if not executed_amount.is_finite() or executed_amount<=0:
+                raise ValueError()
+        except Exception:
+            raise HTTPException(400,"executed_amount must be the actual confirmed BUY amount or SELL proceeds in the configured fee currency.")
+        try:
+            fee_amount=calculate_fee_amount(executed_amount,chain)
+        except (FeeError,ValueError) as exc:
+            raise HTTPException(503 if isinstance(exc,FeeNotConfigured) else 400,str(exc))
+        fee_atomic=int((fee_amount*Decimal(10)**int(config["decimals"])).to_integral_value(rounding=ROUND_DOWN))
+        if fee_atomic<=0:
+            raise HTTPException(400,"The executed amount is below the minimum fee unit.")
+        price_usd=None
+        if payload.get("price_usd") is not None:
+            try:
+                price=Decimal(str(payload.get("price_usd")))
+                if not price.is_finite() or price<=0: raise ValueError()
+                price_usd=price
+            except Exception:
+                raise HTTPException(400,"price_usd must be a positive number when supplied.")
+        fee_usd=calculate_fee_usd(fee_amount,price_usd) if price_usd is not None else None
+        amount_usd=float(executed_amount*price_usd) if price_usd is not None else None
     try:
         verified=verify_evm_fee_transfer(chain,fee_tx_hash,fee_atomic)
     except FeeNotConfigured as exc:
@@ -1362,6 +1502,390 @@ def collect_evm_platform_fee(payload:dict=Body(...), identity:dict=Depends(curre
             raise HTTPException(409,"Platform fee could not be recorded; it may already exist.")
         db.refresh(row)
         return {"ok":True,"already_recorded":False,"verified":verified,"platform_fee":_platform_fee_row_payload(row)}
+
+@app.get("/trading/evm/status")
+def evm_trading_status():
+    chains={chain:evm_engine.get_evm_trade_status(chain) for chain in evm_engine.EVM_CHAIN_KEYS}
+    return {
+        "ok":True,
+        "chains":chains,
+        "wallet_authorization":"Every Ethereum and BNB Chain transaction is signed and broadcast only by the buyer's own EVM wallet (EIP-1193). HUNTX never receives a private key or seed phrase. The backend verifies the confirmed receipt, sender wallet, transaction target, calldata, value and token transfer logs before it records a trade or calculates the 1% fee.",
+        "router":"0x AllowanceHolder Swap API v2",
+        "trade_page":"/evm-trade.html",
+        "fee_rule":"1% of the actual confirmed BUY amount or SELL proceeds. Failed, reverted or cancelled transactions are never charged. Each trade is charged once.",
+        "notice":"A chain reports NOT_CONFIGURED until its owner-supplied fee wallet, RPC URL and the 0x quote API key are valid. No trade or fee is faked when configuration is missing.",
+    }
+
+@app.get("/evm-trade.html", include_in_schema=False)
+def evm_trade_page():
+    page_path=Path(__file__).with_name("evm_trade.html")
+    if not page_path.exists():
+        raise HTTPException(404,"EVM trade page is not available in this deployment.")
+    return HTMLResponse(page_path.read_text(encoding="utf-8"),headers={"Cache-Control":"no-store"})
+
+@app.post("/me/trading/evm/handoff")
+def create_evm_trade_handoff(identity:dict=Depends(current_user)):
+    with Session(engine) as db:
+        _premium_user(db,identity["id"])
+        code=secrets.token_urlsafe(32)
+        expires=datetime.now(timezone.utc)+timedelta(minutes=5)
+        row=EvmWalletSession(user_id=identity["id"],code_hash=hashlib.sha256(code.encode()).hexdigest(),expires_at=expires)
+        db.add(row)
+        db.commit()
+    return {"ok":True,"code":code,"expires_at":expires.isoformat(),"trade_page_path":"/evm-trade.html",
+            "notice":"Open the HUNTX EVM trade page in your own wallet browser. The handoff code is single-use and expires in 5 minutes."}
+
+@app.post("/trading/evm/handoff/exchange")
+def exchange_evm_trade_handoff(payload:dict=Body(...)):
+    code=str(payload.get("code") or "").strip()
+    if len(code)<20 or len(code)>200:
+        raise HTTPException(400,"A valid handoff code is required.")
+    digest=hashlib.sha256(code.encode()).hexdigest()
+    now=datetime.now(timezone.utc)
+    with Session(engine) as db:
+        row=db.query(EvmWalletSession).filter_by(code_hash=digest).with_for_update().first()
+        if not row:
+            raise HTTPException(404,"This EVM trade handoff is unknown. Start again from the HUNTX app.")
+        expires=row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=timezone.utc)
+        if expires<=now:
+            raise HTTPException(410,"This EVM trade handoff has expired. Start again from the HUNTX app.")
+        if row.session_hash:
+            raise HTTPException(409,"This EVM trade handoff was already used. Start again from the HUNTX app.")
+        token=secrets.token_urlsafe(32)
+        row.session_hash=hashlib.sha256(token.encode()).hexdigest()
+        row.session_expires_at=now+timedelta(minutes=30)
+        db.commit()
+        return {"ok":True,"session_token":token,"expires_at":row.session_expires_at.isoformat()}
+
+def _evm_platform_fee_preview(chain, side, native_atomic, native_price_usd, wallet, fee_config, slippage_bps):
+    if int(native_atomic)<=0:
+        raise HTTPException(400,"Trade amount is below the minimum platform fee unit.")
+    try:
+        basis_amount,basis_price,conversion=evm_engine.fee_currency_basis_from_native(chain,native_atomic,wallet,fee_config,slippage_bps,native_price_usd)
+    except (EvmNotConfigured,FeeNotConfigured) as exc:
+        raise HTTPException(503,str(exc))
+    except Exception as exc:
+        raise HTTPException(502,"Could not price the 1% platform fee: "+str(exc)[:160])
+    preview=fee_preview(chain,side,basis_amount,basis_price,estimated=True)
+    preview["receiving_wallet"]=fee_config["receiving_wallet"]
+    preview["configured"]=True
+    preview["status"]="CONFIGURED"
+    preview["fee_currency_basis_amount"]=format(basis_amount,"f")
+    preview["calculation_basis"]="1% of the actual confirmed "+("BUY amount" if side=="BUY" else "SELL proceeds")+" in "+str(fee_config["currency"])+", excluding network gas; the final amount is fixed on-chain confirmation"
+    if conversion.get("converted"):
+        preview["conversion"]=conversion
+    return preview,conversion
+
+@app.post("/me/trading/evm/order")
+def create_evm_trading_order(payload:dict=Body(...), identity:dict=Depends(evm_trade_identity)):
+    try:
+        chain=evm_engine.evm_chain(payload.get("chain"))
+    except ValueError as exc:
+        raise HTTPException(400,str(exc))
+    execution=evm_engine.get_evm_trade_status(chain)
+    fee_config=_require_fee_chain(chain)
+    if not execution["configured"]:
+        raise HTTPException(503,"EVM trade execution for "+chain+" is NOT CONFIGURED"+(": "+execution["reason"] if execution.get("reason") else "."))
+    wallet=str(payload.get("wallet_address") or "").strip()
+    token=str(payload.get("token_address") or "").strip()
+    if not evm_engine.is_address(wallet):
+        raise HTTPException(400,"Connect a valid Ethereum or BNB Chain wallet address.")
+    if not evm_engine.is_address(token):
+        raise HTTPException(400,"Enter a valid ERC-20 or BEP-20 token contract address.")
+    chain_flags=evm_engine.chain_config(chain)
+    if token.lower() in (evm_engine.NATIVE_PSEUDO.lower(),chain_flags["wrapped_native"].lower()):
+        raise HTTPException(400,"Choose a token contract other than the native or wrapped native asset.")
+    side=str(payload.get("side") or "BUY").upper()
+    if side not in ("BUY","SELL"):
+        raise HTTPException(400,"Side must be BUY or SELL.")
+    try:
+        slippage=evm_engine.slippage_bps(payload.get("slippage_bps"))
+    except ValueError as exc:
+        raise HTTPException(400,str(exc))
+    with Session(engine) as db:
+        _premium_user(db,identity["id"])
+    buy_amount=None
+    if side=="BUY":
+        try:
+            buy_amount=Decimal(str(payload.get("amount_usd")))
+        except (InvalidOperation,TypeError):
+            raise HTTPException(400,"Enter a valid USD buy amount.")
+        if not buy_amount.is_finite() or buy_amount<=0:
+            raise HTTPException(400,"Buy amount must be positive.")
+        with Session(engine) as db:
+            _,guard=_risk_guard(db,identity["id"],float(buy_amount))
+            if not guard["allowed"]:
+                raise HTTPException(409,{"message":"Trade blocked by your risk settings.","risk":guard})
+    try:
+        if not evm_engine.has_code(chain,token):
+            raise HTTPException(400,"No ERC-20 or BEP-20 token contract exists at this address on "+execution["name"]+".")
+        decimals=evm_engine.erc20_decimals(chain,token)
+    except HTTPException:
+        raise
+    except EvmNotConfigured as exc:
+        raise HTTPException(503,str(exc))
+    except Exception as exc:
+        raise HTTPException(502,"Could not verify the token contract on-chain: "+str(exc)[:160])
+    try:
+        native_price=evm_engine.fetch_native_usd_price(chain)
+    except Exception as exc:
+        raise HTTPException(502,"Could not verify live "+execution["native_currency"]+"/USD price: "+str(exc)[:160])
+    metadata=evm_engine.fetch_token_metadata(chain,token)
+    symbol=str(metadata.get("symbol") or "TOKEN")[:40]
+    name=str(metadata.get("name") or symbol)[:120]
+    logo=metadata.get("logo")
+    pool=metadata.get("pool_address")
+    if side=="BUY":
+        amount=buy_amount
+        native_atomic=int((amount/Decimal(str(native_price))*Decimal(10**18)).to_integral_value(rounding=ROUND_DOWN))
+        if native_atomic<=0:
+            raise HTTPException(400,"Buy amount is below the minimum transaction size.")
+        amount_usd=float(amount)
+        token_amount_atomic="0"
+        sell_token,buy_token,sell_amount=evm_engine.NATIVE_PSEUDO,token,str(native_atomic)
+    else:
+        try:
+            token_amount=Decimal(str(payload.get("token_amount")))
+        except (InvalidOperation,TypeError):
+            raise HTTPException(400,"Enter a valid token amount to sell.")
+        if not token_amount.is_finite() or token_amount<=0:
+            raise HTTPException(400,"Token amount must be positive.")
+        token_atomic=int((token_amount*(Decimal(10)**decimals)).to_integral_value(rounding=ROUND_DOWN))
+        if token_atomic<=0:
+            raise HTTPException(400,"Sell amount is below token precision.")
+        try:
+            balance=evm_engine.erc20_balance_of(chain,token,wallet)
+        except Exception as exc:
+            raise HTTPException(502,"Could not verify wallet token balance: "+str(exc)[:160])
+        if token_atomic>balance:
+            raise HTTPException(400,"The connected wallet does not hold enough of this token.")
+        token_amount_atomic=str(token_atomic)
+        amount_usd=0.0
+        native_atomic=0
+        sell_token,buy_token,sell_amount=token,evm_engine.NATIVE_PSEUDO,str(token_atomic)
+    try:
+        quote=evm_engine.get_swap_quote(chain,sell_token,buy_token,sell_amount,wallet,slippage)
+    except EvmNotConfigured as exc:
+        raise HTTPException(503,str(exc))
+    except Exception as exc:
+        raise HTTPException(409,"No executable 0x swap route is available for this token right now: "+str(exc)[:180])
+    quote_tx=quote["transaction"]
+    quote_value=evm_engine.to_int(quote_tx.get("value"),0)
+    if side=="BUY":
+        if int(quote["sell_amount"])!=native_atomic or quote_value!=native_atomic:
+            raise HTTPException(409,"The 0x quote transaction does not match the requested buy amount.")
+    else:
+        if int(quote["sell_amount"])!=int(token_amount_atomic) or quote_value!=0:
+            raise HTTPException(409,"The 0x quote transaction does not match the requested sell amount.")
+    if side=="SELL" and quote.get("allowance_issue"):
+        spender=quote["allowance_issue"].get("spender")
+        if not evm_engine.is_address(spender):
+            raise HTTPException(502,"The 0x quote returned an invalid token allowance target.")
+        approval_tx=evm_engine.build_approval_transaction(chain,token,spender,int(token_amount_atomic),wallet)
+        preview,_=_evm_platform_fee_preview(chain,"SELL",int(quote["buy_amount"]),native_price,wallet,fee_config,slippage)
+        return {"ok":True,"status":"APPROVAL_REQUIRED","chain":chain,"chain_id":evm_engine.chain_config(chain)["chain_id"],
+            "wallet_address":wallet,"token_address":token,"token_symbol":symbol,"token_name":name,"token_decimals":decimals,
+            "side":"SELL","native_currency":execution["native_currency"],"native_price_usd":native_price,
+            "approval_transaction":approval_tx,
+            "approval":{"token_address":token,"spender":spender,"amount_atomic":str(token_amount_atomic),
+                "notice":"Approve exactly this token amount in your own wallet, wait for the approval transaction to be confirmed, then request a fresh SELL order."},
+            "platform_fee":preview,
+            "platform_fee_notice":"A 1% HUNTX platform fee applies to this confirmed trade. No swap transaction is ready until the buyer wallet approves this exact token amount."}
+    if side=="BUY":
+        preview,_=_evm_platform_fee_preview(chain,"BUY",native_atomic,native_price,wallet,fee_config,slippage)
+        estimated_native_out=int(quote["buy_amount"])
+    else:
+        estimated_native_out=int(quote["buy_amount"])
+        preview,_=_evm_platform_fee_preview(chain,"SELL",estimated_native_out,native_price,wallet,fee_config,slippage)
+        amount_usd=float((Decimal(estimated_native_out)/Decimal(10**18))*Decimal(str(native_price)))
+    now=datetime.now(timezone.utc)
+    expires=now+timedelta(minutes=3)
+    quote_expiration=quote.get("expiration")
+    if quote_expiration:
+        if quote_expiration.tzinfo is None: quote_expiration=quote_expiration.replace(tzinfo=timezone.utc)
+        if quote_expiration<=now+timedelta(seconds=5):
+            raise HTTPException(409,"The 0x quote has expired. Request a fresh EVM order.")
+        expires=min(expires,quote_expiration)
+    order_id=str(uuid.uuid4())
+    with Session(engine) as db:
+        _premium_user(db,identity["id"])
+        if side=="BUY":
+            _,guard=_risk_guard(db,identity["id"],amount_usd)
+            if not guard["allowed"]:
+                raise HTTPException(409,{"message":"Trade blocked by your risk settings.","risk":guard})
+        order=EvmTradeOrder(order_id=order_id,user_id=identity["id"],chain=chain,wallet_address=wallet,token_address=token,
+            side=side,amount_usd=amount_usd,native_amount_atomic=str(native_atomic),token_amount_atomic=str(token_amount_atomic),
+            token_decimals=decimals,native_price_usd=native_price,symbol=symbol,name=name,logo=logo,pool_address=pool,
+            router=quote["router"],quote_to=quote_tx["to"],quote_data=quote_tx["data"],quote_value=str(quote_value),
+            quote_sell_amount=quote["sell_amount"],quote_min_buy_amount=quote["min_buy_amount"],quote_buy_amount=quote["buy_amount"],
+            quote_expiration=quote_expiration,slippage_bps=slippage,status="ORDERED",expires_at=expires)
+        db.add(order)
+        db.commit()
+    return {"ok":True,"order_id":order_id,"status":"ORDERED","expires_at":expires.isoformat(),"chain":chain,
+        "chain_id":evm_engine.chain_config(chain)["chain_id"],"router":quote["router"],"wallet_address":wallet,
+        "token_address":token,"side":side,"token_symbol":symbol,"token_name":name,"token_logo":logo,
+        "token_decimals":decimals,"native_currency":execution["native_currency"],"native_price_usd":native_price,
+        "amount_usd":amount_usd,"token_amount_atomic":str(token_amount_atomic),"native_amount_atomic":str(native_atomic),
+        "quote":{"sell_token":sell_token,"buy_token":buy_token,"sell_amount":quote["sell_amount"],
+            "buy_amount":quote["buy_amount"],"min_buy_amount":quote["min_buy_amount"],"slippage_bps":slippage,
+            "expires_at":quote_expiration.isoformat() if quote_expiration else None},
+        "swap_transaction":evm_engine.unsigned_swap_transaction(chain,quote,wallet),
+        "wallet_authorization":"Sign and send this transaction with your own EVM wallet. HUNTX never receives your private key.",
+        "platform_fee":preview,
+        "platform_fee_notice":"A 1% HUNTX platform fee applies to this confirmed trade. It is shown here before you approve the swap. The final fee is calculated from actual confirmed on-chain execution values and collected in a separate verified transfer after confirmation; network gas is separate."}
+
+@app.post("/me/trading/evm/cancel")
+def cancel_evm_trading_order(payload:dict=Body(...), identity:dict=Depends(evm_trade_identity)):
+    order_id=str(payload.get("order_id") or "").strip()
+    if not order_id:
+        raise HTTPException(400,"Order ID is required.")
+    with Session(engine) as db:
+        _premium_user(db,identity["id"])
+        order=db.query(EvmTradeOrder).filter_by(order_id=order_id,user_id=identity["id"]).with_for_update().first()
+        if not order:
+            raise HTTPException(404,"EVM trading order not found.")
+        if order.status=="ORDERED":
+            order.status="CANCELLED"
+            db.commit()
+        return {"ok":True,"order_id":order_id,"status":order.status}
+
+@app.post("/me/trading/evm/confirm")
+def confirm_evm_trading_order(payload:dict=Body(...), identity:dict=Depends(evm_trade_identity)):
+    order_id=str(payload.get("order_id") or "").strip()
+    tx_hash=str(payload.get("tx_hash") or "").strip()
+    if not order_id or not evm_engine.is_tx_hash(tx_hash):
+        raise HTTPException(400,"A valid EVM order ID and 0x-prefixed 32-byte transaction hash are required.")
+    with Session(engine) as db:
+        _premium_user(db,identity["id"])
+        order=db.query(EvmTradeOrder).filter_by(order_id=order_id,user_id=identity["id"]).first()
+        if not order:
+            raise HTTPException(404,"EVM trading order not found for this account.")
+        existing=db.query(TradeRecord).filter_by(external_id=order_id).first()
+        if existing:
+            return {"ok":True,"already_recorded":True,"trade_id":existing.id,"status":existing.status,
+                "chain":order.chain,"tx_hash":existing.tx_signature,
+                "platform_fee":_manual_fee_for_trade(db,identity["id"],existing.id,order.wallet_address,"EVM_BUYER_WALLET")}
+        if order.status!="ORDERED":
+            raise HTTPException(410,"This EVM order is not active ("+str(order.status)+").")
+        expires=order.expires_at if order.expires_at.tzinfo else order.expires_at.replace(tzinfo=timezone.utc)
+        if expires<datetime.now(timezone.utc):
+            raise HTTPException(410,"This EVM order has expired. Request a fresh order.")
+        chain=order.chain
+        _require_fee_chain(chain)
+        snapshot={"user_id":order.user_id,"wallet":order.wallet_address,"token":order.token_address,"side":order.side,
+            "token_amount_atomic":int(order.token_amount_atomic),"token_decimals":int(order.token_decimals),
+            "native_price_usd":float(order.native_price_usd),"slippage_bps":int(order.slippage_bps),
+            "symbol":order.symbol,"name":order.name,"logo":order.logo,"pool_address":order.pool_address,
+            "quote":{"to":order.quote_to,"data":order.quote_data,"value":order.quote_value,"min_buy_amount":order.quote_min_buy_amount}}
+    try:
+        trace=evm_engine.verify_confirmed_swap(chain,snapshot["quote"],snapshot["wallet"],snapshot["token"],
+            snapshot["side"],snapshot["token_amount_atomic"],snapshot["token_decimals"],tx_hash)
+    except EvmPending as exc:
+        raise HTTPException(409,str(exc))
+    except EvmAuthorizationError as exc:
+        raise HTTPException(403,str(exc))
+    except EvmNotConfigured as exc:
+        raise HTTPException(503,str(exc))
+    except EvmVerificationError as exc:
+        raise HTTPException(409,str(exc))
+    except Exception as exc:
+        raise HTTPException(502,"Could not verify the confirmed transaction: "+str(exc)[:160])
+    actual_token_atomic=int(trace["token_amount_atomic"])
+    qty=float(Decimal(actual_token_atomic)/Decimal(10)**snapshot["token_decimals"])
+    if not math.isfinite(qty) or qty<=0:
+        raise HTTPException(409,"Could not verify the executed token quantity.")
+    native_basis_atomic=int(trace["native_basis_atomic"])
+    native_basis=Decimal(native_basis_atomic)/Decimal(10**18)
+    usd_value=float(native_basis*Decimal(str(snapshot["native_price_usd"])))
+    if not math.isfinite(usd_value) or usd_value<=0:
+        raise HTTPException(409,"Could not verify the executed trade value.")
+    price=usd_value/qty
+    try:
+        fee_config=require_chain_fee_config(chain)
+        fee_basis_amount,fee_currency_price_usd,conversion=evm_engine.fee_currency_basis_from_native(
+            chain,native_basis_atomic,snapshot["wallet"],fee_config,snapshot["slippage_bps"],snapshot["native_price_usd"])
+        fee_amount=calculate_fee_amount(fee_basis_amount,chain)
+    except FeeNotConfigured as exc:
+        raise HTTPException(503,str(exc))
+    except Exception as exc:
+        raise HTTPException(502,"Could not calculate the platform fee from the configured fee currency; no trade was recorded yet. Retry confirmation: "+str(exc)[:160])
+    fee_atomic=int((fee_amount*Decimal(10)**int(fee_config["decimals"])).to_integral_value(rounding=ROUND_DOWN))
+    fee_usd=calculate_fee_usd(fee_amount,fee_currency_price_usd)
+    fee_amount_text=format(fee_amount,"f")
+    with Session(engine) as db:
+        order=db.query(EvmTradeOrder).filter_by(order_id=order_id,user_id=identity["id"]).with_for_update().first()
+        if not order:
+            raise HTTPException(404,"EVM trading order not found for this account.")
+        existing=db.query(TradeRecord).filter_by(external_id=order_id).first()
+        if existing:
+            return {"ok":True,"already_recorded":True,"trade_id":existing.id,"status":existing.status,
+                "chain":order.chain,"tx_hash":existing.tx_signature,
+                "platform_fee":_manual_fee_for_trade(db,identity["id"],existing.id,snapshot["wallet"],"EVM_BUYER_WALLET")}
+        if order.status!="ORDERED":
+            raise HTTPException(409,"EVM order intent was already processed.")
+        duplicate_trade=db.query(TradeRecord).filter(TradeRecord.chain_id==chain,TradeRecord.tx_signature==tx_hash.lower()).first()
+        duplicate_order=db.query(EvmTradeOrder).filter(EvmTradeOrder.tx_hash==tx_hash.lower(),EvmTradeOrder.id!=order.id).first()
+        if duplicate_trade or duplicate_order:
+            raise HTTPException(409,"This transaction hash is already recorded for another trade.")
+        now=datetime.now(timezone.utc)
+        if snapshot["side"]=="BUY":
+            record=TradeRecord(user_id=identity["id"],external_id=order_id,symbol=snapshot["symbol"] or "TOKEN",name=snapshot["name"],
+                logo=snapshot["logo"],chain_id=chain,token_address=snapshot["token"],pool_address=snapshot["pool_address"],
+                side="BUY",status="OPEN",entry_price=price,quantity=qty,pnl_usd=None,tx_signature=tx_hash.lower(),opened_at=now)
+        else:
+            buys=db.query(TradeRecord).filter(TradeRecord.user_id==identity["id"],TradeRecord.chain_id==chain,
+                TradeRecord.token_address==snapshot["token"],TradeRecord.side=="BUY",TradeRecord.status=="OPEN",
+                TradeRecord.quantity>0).order_by(TradeRecord.opened_at.asc()).with_for_update().all()
+            remaining=qty
+            cost=0.0
+            matched=0.0
+            for buy in buys:
+                available=float(buy.quantity or 0)
+                take=min(remaining,available)
+                if take<=0: continue
+                cost+=take*float(buy.entry_price or 0)
+                matched+=take
+                remaining-=take
+                buy.quantity=max(0.0,available-take)
+                if buy.quantity<=1e-12:
+                    buy.quantity=0.0
+                    buy.status="CLOSED"
+                    buy.closed_at=now
+                if remaining<=1e-12: break
+            pnl=(usd_value-cost*(qty/matched)) if matched>0 and remaining<=1e-12 else None
+            record=TradeRecord(user_id=identity["id"],external_id=order_id,symbol=snapshot["symbol"] or "TOKEN",name=snapshot["name"],
+                logo=snapshot["logo"],chain_id=chain,token_address=snapshot["token"],pool_address=snapshot["pool_address"],
+                side="SELL",status="CLOSED",entry_price=(cost/matched if matched>0 else None),exit_price=price,
+                quantity=qty,pnl_usd=pnl,tx_signature=tx_hash.lower(),opened_at=now,closed_at=now)
+        db.add(record)
+        db.flush()
+        platform_fee_row=None
+        if fee_atomic>0:
+            platform_fee_row=_get_or_create_pending_fee(db,identity["id"],str(record.id),tx_hash.lower(),chain,
+                snapshot["side"],"EVM_BUYER_WALLET",usd_value,fee_amount_text,fee_usd,fee_config)
+        order.status="CONFIRMED"
+        order.tx_hash=tx_hash.lower()
+        order.trade_id=record.id
+        order.confirmed_at=now
+        order.error=None
+        db.commit()
+        db.refresh(record)
+        if platform_fee_row: db.refresh(platform_fee_row)
+        response={"ok":True,"already_recorded":False,"trade_id":record.id,"side":snapshot["side"],"status":record.status,
+            "quantity":qty,"entry_price":record.entry_price,"exit_price":record.exit_price,"pnl_usd":record.pnl_usd,
+            "tx_hash":tx_hash.lower(),"chain":chain,"chain_id":evm_engine.chain_config(chain)["chain_id"],
+            "explorer_url":evm_engine.explorer_tx_url(chain,tx_hash.lower()),
+            "token_symbol":snapshot["symbol"] or "TOKEN","token_address":snapshot["token"],
+            "verified_execution":{"token_amount_atomic":trace["token_amount_atomic"],"token_decimals":snapshot["token_decimals"],
+                "native_basis_atomic":trace["native_basis_atomic"],"native_currency":trace["native_currency"],
+                "native_usd_value":usd_value,"sender":trace["sender"],"block_number":trace["block_number"],
+                "confirmations":trace["confirmations"],"token_transfer_count":trace["token_transfer_count"]},
+            "fee_conversion":conversion,
+            "platform_fee":_fee_row_with_transaction(platform_fee_row,snapshot["wallet"]) if platform_fee_row else None}
+        _send_push_to_user(identity["id"],"HUNTX · EVM trade confirmed",
+            snapshot["side"]+" "+str(snapshot["symbol"] or "TOKEN")+" · confirmed on "+evm_engine.chain_config(chain)["name"],
+            {"type":"evm_trade","chain":chain,"tx_hash":tx_hash.lower(),"token_address":snapshot["token"]})
+        return response
 
 @app.get("/me/trading/status")
 def trading_status(identity:dict=Depends(current_user)):
@@ -1765,12 +2289,16 @@ def my_trade_history(limit:int=100, identity:dict=Depends(current_user)):
         # Mark open positions to market using the highest-liquidity live DexScreener pair.
         # If market data is unavailable, return null values rather than inventing a price or P/L.
         live_prices={}
-        for mint in {r.token_address for r in rows if r.status=="OPEN" and r.side=="BUY" and r.token_address}:
+        open_keys={(str(r.chain_id or "solana").lower(),str(r.token_address)) for r in rows if r.status=="OPEN" and r.side=="BUY" and r.token_address}
+        for chain_key,token_key in open_keys:
             try:
-                pair=_dex_pair(mint)
+                if chain_key in ("ethereum","bsc"):
+                    pair=evm_engine.best_dex_pair(chain_key,token_key)
+                else:
+                    pair=_dex_pair(token_key)
                 price=float((pair or {}).get("priceUsd") or 0)
                 if math.isfinite(price) and price>0:
-                    live_prices[mint]={"price":price,"liquidity_usd":float((pair.get("liquidity") or {}).get("usd") or 0)}
+                    live_prices[(chain_key,token_key)]={"price":price,"liquidity_usd":float((pair.get("liquidity") or {}).get("usd") or 0)}
             except Exception:
                 pass
         items=[]
@@ -1781,7 +2309,7 @@ def my_trade_history(limit:int=100, identity:dict=Depends(current_user)):
             market_status="NOT_APPLICABLE"
             if r.status=="OPEN" and r.side=="BUY":
                 market_status="UNAVAILABLE"
-                quote=live_prices.get(r.token_address)
+                quote=live_prices.get((str(r.chain_id or "solana").lower(),r.token_address))
                 if quote and r.entry_price and r.entry_price>0 and r.quantity is not None:
                     current_price=quote["price"]
                     unrealised_pnl=(current_price-float(r.entry_price))*float(r.quantity)

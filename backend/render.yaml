@@ -32,6 +32,46 @@ services:
         sync: false
       - key: SOLANA_RPC_URL
         sync: false
+      - key: SOLANA_FEE_WALLET_ADDRESS
+        sync: false
+      - key: SOLANA_FEE_TOKEN_MINT
+        sync: false
+      - key: SOLANA_FEE_CURRENCY
+        sync: false
+      - key: SOLANA_FEE_DECIMALS
+        sync: false
+      - key: ETH_FEE_WALLET_ADDRESS
+        sync: false
+      - key: ETH_RPC_URL
+        sync: false
+      - key: ETH_FEE_TOKEN_ADDRESS
+        sync: false
+      - key: ETH_FEE_CURRENCY
+        sync: false
+      - key: ETH_FEE_DECIMALS
+        sync: false
+      - key: BSC_FEE_WALLET_ADDRESS
+        sync: false
+      - key: BSC_RPC_URL
+        sync: false
+      - key: BSC_FEE_TOKEN_ADDRESS
+        sync: false
+      - key: BSC_FEE_CURRENCY
+        sync: false
+      - key: BSC_FEE_DECIMALS
+        sync: false
+      - key: ZEROX_API_KEY
+        sync: false
+      - key: ZEROX_API_URL
+        value: https://api.0x.org
+      - key: EVM_MAX_SLIPPAGE_BPS
+        value: "100"
+      - key: EVM_CONFIRMATIONS
+        value: "1"
+      - key: ADMIN_USER_IDS
+        sync: false
+      - key: ADMIN_EMAILS
+        sync: false
       - key: X_BEARER_TOKEN
         sync: false
       - key: EXPO_ACCESS_TOKEN
@@ -65,6 +105,14 @@ services:
       - key: JUPITER_API_KEY
         sync: false
       - key: SOLANA_RPC_URL
+        sync: false
+      - key: SOLANA_FEE_WALLET_ADDRESS
+        sync: false
+      - key: SOLANA_FEE_TOKEN_MINT
+        sync: false
+      - key: SOLANA_FEE_CURRENCY
+        sync: false
+      - key: SOLANA_FEE_DECIMALS
         sync: false
       - key: SPIDER_WORKER_ENABLED
         value: "false"

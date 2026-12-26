@@ -122,6 +122,13 @@ class ApiSmokeTests(unittest.TestCase):
             ("GET", "/admin/fees"),
             ("POST", "/me/trading/fees/collect"),
             ("POST", "/me/fees/evm/collect"),
+            ("GET", "/trading/evm/status"),
+            ("GET", "/evm-trade.html"),
+            ("POST", "/me/trading/evm/handoff"),
+            ("POST", "/trading/evm/handoff/exchange"),
+            ("POST", "/me/trading/evm/order"),
+            ("POST", "/me/trading/evm/cancel"),
+            ("POST", "/me/trading/evm/confirm"),
         }
         self.assertTrue(expected.issubset(routes), f"Missing routes: {expected - routes}")
 
