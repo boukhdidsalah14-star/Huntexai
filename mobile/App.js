@@ -15,7 +15,8 @@ import {ExpoSpeechRecognitionModule,useSpeechRecognitionEvent} from "expo-speech
 import { Alert, AppState, Platform } from "react-native";
 import { WebView } from "react-native-webview";
 import CRAWLER_HTML from "./crawlerHtml";
-import SPIDER_HERO_HTML from "./spiderHeroHtml";
+import Home from "./Home";
+import Tools from "./Tools";
 import CandleChart from "./CandleChart";
 import BubbleMap from "./BubbleMap";
 import AutoTradingPanel from "./AutoTradingPanel";
@@ -42,12 +43,6 @@ function TokenLogo({uri,style,fallback=null}){
  return uri&&failed!==uri?<Image source={{uri}} style={style} onError={()=>setFailed(uri)}/>:fallback;
 }
 function BrandLogo(){return <View style={s.brandRow}><Image source={require("./assets/huntx-icon.png")} style={s.appMark} resizeMode="contain"/><Text style={s.logo}>HUNTX <Text style={{color:"#b8d8ff"}}>AI</Text></Text></View>;}
-
-function Spider3D(){
- return <View style={{height:230,width:"100%",overflow:"hidden",borderRadius:18,backgroundColor:"#0c0815"}}>
-  <WebView source={{html:SPIDER_HERO_HTML,baseUrl:"about:blank"}} style={{backgroundColor:"#0c0815"}} scrollEnabled={false} bounces={false} originWhitelist={["about:*","data:*"]} onShouldStartLoadWithRequest={req=>req.url==="about:blank"||req.url.startsWith("data:")}/>
- </View>;
-}
 
 function SpiderRadar({tokens=[],records=null,mode="token",height=300,status="",busy=false}){
  // The original crawler (web/spider-crawler.html) is embedded in the app bundle via crawlerHtml.js,
@@ -87,6 +82,7 @@ function CommandOrb({identity,avatar,listening,busy,speaking}){
 }
 
 const API="https://huntx-ai-api.onrender.com";
+const MORE=[["wallet","Wallets","Analysis, portfolio and device wallet"],["signals","Signals","Setups and history"],["command","AI Assistant","Jarvis, Ultron and Analyst"],["tools","Trading tools","Watchlist, journal, paper, calculator, Anti-FOMO, proof, Wallet DNA"],["twitter","X search","Public posts about tokens"],["global","Global search","Tokens and posts together"],["account","Account","Plan, security and notifications"]];
 // Stops this device receiving the signed-out account's alerts. Best effort: sign-out must work offline.
 async function unregisterPush(authToken){
  try{
@@ -271,6 +267,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  const [tradeOrderStatus,setTradeOrderStatus]=useState("CONNECT A SOLANA WALLET TO PREPARE A VERIFIED ORDER.");
  useEffect(()=>{const address=addresses?.find?.(x=>x?.solana)?.solana||addresses?.[0]?.solana||"";setWalletAddress(address)},[addresses]);
  const [activeTab,setActiveTab]=useState("home");
+ const [toolsTab,setToolsTab]=useState("watch");
  const [globalQuery,setGlobalQuery]=useState("");
  const [globalResults,setGlobalResults]=useState([]);
  const [globalStatus,setGlobalStatus]=useState("");
@@ -284,8 +281,6 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  const [crawlerStatus,setCrawlerStatus]=useState("SIGN IN ON THE ACCOUNT TAB TO START LIVE DISCOVERY");
  const [crawlerBusy,setCrawlerBusy]=useState(false);
  const autoScanRef=useRef(()=>{}),pendingScanRef=useRef(false);
- const navRef=useRef(null),navOffsets=useRef({});
- useEffect(()=>{const x=navOffsets.current[activeTab];if(x!=null)navRef.current?.scrollTo({x:Math.max(0,x-120),animated:true});},[activeTab]);
  const [marketMode,setMarketMode]=useState("gain");
  const [selectedToken,setSelectedToken]=useState(null);
  const [selectedTimeframe,setSelectedTimeframe]=useState("1h");
@@ -1104,26 +1099,19 @@ async function refreshSpiderWallet(){
  <View style={s.brandHeader}><View style={{flex:1}}><BrandLogo/><Text style={s.sub}>MULTI-CHAIN INTELLIGENCE · MOBILE</Text></View><Pressable onPress={()=>setActiveTab("command")} style={s.aiHeaderButton}><Text style={s.aiHeaderGlyph}>✦</Text><Text style={s.aiHeaderLabel}>SPIDER AI</Text></Pressable></View>
  {activeTab!=="home"&&<View style={s.pageHeader}>
   <View style={{flex:1,minWidth:0}}>
-   <Text style={s.pageKicker}>{({home:"HOME",market:"MARKET RADAR",wallet:"WALLET SEARCH",twitter:"X INTELLIGENCE",global:"GLOBAL SEARCH",signals:"PREMIUM SIGNALS",auto:"AUTOMATION",command:"FUTURE INTELLIGENCE",account:"YOUR HUNTX ACCOUNT"})[activeTab]}</Text>
-   <Text style={s.screenTitle}>{({home:"Command deck",market:"Market radar",wallet:"Wallet intelligence",twitter:"Social intelligence",global:"Search everything",signals:"Signal center",auto:"Trade workspace",command:"Spider intelligence",account:"Your command profile"})[activeTab]}</Text>
-   <Text style={s.screenSubtitle}>{({home:"Discover early. Verify evidence. Move with clarity.",market:"Live token movement across supported markets.",wallet:"Trace public wallet activity and token exposure.",twitter:"Follow public conversation and on-chain references.",global:"One search across tokens, wallets and public posts.",signals:"Evidence-led technical setups. No fabricated calls.",auto:"Your wallet. Your limits. Your approval.",command:"A conversational interface for your research.",account:"Security, access and subscription controls."})[activeTab]}</Text>
+   <Text style={s.pageKicker}>{({spider:"AI SPIDER",tools:"TOOLBOX",more:"EVERYTHING",home:"HOME",market:"MARKET RADAR",wallet:"WALLET SEARCH",twitter:"X INTELLIGENCE",global:"GLOBAL SEARCH",signals:"PREMIUM SIGNALS",auto:"AUTOMATION",command:"FUTURE INTELLIGENCE",account:"YOUR HUNTX ACCOUNT"})[activeTab]}</Text>
+   <Text style={s.screenTitle}>{({spider:"AI Spider",tools:"Trading tools",more:"More",home:"Command deck",market:"Market radar",wallet:"Wallet intelligence",twitter:"Social intelligence",global:"Search everything",signals:"Signal center",auto:"Trade workspace",command:"Spider intelligence",account:"Your command profile"})[activeTab]}</Text>
+   <Text style={s.screenSubtitle}>{({spider:"Live research across public market sources.",tools:"Plan, practise and review.",more:"Every part of HUNTX.",home:"Discover early. Verify evidence. Move with clarity.",market:"Live token movement across supported markets.",wallet:"Trace public wallet activity and token exposure.",twitter:"Follow public conversation and on-chain references.",global:"One search across tokens, wallets and public posts.",signals:"Evidence-led technical setups. No fabricated calls.",auto:"Your wallet. Your limits. Your approval.",command:"A conversational interface for your research.",account:"Security, access and subscription controls."})[activeTab]}</Text>
   </View>
   <View style={s.liveBadge}><View style={s.liveDot}/><Text style={s.liveBadgeText}>HUNTX</Text></View>
  </View>}
-{activeTab==="home"&&<><View style={s.homeWelcome}>
-  <Spider3D/>
-  <Text style={[s.homeHeroEyebrow,{marginTop:12}]}>HUNTX NEURAL NETWORK</Text>
-  <Text style={s.homeHeroTitle}>Hunt the signal.</Text>
-  <Text style={s.homeHeroCopy}>Scan the chain. Trace the evidence. Find the move before the noise.</Text>
-  <View style={{flexDirection:"row",flexWrap:"wrap",gap:8,marginTop:13}}>
-   {[["market","◉","MARKET RADAR"],["command","✦","SPIDER AI"],["wallet","◈","WALLET"],["signals","⌁","SIGNALS"]].map(([key,glyph,label])=><Pressable key={key} onPress={()=>setActiveTab(key)} style={s.quickTile}><Text style={s.quickGlyph}>{glyph}</Text><Text style={s.quickLabel}>{label}</Text></Pressable>)}
-  </View>
-  <View style={s.homeMetricRow}>
-   <View style={s.homeMetric}><Text style={s.homeMetricValue}>{crawlerTokens.length}</Text><Text style={s.homeMetricLabel}>DISCOVERED</Text></View>
-   <View style={s.homeMetric}><Text style={s.homeMetricValue}>03</Text><Text style={s.homeMetricLabel}>CHAINS</Text></View>
-   <View style={s.homeMetric}><Text style={s.homeMetricValue}>{crawlerBusy?"SCAN":crawlerTokens.length?"READY":"IDLE"}</Text><Text style={s.homeMetricLabel}>ENGINE</Text></View>
-  </View>
- </View><View style={s.hero}><Text style={s.h1}>Your on-chain radar.</Text><Text style={s.muted}>Your original HUNTX crawler traces real discovery records from live public sources. No demo activity or fabricated findings.</Text><SpiderRadar tokens={crawlerTokens} height={420} status={crawlerStatus} busy={crawlerBusy}/><Text style={s.scanStatus}>{crawlerStatus}</Text><Text style={s.h2}>AI Spider Search Engine</Text><Text style={s.muted}>Search new launches and indexed memecoins across supported chains. The crawler follows returned records and highlights evidence from public market feeds.</Text><View style={s.searchRow}><TextInput value={spiderQuery} onChangeText={setSpiderQuery} placeholder="Search ticker, token or contract" placeholderTextColor="#776e90" style={[s.input,{flex:1,minWidth:0,marginBottom:0}]}/><Pressable style={[s.scanButton,crawlerBusy&&{opacity:.55}]} disabled={crawlerBusy} onPress={()=>scanSpider()}><Text style={s.btnText}>{crawlerBusy?"…":"SCAN"}</Text></Pressable></View><Text style={s.scanStatus}>{crawlerStatus}</Text>{crawlerTokens.slice(0,12).map((t,i)=>{const key=String(t.chainId)+":"+String(t.pairAddress||"");const result=backtestResults[key];return <View key={(t.chainId||"")+":"+(t.tokenAddress||i)}><Pressable style={s.tokenRow} onPress={()=>t.url&&Linking.openURL(t.url)}><View style={s.tokenLogo}>{t.logo?<Image source={{uri:t.logo}} style={{width:34,height:34,borderRadius:17}}/>:<Text style={s.check}>✦</Text>}</View><View style={{flex:1}}><Text style={s.feature}>{t.symbol||t.name||"Unknown token"}</Text><Text style={s.mutedSmall}>{t.chainId||"Chain"} · {t.ageMinutes==null?"Age unknown":t.ageMinutes+"m old"} · {t.marketRiskLevel||"unrated"} · score {t.opportunityScore??"—"}/100</Text></View><View style={{alignItems:"flex-end"}}><Text style={{color:t.change24h==null?"#8f86a8":Number(t.change24h)>=0?"#00e6a0":"#ff6680",fontWeight:"800"}}>{t.isNew===true?"NEW":t.change24h==null?"—":(Number(t.change24h)>=0?"+":"")+Number(t.change24h).toFixed(1)+"%"}</Text><Text style={s.mutedSmall}>Liq {t.liquidityUsd?("$"+Number(t.liquidityUsd).toLocaleString()):"—"}</Text></View></Pressable><Pressable onPress={()=>runTokenBacktest(t)} style={{alignSelf:"flex-end",paddingVertical:6,paddingHorizontal:10}}><Text style={{color:"#b8d8ff",fontSize:10,fontWeight:"900"}}>{backtestBusy[key]?"TESTING…":"RUN HISTORICAL BACKTEST"}</Text></Pressable>{result&&<View style={{padding:10,backgroundColor:"#0d0916",borderRadius:10,marginBottom:8}}>{typeof result==="string"?<Text style={s.mutedSmall}>{result}</Text>:<><Text style={s.feature}>Historical {result.timeframe} · {result.strategy}</Text><Text style={s.mutedSmall}>Trades {result.trades} · Wins {result.wins} · Losses {result.losses}</Text><Text style={s.mutedSmall}>Win rate {result.winRatePct}% · Loss rate {result.lossRatePct}%</Text><Text style={s.mutedSmall}>Net {result.netReturnPct}% · Max drawdown {result.maxDrawdownPct}% · Profit factor {result.profitFactor}</Text><Text style={s.mutedSmall}>{result.disclaimer}</Text></>}</View>}</View>})}{!crawlerTokens.length&&!crawlerBusy&&<Text style={s.mutedSmall}>No tokens returned yet. Retry the scan.</Text>}<Text style={s.mutedSmall}>Public discovery feed only. Token listings are not safety certification or investment advice.</Text></View>
+{activeTab==="home"&&<Home token={authToken} paid={paid} trial={trial} daysLeft={daysLeft} tokens={crawlerTokens} signals={liveSignals} status={crawlerStatus} busy={crawlerBusy}
+  go={key=>{const [tab,sub]=key.split(":");if(sub)setToolsTab(sub);setSelectedToken(null);setActiveTab(tab)}}
+  openToken={t=>{setSelectedToken(t);setActiveTab("market")}}
+  crawler={<View style={{marginBottom:6}}><SpiderRadar tokens={crawlerTokens} height={260} status={crawlerStatus} busy={crawlerBusy}/></View>}/>}
+{activeTab==="tools"&&<Tools key={toolsTab} initial={toolsTab} token={authToken} paid={paid} tokens={crawlerTokens}/>}
+{activeTab==="more"&&<View>{MORE.map(([key,label,note])=><Pressable key={key} onPress={()=>setActiveTab(key)} style={s.moreRow}><View style={{flex:1}}><Text style={s.moreTitle}>{label}</Text><Text style={s.mutedSmall}>{note}</Text></View><Text style={s.moreArrow}>›</Text></Pressable>)}</View>}
+{activeTab==="spider"&&<><View style={s.hero}><Text style={s.h1}>Your on-chain radar.</Text><Text style={s.muted}>Your original HUNTX crawler traces real discovery records from live public sources. No demo activity or fabricated findings.</Text><SpiderRadar tokens={crawlerTokens} height={420} status={crawlerStatus} busy={crawlerBusy}/><Text style={s.scanStatus}>{crawlerStatus}</Text><Text style={s.h2}>AI Spider Search Engine</Text><Text style={s.muted}>Search new launches and indexed memecoins across supported chains. The crawler follows returned records and highlights evidence from public market feeds.</Text><View style={s.searchRow}><TextInput value={spiderQuery} onChangeText={setSpiderQuery} placeholder="Search ticker, token or contract" placeholderTextColor="#776e90" style={[s.input,{flex:1,minWidth:0,marginBottom:0}]}/><Pressable style={[s.scanButton,crawlerBusy&&{opacity:.55}]} disabled={crawlerBusy} onPress={()=>scanSpider()}><Text style={s.btnText}>{crawlerBusy?"…":"SCAN"}</Text></Pressable></View><Text style={s.scanStatus}>{crawlerStatus}</Text>{crawlerTokens.slice(0,12).map((t,i)=>{const key=String(t.chainId)+":"+String(t.pairAddress||"");const result=backtestResults[key];return <View key={(t.chainId||"")+":"+(t.tokenAddress||i)}><Pressable style={s.tokenRow} onPress={()=>t.url&&Linking.openURL(t.url)}><View style={s.tokenLogo}>{t.logo?<Image source={{uri:t.logo}} style={{width:34,height:34,borderRadius:17}}/>:<Text style={s.check}>✦</Text>}</View><View style={{flex:1}}><Text style={s.feature}>{t.symbol||t.name||"Unknown token"}</Text><Text style={s.mutedSmall}>{t.chainId||"Chain"} · {t.ageMinutes==null?"Age unknown":t.ageMinutes+"m old"} · {t.marketRiskLevel||"unrated"} · score {t.opportunityScore??"—"}/100</Text></View><View style={{alignItems:"flex-end"}}><Text style={{color:t.change24h==null?"#8f86a8":Number(t.change24h)>=0?"#00e6a0":"#ff6680",fontWeight:"800"}}>{t.isNew===true?"NEW":t.change24h==null?"—":(Number(t.change24h)>=0?"+":"")+Number(t.change24h).toFixed(1)+"%"}</Text><Text style={s.mutedSmall}>Liq {t.liquidityUsd?("$"+Number(t.liquidityUsd).toLocaleString()):"—"}</Text></View></Pressable><Pressable onPress={()=>runTokenBacktest(t)} style={{alignSelf:"flex-end",paddingVertical:6,paddingHorizontal:10}}><Text style={{color:"#b8d8ff",fontSize:10,fontWeight:"900"}}>{backtestBusy[key]?"TESTING…":"RUN HISTORICAL BACKTEST"}</Text></Pressable>{result&&<View style={{padding:10,backgroundColor:"#0d0916",borderRadius:10,marginBottom:8}}>{typeof result==="string"?<Text style={s.mutedSmall}>{result}</Text>:<><Text style={s.feature}>Historical {result.timeframe} · {result.strategy}</Text><Text style={s.mutedSmall}>Trades {result.trades} · Wins {result.wins} · Losses {result.losses}</Text><Text style={s.mutedSmall}>Win rate {result.winRatePct}% · Loss rate {result.lossRatePct}%</Text><Text style={s.mutedSmall}>Net {result.netReturnPct}% · Max drawdown {result.maxDrawdownPct}% · Profit factor {result.profitFactor}</Text><Text style={s.mutedSmall}>{result.disclaimer}</Text></>}</View>}</View>})}{!crawlerTokens.length&&!crawlerBusy&&<Text style={s.mutedSmall}>No tokens returned yet. Retry the scan.</Text>}<Text style={s.mutedSmall}>Public discovery feed only. Token listings are not safety certification or investment advice.</Text></View>
 
 </>}
 {activeTab==="market"&&<><View style={s.hero}>
@@ -1432,13 +1420,11 @@ async function refreshSpiderWallet(){
    <WebView key={reauth?"reauth":"session"} incognito={reauth} source={{uri:authUrl}} javaScriptEnabled domStorageEnabled sharedCookiesEnabled={!reauth} thirdPartyCookiesEnabled originWhitelist={["*"]} onMessage={handleAuthMessage} />
   </SafeAreaView>
  </Modal>
- <ScrollView ref={navRef} horizontal showsHorizontalScrollIndicator={false} style={s.bottomNav} contentContainerStyle={s.bottomNavContent}>
-  {[
-   {key:"home",label:"HOME",glyph:"⌂"},{key:"market",label:"MARKET",glyph:"◉"},{key:"wallet",label:"WALLET",glyph:"◈"},{key:"twitter",label:"X",glyph:"𝕏"},{key:"global",label:"GLOBAL",glyph:"⌕"},{key:"signals",label:"SIGNALS",glyph:"⌁"},{key:"auto",label:"AUTO",glyph:"⚡"},{key:"command",label:"SPIDER AI",glyph:"✦"},{key:"account",label:"ACCOUNT",glyph:"◎"}
-  ].map(tab=><Pressable key={tab.key} onLayout={e=>{navOffsets.current[tab.key]=e.nativeEvent.layout.x}} onPress={()=>{setActiveTab(tab.key);if(tab.key!=="market")setSelectedToken(null)}} style={[s.navItem,activeTab===tab.key&&s.navItemActive]}>
-   <Text style={[s.navGlyph,activeTab===tab.key&&s.navTextActive]}>{tab.glyph}</Text><Text numberOfLines={1} adjustsFontSizeToFit style={[s.navLabel,activeTab===tab.key&&s.navTextActive]}>{tab.label}</Text>
-  </Pressable>)}
- </ScrollView></SafeAreaView>
+ <View style={s.bottomNav}>
+  {[["home","Home","⌂"],["market","Market","◉"],["spider","Spider","✦"],["auto","Trade","⚡"],["more","More","≡"]].map(([key,label,glyph])=>{const on=activeTab===key||(key==="more"&&!["home","market","spider","auto"].includes(activeTab));return <Pressable key={key} accessibilityRole="tab" accessibilityState={{selected:on}} onPress={()=>{setActiveTab(key);if(key!=="market")setSelectedToken(null)}} style={[s.navItem,on&&s.navItemActive]}>
+   <Text style={[s.navGlyph,on&&s.navTextActive]}>{glyph}</Text><Text style={[s.navLabel,on&&s.navTextActive]}>{label}</Text>
+  </Pressable>})}
+ </View></SafeAreaView>
 }
 
 class StartupErrorBoundary extends React.Component {
@@ -1548,7 +1534,7 @@ const s=StyleSheet.create({
  subTabText:{color:"#9a90b4",fontSize:10,fontWeight:"900",letterSpacing:.5,textAlign:"center"},
  subTabTextActive:{color:"#f1ecff"},
  pageKicker:{color:"#9AEAFF",fontSize:9,fontWeight:"900",letterSpacing:2,marginTop:8,marginBottom:10},
- navTextActive:{color:"#9AEAFF"},
+ navTextActive:{color:"#7cc8ff"},
  statusEyebrow:{color:"#9a90b4",fontSize:9,fontWeight:"900",letterSpacing:1.5},
  statusTitle:{color:"#9aeaff",fontSize:18,fontWeight:"900",marginTop:7,marginBottom:7},
  brandRow:{flexDirection:"row",alignItems:"center",gap:12,marginBottom:4},
@@ -1562,7 +1548,7 @@ const s=StyleSheet.create({
  walletStats:{width:"100%",minWidth:0,flexDirection:"row",gap:6,marginTop:14},
  walletStatValue:{color:"#dffaff",fontSize:18,fontWeight:"900"},
  tokenLogo:{width:38,height:38,borderRadius:19,backgroundColor:"#1c1430",alignItems:"center",justifyContent:"center"},
- mutedSmall:{color:"#8f86a8",fontSize:10,marginTop:3},
+ mutedSmall:{color:"#a5a1c2",fontSize:12,lineHeight:17,marginTop:3},
  feature:{color:"#e8f1fa",fontWeight:"600",flex:1},
  status:{color:"#6c91a9",fontSize:9,fontWeight:"800"},
  foot:{color:"#637b91",fontSize:11,lineHeight:17,marginTop:20},
@@ -1577,23 +1563,26 @@ const s=StyleSheet.create({
  liveBadge:{flexDirection:"row",alignItems:"center",gap:6,paddingHorizontal:10,paddingVertical:8,borderRadius:20,backgroundColor:"#101d28",borderWidth:1,borderColor:"#254b5b"},
  liveDot:{width:6,height:6,borderRadius:4,backgroundColor:"#64e6d2"},
  liveBadgeText:{color:"#a9e9f5",fontSize:8,fontWeight:"900",letterSpacing:1},
- root:{flex:1,width:"100%",backgroundColor:"#07050d",overflow:"hidden"},
- bottomNav:{height:70,flexGrow:0,backgroundColor:"#0c0913",borderTopWidth:1,borderTopColor:"#30204b",paddingTop:8,paddingBottom:Platform.OS==="ios"?19:8},
- navItem:{width:64,minWidth:64,height:50,alignItems:"center",justifyContent:"center",gap:4,borderRadius:15,marginHorizontal:1},
- navItemActive:{backgroundColor:"#24163c",borderWidth:1,borderColor:"#9b72ff"},
- navGlyph:{color:"#746d87",fontSize:18,fontWeight:"900"},
- navLabel:{color:"#8f879f",fontSize:8,fontWeight:"900",letterSpacing:.25},
+ moreRow:{flexDirection:"row",alignItems:"center",padding:16,marginBottom:10,borderRadius:18,backgroundColor:"#0f0d1d",borderWidth:1,borderColor:"#28234a"},
+ moreTitle:{color:"#f4f3ff",fontSize:16,fontWeight:"700"},
+ moreArrow:{color:"#7cc8ff",fontSize:22},
+ root:{flex:1,width:"100%",backgroundColor:"#070611",overflow:"hidden"},
+ bottomNav:{flexDirection:"row",gap:4,paddingHorizontal:8,paddingTop:8,paddingBottom:Platform.OS==="ios"?20:10,backgroundColor:"#0b0917",borderTopWidth:1,borderTopColor:"#28234a"},
+ navItem:{flex:1,height:52,alignItems:"center",justifyContent:"center",gap:3,borderRadius:16},
+ navItemActive:{backgroundColor:"#211a46"},
+ navGlyph:{color:"#726e90",fontSize:19,fontWeight:"700"},
+ navLabel:{color:"#726e90",fontSize:11,fontWeight:"600"},
  statusPanel:{padding:16,marginTop:16,borderRadius:18,borderWidth:1,borderColor:"#392652",backgroundColor:"#110c1b"},
- pad:{padding:17,paddingBottom:42,width:"100%",alignSelf:"stretch"},
+ pad:{padding:16,paddingBottom:36,width:"100%",alignSelf:"stretch"},
  brandHeader:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:10,marginBottom:8},
  aiHeaderButton:{minWidth:90,paddingHorizontal:13,paddingVertical:11,borderRadius:15,backgroundColor:"#1b1230",borderWidth:1,borderColor:"#7752bb",alignItems:"center",justifyContent:"center"},
- hero:{width:"100%",minWidth:0,alignSelf:"stretch",backgroundColor:"#100c19",borderColor:"#35234d",borderWidth:1,borderRadius:23,padding:18,marginBottom:18,overflow:"hidden"},
+ hero:{width:"100%",minWidth:0,alignSelf:"stretch",backgroundColor:"#0f0d1d",borderColor:"#28234a",borderWidth:1,borderRadius:20,padding:16,marginBottom:14,overflow:"hidden"},
  h1:{fontSize:29,fontWeight:"900",color:"#fbf8ff",marginBottom:10,letterSpacing:-.7},
  h2:{color:"#f6f0ff",fontSize:20,fontWeight:"900",marginBottom:7,letterSpacing:-.25},
  muted:{color:"#b5acc9",lineHeight:22,fontSize:13},
  section:{color:"#bba2ff",fontWeight:"900",letterSpacing:1.6,marginTop:22,marginBottom:12,fontSize:10},
- input:{color:"#f8f5ff",backgroundColor:"#0b0812",borderColor:"#39294f",borderWidth:1,borderRadius:14,padding:14,marginTop:12,marginBottom:10,fontSize:13},
- button:{backgroundColor:"#9b72ff",padding:16,borderRadius:14,alignItems:"center",marginTop:20,shadowColor:"#9b72ff",shadowOpacity:.22,shadowRadius:12,elevation:3},
+ input:{color:"#f4f3ff",backgroundColor:"#070611",borderColor:"#28234a",borderWidth:1,borderRadius:13,padding:13,marginTop:12,marginBottom:10,fontSize:14},
+ button:{backgroundColor:"#8b6cff",padding:15,borderRadius:13,alignItems:"center",marginTop:16},
  btnText:{color:"#10091c",fontWeight:"900",letterSpacing:.6,fontSize:11},
  scanButton:{backgroundColor:"#8b5cf6",paddingHorizontal:18,paddingVertical:15,borderRadius:14,borderWidth:1,borderColor:"#b69aff",shadowColor:"#8b5cf6",shadowOpacity:.3,shadowRadius:9,elevation:3},
  tokenRow:{flexDirection:"row",alignItems:"center",gap:11,paddingVertical:12,borderBottomColor:"#241a35",borderBottomWidth:1},

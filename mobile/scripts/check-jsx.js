@@ -4,13 +4,13 @@
 // JSX rule: whitespace-only text that contains a newline is dropped; anything else is kept.
 const fs = require("fs"), path = require("path");
 const parser = require("@babel/parser"), traverse = require("@babel/traverse").default;
-const files = ["App.js", "AutoTradingPanel.js", "BubbleMap.js", "CandleChart.js"];
+const files = ["App.js", "AutoTradingPanel.js", "BubbleMap.js", "CandleChart.js", "Home.js", "Tools.js", "ui.js"];
 const tag = n => { if (n.type === "JSXFragment") return "<>"; const o = n.openingElement.name; return o.type === "JSXIdentifier" ? o.name : o.type === "JSXMemberExpression" ? o.object.name + "." + o.property.name : "?"; };
 const problems = [];
 let current = "";
 const visit = p => {
   const name = tag(p.node);
-  if (name === "Text" || name === "Animated.Text") return;
+  if (["Text", "Animated.Text", "Title", "Hint"].includes(name)) return; // Title and Hint wrap their children in <Text>
   for (const c of p.node.children) {
     if (c.type !== "JSXText") continue;
     const blank = c.value.trim() === "";
