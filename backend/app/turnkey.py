@@ -15,7 +15,8 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-SIGN_URL = "https://api.turnkey.com/public/v1/submit/sign_transaction"
+API = "https://api.turnkey.com/public/v1"
+SIGN_URL = API + "/submit/sign_transaction"
 
 
 class SignerError(RuntimeError):
@@ -47,6 +48,26 @@ def stamp(body: bytes) -> str:
 def _post(url, body, headers):
     with urlopen(Request(url, data=body, headers=headers, method="POST"), timeout=25) as response:
         return json.loads(response.read().decode())
+
+
+def call(path, body, post=None):
+    """Stamped POST to the Turnkey public API. Errors never include key material."""
+    raw = json.dumps(body, separators=(",", ":")).encode()
+    headers = {"Content-Type": "application/json", "Accept": "application/json", "X-Stamp": stamp(raw)}
+    try:
+        return (post or _post)(API + path, raw, headers)
+    except Exception as exc:
+        raise SignerError("Turnkey request failed: " + type(exc).__name__)
+
+
+def activity(path, kind, organization_id, parameters, post=None):
+    """Submit one activity and return its result. Anything but completed is a failure."""
+    done = call("/submit/" + path, {"type": kind, "timestampMs": str(int(time.time() * 1000)),
+                                    "organizationId": organization_id, "parameters": parameters}, post)
+    info = done.get("activity") or {}
+    if info.get("status") != "ACTIVITY_STATUS_COMPLETED":
+        raise SignerError("Turnkey did not complete the request: " + str(info.get("status"))[:60])
+    return info.get("result") or {}
 
 
 def sign_solana_transaction(organization_id, wallet_address, unsigned_b64, post=None):

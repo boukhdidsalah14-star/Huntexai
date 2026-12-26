@@ -13,6 +13,13 @@ const LIMITS=[
 export default function AutoTradingPanel({api,authToken,paid,onConfirmIdentity}){
  const [data,setData]=useState(null),[form,setForm]=useState({}),[org,setOrg]=useState(""),[wallet,setWallet]=useState("");
  const [accepted,setAccepted]=useState(false),[busy,setBusy]=useState(false),[status,setStatus]=useState("");
+ const [spider,setSpider]=useState(null);
+ async function spiderCall(method){
+  const response=await fetch(api+"/me/spider-wallet",{method,headers:{Authorization:"Bearer "+authToken,Accept:"application/json"}});
+  const json=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(typeof json.detail==="string"?json.detail:"Request failed ("+response.status+")");
+  setSpider(json);
+ }
  async function call(path,method="GET",body){
   const response=await fetch(api+"/me/auto-trading"+path,{method,headers:{Authorization:"Bearer "+authToken,Accept:"application/json","Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});
   const json=await response.json().catch(()=>({}));
@@ -27,9 +34,10 @@ export default function AutoTradingPanel({api,authToken,paid,onConfirmIdentity})
    setForm(Object.fromEntries(LIMITS.map(([key])=>[key,config[key]==null?"":String(key==="max_slippage_bps"?config[key]/100:config[key])])));
    setWallet(next.linked_wallet||"");
    setStatus("");
+   await spiderCall("GET").catch(()=>setSpider(null));
   }catch(error){setStatus(String(error.message));}
  }
- useEffect(()=>{setData(null);setAccepted(false);if(authToken)load();},[authToken]);
+ useEffect(()=>{setData(null);setSpider(null);setAccepted(false);if(authToken)load();},[authToken]);
  async function run(work,done){
   setBusy(true);
   try{await work();await load();setStatus(done);}catch(error){setStatus(String(error.message));}
@@ -90,6 +98,9 @@ export default function AutoTradingPanel({api,authToken,paid,onConfirmIdentity})
   {action("SAVE AUTOMATION LIMITS",save)}
   <Text style={p.section}>SPIDER WALLET · TURNKEY</Text>
   <Text style={p.muted}>Spider Wallet is your dedicated automated-trading wallet, separate from Phantom and the Device Wallet. Enter only its public identifiers. Never paste a private key or recovery phrase.</Text>
+  {!!spider?.wallet_address&&<Text selectable style={p.muted}>Your Spider Wallet: {spider.wallet_address}</Text>}
+  {!!spider?.notice&&<Text style={p.warn}>{spider.notice}</Text>}
+  {spider?.can_create&&action("CREATE MY SPIDER WALLET",()=>guarded(()=>spiderCall("POST"),"Spider Wallet created."),p.button,p.buttonText,!paid)}
   <TextInput value={org} onChangeText={setOrg} autoCapitalize="none" autoCorrect={false} placeholder="Turnkey organization ID" placeholderTextColor="#7a70a8" style={p.input}/>
   <TextInput value={wallet} onChangeText={setWallet} autoCapitalize="none" autoCorrect={false} placeholder="Public Solana address" placeholderTextColor="#7a70a8" style={p.input}/>
   {action("LINK WALLET",()=>run(()=>call("/wallet","PUT",{organization_id:org.trim(),wallet_address:wallet.trim()}),"Wallet linked."),p.secondary,p.secondaryText,!paid)}

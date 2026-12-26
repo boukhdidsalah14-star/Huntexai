@@ -62,6 +62,20 @@ class TradingAuthorization(Base):
     updated_at = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
 
+class SpiderWallet(Base):
+    """A Turnkey wallet created for one account. Public identifiers only.
+    status: PENDING (being created) -> CREATED (HUNTX is still a root user) -> READY (limited by policy)."""
+    __tablename__ = "spider_wallets"
+    user_id = mapped_column(String, primary_key=True)
+    status = mapped_column(String, nullable=False, default="PENDING")
+    organization_id = mapped_column(String)
+    wallet_address = mapped_column(String, unique=True)
+    owner_user_id = mapped_column(String)
+    delegate_user_id = mapped_column(String)
+    policy_id = mapped_column(String)
+    updated_at = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
 class AutoWallet(Base):
     """Which provider-managed wallet the worker may ask to sign for. Public identifiers only."""
     __tablename__ = "auto_wallets"
@@ -106,9 +120,14 @@ HEARTBEAT_MAX_AGE = timedelta(minutes=3)
 
 
 def _bound_wallet(user_id):
-    """(organization_id, wallet_address) the operator assigned to this account, or None.
-    AUTO_TRADING_WALLETS = "userId=organizationId=solanaAddress,..." and is the only source of ownership:
+    """(organization_id, wallet_address) that belongs to this account, or None.
+    Ownership comes only from a finished Spider Wallet the server created for this account, or from the
+    operator's AUTO_TRADING_WALLETS = "userId=organizationId=solanaAddress,...". Never from the client:
     the server's signing user could otherwise be pointed at another customer's wallet."""
+    with Session(engine) as db:
+        own = db.get(SpiderWallet, user_id)
+        if own:
+            return (own.organization_id, own.wallet_address) if own.status == "READY" else None
     rows = [x.strip().split("=") for x in os.getenv("AUTO_TRADING_WALLETS", "").split(",") if x.strip()]
     rows = [tuple(p.strip() for p in row) for row in rows if len(row) == 3]
     mine = [row for row in rows if row[0] == user_id]

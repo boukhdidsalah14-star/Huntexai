@@ -67,3 +67,10 @@ Automatic-buy risk thresholds (optional, on the worker):
 | `AUTO_MIN_TOKEN_AGE_MINUTES` | 60 | Minimum age of the pool. |
 | `AUTO_MIN_LIQUIDITY_USD` | 10000 | Floor applied on top of the user's minimum. |
 | `AUTO_MAX_ROUND_TRIP_LOSS_PCT` | 8 | Maximum quoted loss from buying then selling. |
+
+## Spider Wallet creation
+
+- `TURNKEY_ORGANIZATION_ID`: the HUNTX parent organisation. The `TURNKEY_API_*` key must belong to it.
+- `SPIDER_WALLET_CREATION_ENABLED`: leave unset. Turn on only on staging until recovery screens exist and the policy has been tested against a real Turnkey account.
+
+Still needed before anyone funds a wallet: email sign-in to Turnkey in the app (recovery, export, removing the HUNTX user), confirmation that account emails are verified, live tests that the policy allows HUNTX swaps and rejects drains, and a warning on account deletion (the wallet stays in Turnkey but HUNTX forgets its address). A failure after the last Turnkey step can leave a wallet stuck unfinished and unused.

@@ -62,3 +62,7 @@ services:
         sync: false
       - key: TURNKEY_API_PRIVATE_KEY
         sync: false
+      - key: TURNKEY_ORGANIZATION_ID
+        sync: false
+      - key: SPIDER_WALLET_CREATION_ENABLED
+        sync: false

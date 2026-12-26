@@ -37,7 +37,7 @@ DELETE = (
     m.AuditLog, alerts.AlertSetting, alerts.PositionTarget, chat.ChatMessage, chat.ChatSession,
     chat.AiUsage, billing.SubscriptionState, reminders.LifecycleNotice, ext.PushToken,
     ext.AssistantPref, ext.PortfolioHolding, signing.EvmSigningSession, tr.PaperPosition,
-    tr.TradingAuthorization, tr.AutoWallet, tr.AutoJob,
+    tr.TradingAuthorization, tr.AutoWallet, tr.AutoJob, tr.SpiderWallet,
 )
 ANONYMIZE = (m.TradeFeeLedger, ext.PaymentInvoice, billing.RefundRequest)
 

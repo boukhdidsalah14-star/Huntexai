@@ -1085,4 +1085,6 @@ from app.ai_chat import router as ai_chat_router
 app.include_router(ai_chat_router)
 from app.account import router as account_router
 app.include_router(account_router)
+from app.spider_wallet import router as spider_wallet_router
+app.include_router(spider_wallet_router)
 Base.metadata.create_all(engine)
