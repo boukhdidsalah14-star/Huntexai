@@ -345,7 +345,9 @@ class WorkerTests(FlowCase):
             db.commit()
         worker.enqueue_exits("fee-user")
 
-        def sign_sale(organization, wallet, unsigned_b64):
+        def sign_sale(organization, wallet, unsigned_b64, **credentials):
+            self.assertEqual(credentials.get("api_public_key"), ENV["TURNKEY_API_PUBLIC_KEY"])
+            self.assertEqual(credentials.get("api_private_key"), ENV["TURNKEY_API_PRIVATE_KEY"])
             message = VersionedTransaction.from_bytes(base64.b64decode(unsigned_b64)).message
             signed = base64.b64encode(bytes(VersionedTransaction(message, [self.wallet]))).decode()
             self.onchain = self.chain_tx(signed, "SELL")
