@@ -76,7 +76,7 @@ class ChatTests(RouteCase):
         self.assertEqual(first[-1], ("done", {"mode": "AI", "model": "gpt-6-luna"}))
         self.assertEqual([x["content"] for x in self.sent[1]["input"]], ["hello", "Hi there", "more"])
         self.assertFalse(self.sent[0]["store"])
-        self.assertIn("JARVIS-inspired", self.sent[0]["instructions"])
+        self.assertIn("You are Atlas", self.sent[0]["instructions"])
         self.assertEqual(chat.usage_today("u1"), (2, 30))
         self.assertEqual(len(chat.chat_session(session_id, self.uid)["messages"]), 4)
 

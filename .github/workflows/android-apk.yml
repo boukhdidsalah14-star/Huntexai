@@ -141,3 +141,40 @@ jobs:
           ./gradlew :app:validateSigningRelease --no-daemon
           ./gradlew :app:signingReport --no-daemon | grep -A3 "Variant: release" | grep -q "Config: huntxRelease"
           cp "$RUNNER_TEMP/build.gradle.used" app/build.gradle
+
+  screenshots:
+    needs: build
+    if: github.event_name == 'push' && github.ref_name == 'huntx/premium-redesign'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: HUNTX-AI-Android-standalone-APK
+          path: apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install Maestro
+        run: curl -fsSL "https://get.maestro.mobile.dev" | bash
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          script: bash mobile/e2e/run.sh
+      - name: Publish screenshots to their own branch
+        if: always()
+        run: |
+          cd shots
+          git init -q && git checkout -q -b screenshots/premium-redesign
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -qm "Screenshots for ${GITHUB_SHA}" || exit 0
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" screenshots/premium-redesign

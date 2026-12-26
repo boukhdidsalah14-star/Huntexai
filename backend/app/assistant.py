@@ -8,8 +8,8 @@ import re
 ADDR = r"[1-9A-HJ-NP-Za-km-z]{32,44}"
 IDENTITIES = {
     "HUNTX_NEURAL": {"name": "HUNTX NEURAL", "tagline": "THE COSMIC INTELLIGENCE", "colors": ["#22d3ee", "#8b5cf6", "#3b82f6"], "style": "adaptive, analytical"},
-    "JARVIS": {"name": "JARVIS-INSPIRED", "tagline": "THE INTELLIGENCE", "colors": ["#38bdf8", "#22d3ee", "#e0f2fe"], "style": "calm, precise, courteous"},
-    "OVERLORD": {"name": "ULTRON-INSPIRED", "tagline": "THE OVERLORD", "colors": ["#dc2626", "#7f1d1d", "#fca5a5"], "style": "controlled, deep, commanding"},
+    "JARVIS": {"name": "ATLAS", "tagline": "THE INTELLIGENCE", "colors": ["#38bdf8", "#22d3ee", "#e0f2fe"], "style": "calm, precise, courteous"},
+    "OVERLORD": {"name": "VEXOR", "tagline": "THE OVERLORD", "colors": ["#dc2626", "#7f1d1d", "#fca5a5"], "style": "controlled, deep, commanding"},
 }
 DEFAULT_IDENTITY = "HUNTX_NEURAL"
 

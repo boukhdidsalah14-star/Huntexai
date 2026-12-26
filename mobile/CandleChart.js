@@ -9,8 +9,8 @@ const price=v=>"$"+Number(v).toPrecision(5);
 export default function CandleChart({candles,entryPrice,emptyText,count=48}){
  const [picked,setPicked]=useState(null);
  const rows=(candles||[]).slice(-count);
- const frame={marginTop:8,borderRadius:14,backgroundColor:"#0d0916",borderWidth:1,borderColor:"#49377a",padding:8,overflow:"hidden"};
- if(!rows.length)return <View style={[frame,{height:120,alignItems:"center",justifyContent:"center"}]}><Text style={{color:"#b8d8ff",fontSize:11,fontWeight:"800",textAlign:"center"}}>{emptyText}</Text></View>;
+ const frame={marginTop:8,borderRadius:14,backgroundColor:"#05030b",borderWidth:1,borderColor:"#7a70a8",padding:8,overflow:"hidden"};
+ if(!rows.length)return <View style={[frame,{height:120,alignItems:"center",justifyContent:"center"}]}><Text style={{color:"#7dd3fc",fontSize:11,fontWeight:"800",textAlign:"center"}}>{emptyText}</Text></View>;
  const entry=Number(entryPrice)>0?Number(entryPrice):null;
  const high=Math.max(...rows.map(c=>Number(c.high)),...(entry?[entry]:[]));
  const low=Math.min(...rows.map(c=>Number(c.low)),...(entry?[entry]:[]));
@@ -19,13 +19,13 @@ export default function CandleChart({candles,entryPrice,emptyText,count=48}){
  const maxVolume=Math.max(...rows.map(c=>Number(c.volume)||0),1);
  const shown=rows.find(c=>c.time===picked)||rows[rows.length-1];
  return <View style={frame}>
-  <Text style={{color:"#cfc4ea",fontSize:10,fontWeight:"700",marginBottom:6}}>O {price(shown.open)}  H {price(shown.high)}  L {price(shown.low)}  C {price(shown.close)}</Text>
+  <Text style={{color:"#d9ccff",fontSize:10,fontWeight:"700",marginBottom:6}}>O {price(shown.open)}  H {price(shown.high)}  L {price(shown.low)}  C {price(shown.close)}</Text>
   <View style={{flexDirection:"row"}}>
    <View style={{flex:1,minWidth:0}}>
     <View style={{height:PLOT}}>
-     {[0,.5,1].map(f=><View key={f} style={{position:"absolute",left:0,right:0,top:6+f*(PLOT-12),height:1,backgroundColor:"#221a38"}}/>)}
+     {[0,.5,1].map(f=><View key={f} style={{position:"absolute",left:0,right:0,top:6+f*(PLOT-12),height:1,backgroundColor:"#171030"}}/>)}
      <View style={{flexDirection:"row",height:PLOT}}>
-      {rows.map((c,i)=>{const color=Number(c.close)>=Number(c.open)?UP:DOWN,top=Math.min(y(c.open),y(c.close));return <Pressable key={String(c.time||i)} onPress={()=>setPicked(c.time)} style={{flex:1,height:PLOT,backgroundColor:picked===c.time?"#2a1d4a":"transparent"}}>
+      {rows.map((c,i)=>{const color=Number(c.close)>=Number(c.open)?UP:DOWN,top=Math.min(y(c.open),y(c.close));return <Pressable key={String(c.time||i)} onPress={()=>setPicked(c.time)} style={{flex:1,height:PLOT,backgroundColor:picked===c.time?"#2e2054":"transparent"}}>
        <View style={{position:"absolute",left:"45%",width:1,top:y(c.high),height:Math.max(1,y(c.low)-y(c.high)),backgroundColor:color}}/>
        <View style={{position:"absolute",left:"15%",width:"70%",top,height:Math.max(2,Math.abs(y(c.open)-y(c.close))),backgroundColor:color,borderRadius:1}}/>
       </Pressable>;})}
@@ -38,7 +38,7 @@ export default function CandleChart({candles,entryPrice,emptyText,count=48}){
     </View>
    </View>
    <View style={{width:56,height:PLOT,justifyContent:"space-between",paddingLeft:5}}>
-    {[high,low+span/2,low].map((v,i)=><Text key={i} numberOfLines={1} style={{color:"#8f86a8",fontSize:8}}>{price(v)}</Text>)}
+    {[high,low+span/2,low].map((v,i)=><Text key={i} numberOfLines={1} style={{color:"#968dbd",fontSize:8}}>{price(v)}</Text>)}
    </View>
   </View>
  </View>;
