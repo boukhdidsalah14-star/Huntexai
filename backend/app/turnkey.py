@@ -61,6 +61,16 @@ def signer_for_user(user_id, organization_id, wallet_address):
     return {"api_public_key": public_key, "api_private_key": private_key}
 
 
+def sign_solana_transaction_for_user(user_id, organization_id, wallet_address, unsigned_b64, post=None):
+    """Sign only with the delegated credential bound to this exact user and wallet."""
+    signer = signer_for_user(user_id, organization_id, wallet_address)
+    return sign_solana_transaction(
+        organization_id, wallet_address, unsigned_b64, post=post,
+        api_public_key=signer["api_public_key"],
+        api_private_key=signer["api_private_key"],
+    )
+
+
 def stamp(body: bytes, api_public_key=None, api_private_key=None) -> str:
     key, public = _private_key(api_public_key, api_private_key)
     signature = key.sign(body, ec.ECDSA(hashes.SHA256())).hex()
