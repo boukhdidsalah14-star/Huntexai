@@ -96,6 +96,7 @@ export default function AutoTradingPanel({api,authToken,paid,onConfirmIdentity})
    <TextInput value={form[key]||""} onChangeText={value=>setForm(f=>({...f,[key]:value}))} keyboardType="decimal-pad" placeholder="Not set" placeholderTextColor="#7a70a8" style={p.input}/>
   </View>)}
   {action("SAVE AUTOMATION LIMITS",save)}
+  {action(data.sell_on_exit_signal?"SELL ON EXIT SIGNAL: ON":"SELL ON EXIT SIGNAL: OFF",()=>data.sell_on_exit_signal?run(()=>call("/config","PUT",{sell_on_exit_signal:false}),"Exit signals will not trigger sales."):guarded(()=>call("/config","PUT",{sell_on_exit_signal:true}),"A fresh exit signal will now sell the position."),p.secondary,p.secondaryText)}
   <Text style={p.section}>SPIDER WALLET · TURNKEY</Text>
   <Text style={p.muted}>Spider Wallet is your dedicated automated-trading wallet, separate from Phantom and the Device Wallet. Enter only its public identifiers. Never paste a private key or recovery phrase.</Text>
   {!!spider?.wallet_address&&<Text selectable style={p.muted}>Your Spider Wallet: {spider.wallet_address}</Text>}

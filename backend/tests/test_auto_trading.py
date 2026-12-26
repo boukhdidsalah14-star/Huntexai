@@ -106,6 +106,18 @@ class WorkerTests(FlowCase):
         worker.enqueue_exits("fee-user")
         self.assertEqual(self.jobs(), [("BUY", "DONE"), ("SELL", "QUEUED")])
 
+    def test_an_exit_signal_sells_only_when_the_user_opted_in(self):
+        worker.run_once()
+        with Session(self.engine) as db:
+            db.add(m.SignalHistory(user_id="fee-user", signal_id="sig-exit", symbol="T", chain_id="solana", token_address=MINT,
+                                   setup="EXIT_SETUP", timeframe="1h"))
+            db.commit()
+        worker.enqueue_exits("fee-user")
+        self.assertEqual(self.jobs(), [("BUY", "DONE")])
+        tr.auto_config({"sell_on_exit_signal": True}, ME)
+        worker.enqueue_exits("fee-user")
+        self.assertEqual(self.jobs(), [("BUY", "DONE"), ("SELL", "QUEUED")])
+
     def test_one_signal_makes_one_job(self):
         self.assertEqual(len(self.plan()), 1)
         self.plan()

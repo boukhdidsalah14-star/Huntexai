@@ -120,6 +120,19 @@ def _add_job(db, **values):
         return False
 
 
+def _exit_signalled(db, user_id, mint, opened_at):
+    """The user opted in and a fresh sell signal appeared after this position was opened."""
+    if not db.get(tr.ExitSignalOptIn, user_id):
+        return False
+    since = _now() - SIGNAL_MAX_AGE
+    if opened_at:
+        since = max(since, tr._utc(opened_at))
+    return db.query(m.SignalHistory).filter(
+        m.SignalHistory.user_id == user_id, m.SignalHistory.setup == "EXIT_SETUP",
+        m.SignalHistory.chain_id == "solana", m.SignalHistory.token_address == mint,
+        m.SignalHistory.created_at >= since).first() is not None
+
+
 def enqueue_exits(user_id, opened_before=None):
     with Session(m.engine) as db:
         auth = db.get(tr.TradingAuthorization, user_id)
@@ -127,15 +140,16 @@ def enqueue_exits(user_id, opened_before=None):
                 .filter(m.TradeRecord.user_id == user_id, m.TradeRecord.side == "BUY", m.TradeRecord.status == "OPEN",
                         m.TradeRecord.chain_id == "solana", m.TradeIntent.wallet_address == auth.session_wallet).all())
         # A buy confirmed during this cycle is not eligible for a sale until the next one.
-        positions = [(r.id, r.token_address, float(r.entry_price or 0), float(r.quantity or 0)) for r, _ in rows
+        positions = [(r.id, r.token_address, float(r.entry_price or 0), float(r.quantity or 0),
+                      _exit_signalled(db, user_id, r.token_address, r.opened_at)) for r, _ in rows
                      if not opened_before or not r.opened_at or tr._utc(r.opened_at) < opened_before]
         stop, take = auth.stop_loss_pct, auth.take_profit_pct
-    for trade_id, mint, entry, quantity in positions:
+    for trade_id, mint, entry, quantity, signalled in positions:
         try:
             price, _ = _price_and_liquidity(mint)
         except Exception:
             continue  # No verified price, no order.
-        if price <= 0 or entry <= 0 or quantity <= 0 or not te.exit_reason(entry, price, stop, take):
+        if price <= 0 or entry <= 0 or quantity <= 0 or not (signalled or te.exit_reason(entry, price, stop, take)):
             continue
         key = f"{user_id}:SELL:{trade_id}"
         with Session(m.engine) as db:
@@ -245,12 +259,13 @@ def _exit_recheck(user_id, job_id):
         if not intent or intent.wallet_address != auth.session_wallet:
             return None, "The position belongs to another wallet."
         mint, entry, quantity = job.mint, float(row.entry_price or 0), float(row.quantity)
+        signalled = _exit_signalled(db, user_id, mint, row.opened_at)
         stop, take = auth.stop_loss_pct, auth.take_profit_pct
     try:
         price, _ = _price_and_liquidity(mint)
     except Exception:
         price = 0
-    if not te.exit_reason(entry, price, stop, take):
+    if not (signalled and price > 0) and not te.exit_reason(entry, price, stop, take):
         return None, "The exit price is not currently met or could not be verified."
     return quantity, None
 

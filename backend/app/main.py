@@ -880,7 +880,11 @@ def my_signal_history(limit:int=100, identity:dict=Depends(current_user)):
                 row.outcome_status="PRICE UNAVAILABLE" if not market else "TRACKING"
             changed=True
         if changed: db.commit()
-        return {"ok":True,"count":len(rows),"items":[{"id":r.id,"signal_id":r.signal_id,"symbol":r.symbol,"chain_id":r.chain_id,"token_address":r.token_address,"pool_address":r.pool_address,"setup":r.setup,"timeframe":r.timeframe,"strategy":r.strategy,"reference_price":r.reference_price,"current_price":r.current_price,"return_percent":r.return_percent,"outcome_status":r.outcome_status,"logo":r.logo,"trades":linked.get(r.signal_id,[]),"detected_at":r.detected_at.isoformat() if r.detected_at else None,"created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]}
+        returns=[r.return_percent for r in rows if r.setup=="LONG_SETUP" and r.return_percent is not None]
+        performance={"priced_long_signals":len(returns),"above_entry":sum(1 for x in returns if x>0),
+            "average_return_percent":sum(returns)/len(returns) if returns else None,
+            "basis":"Current price against the price when detected, for the signals listed. Not realised profit; fees and slippage are not included."}
+        return {"ok":True,"count":len(rows),"performance":performance,"items":[{"id":r.id,"signal_id":r.signal_id,"symbol":r.symbol,"chain_id":r.chain_id,"token_address":r.token_address,"pool_address":r.pool_address,"setup":r.setup,"timeframe":r.timeframe,"strategy":r.strategy,"reference_price":r.reference_price,"current_price":r.current_price,"return_percent":r.return_percent,"outcome_status":r.outcome_status,"logo":r.logo,"trades":linked.get(r.signal_id,[]),"detected_at":r.detected_at.isoformat() if r.detected_at else None,"created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]}
 
 @app.post("/me/signals/history")
 def save_signal_history(payload:dict=Body(...), identity:dict=Depends(current_user)):
@@ -1083,6 +1087,8 @@ from app.assistant_routes import router as assistant_router
 app.include_router(assistant_router)
 from app.ai_chat import router as ai_chat_router
 app.include_router(ai_chat_router)
+from app.trace import router as trace_router
+app.include_router(trace_router, dependencies=[Depends(require_standard_access)])
 from app.account import router as account_router
 app.include_router(account_router)
 from app.spider_wallet import router as spider_wallet_router

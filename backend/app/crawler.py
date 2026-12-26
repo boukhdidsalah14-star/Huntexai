@@ -835,6 +835,35 @@ def historical_chart(
         raise HTTPException(502, "Live candle provider temporarily unavailable: " + str(exc)[:100])
 
 
+def _completed_candles(candles, timeframe, now=None):
+    """Drop the candle that is still forming, so a crossover cannot appear and then vanish."""
+    seconds = {"15m": 900, "1h": 3600, "4h": 14400, "1d": 86400}.get(timeframe)
+    now = time.time() if now is None else now
+    if candles and seconds and float(candles[-1].get("time") or 0) + seconds > now:
+        return candles[:-1]
+    return candles
+
+
+def _rate_signal(token, fast, slow):
+    """Rule-of-thumb rating from the numbers shown. It is not a probability of profit."""
+    liquidity = float(token.get("liquidityUsd") or 0)
+    volume = float(token.get("volume24h") or 0)
+    change = abs(float(token.get("change24h") or 0))
+    reasons = []
+    if token.get("riskFlags"):
+        reasons.append("Token has risk flags")
+    if liquidity < 100000:
+        reasons.append("Liquidity under $100k")
+    if change > 30:
+        reasons.append("Price moved more than 30% in 24h")
+    gap = abs(fast - slow) / slow * 100 if slow else 0
+    score = min(gap, 3) / 3 * 40 + min(liquidity / 500000, 1) * 30 + min(volume / 500000, 1) * 30
+    score = max(0, round(score - 15 * len(reasons)))
+    level = "HIGH" if len(reasons) >= 2 or token.get("riskFlags") else "MEDIUM"  # memecoins are never "low risk"
+    return {"strengthScore": score, "confidence": "HIGH" if score >= 70 else "MEDIUM" if score >= 40 else "LOW",
+            "riskLevel": level, "riskReasons": reasons}
+
+
 @router.get("/signals/live")
 def live_technical_signals(
     limit: int = Query(12, ge=3, le=30),
@@ -870,6 +899,7 @@ def live_technical_signals(
                 100,
             )
             candles = chart.get("candles") or []
+            candles = _completed_candles(candles, timeframe)
             closes = [float(c.get("close")) for c in candles if c.get("close") is not None]
             if len(closes) < 24:
                 return None
@@ -902,6 +932,7 @@ def live_technical_signals(
                 "slowSma": round(slow_now, 12),
                 "riskFlags": token.get("riskFlags") or [],
                 "source": "GeckoTerminal OHLCV + public DEX market data",
+                **_rate_signal(token, fast_now, slow_now),
             }
         except Exception:
             return None

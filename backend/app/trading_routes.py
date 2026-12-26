@@ -62,6 +62,12 @@ class TradingAuthorization(Base):
     updated_at = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
 
+class ExitSignalOptIn(Base):
+    """Present when the user wants the worker to sell a held token on a fresh EXIT_SETUP."""
+    __tablename__ = "exit_signal_opt_ins"
+    user_id = mapped_column(String, primary_key=True)
+
+
 class SpiderWallet(Base):
     """A Turnkey wallet created for one account. Public identifiers only.
     status: PENDING (being created) -> CREATED (HUNTX is still a root user) -> READY (limited by policy)."""
@@ -302,6 +308,7 @@ def auto_get(identity: dict = Depends(current_user)):
                 "expires_at": _utc(a.expires_at).isoformat() if a and a.expires_at else None,
                 "jobs": [{"id": j.id, "side": j.side, "mint": j.mint, "status": j.status, "detail": j.detail} for j in jobs],
                 "config": _cfg(a) if a else None,
+                "sell_on_exit_signal": bool(db.get(ExitSignalOptIn, identity["id"])),
                 "notice": "Automatic trading is available for this account. Token checks cannot rule out every scam, and you can lose money."
                           if enabled else "Automated real-money execution is not available for this account right now. Paper trading is available."}
 
@@ -324,7 +331,18 @@ def auto_config(payload: dict = Body(...), identity: dict = Depends(current_user
     mode = payload.get("mode")
     if mode is not None and mode not in ("EARLY_LAUNCH", "CONFIRMED_OPPORTUNITY"):
         raise HTTPException(400, "Invalid mode.")
+    exit_signal = payload.get("sell_on_exit_signal")
+    if exit_signal is not None and not isinstance(exit_signal, bool):
+        raise HTTPException(400, "sell_on_exit_signal must be true or false.")
     with Session(engine) as db:
+        if exit_signal is not None:
+            row = db.get(ExitSignalOptIn, identity["id"])
+            if exit_signal and not row:
+                db.add(ExitSignalOptIn(user_id=identity["id"]))
+            elif not exit_signal and row:
+                db.delete(row)
+            updates_log = {"sell_on_exit_signal": exit_signal}
+            _audit(identity["id"], "AUTO_EXIT_SIGNAL_SETTING", updates_log)
         a = db.get(TradingAuthorization, identity["id"])
         if not a:
             a = TradingAuthorization(user_id=identity["id"])
