@@ -36,3 +36,8 @@ The complete HUNTX AI app on Android and iOS. Not a demo, prototype or sale-read
 
 ## Update: signals and tracing (26 December)
 On `feature/spider-wallet-per-user` (c6e7ed9, not merged): connection tracing, completed-candle signals with risk/strength rating, performance summary, opt-in sell on exit signal. 317 backend tests and the Android build passed (chain faked; no device test). This supersedes "Remaining" items 3 and 4 above, apart from live verification.
+
+## Update: sale (26 December, supersedes "Owner's goal" above)
+Owner is selling the project as a business. We finish the code, including real trading; the buyer adds their own keys and accounts.
+Latest branch: `sale/buyer-ready-2026-12-26` (see `docs/BUYER_SETUP.md`, `docs/FEATURE_STATUS.md`). Not merged.
+Our open items: Spider Wallet recovery/export/revoke, a real trading test, device tests, assistant rename.
