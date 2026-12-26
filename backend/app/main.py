@@ -1,4 +1,5 @@
 from datetime import datetime, timezone, timedelta
+import hashlib
 import hmac
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import FastAPI, HTTPException, Header, Depends, Body, Query
@@ -29,6 +30,15 @@ class User(Base):
     trial_started_at=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
     paid_until=mapped_column(DateTime(timezone=True),nullable=True)
     trial_disabled=mapped_column(Boolean,default=False)
+class DeletedAccount(Base):
+    """Left behind after account deletion: a hash of the id and the trial dates, nothing else."""
+    __tablename__="deleted_accounts"
+    uid_hash=mapped_column(String,primary_key=True)
+    trial_started_at=mapped_column(DateTime(timezone=True),nullable=True)
+    trial_disabled=mapped_column(Boolean,default=False)
+    deleted_at=mapped_column(DateTime(timezone=True),nullable=False,default=lambda:datetime.now(timezone.utc))
+def account_key(uid):
+    return hashlib.sha256(str(uid).encode()).hexdigest()
 class RiskPolicy(Base):
     __tablename__="risk_policies"
     user_id=mapped_column(String,primary_key=True)
@@ -336,6 +346,14 @@ def current_user(claims: dict = Depends(authenticated_claims)):
         user=db.get(User,uid)
         if not user:
             user=User(id=uid,email=email)
+            gone=db.get(DeletedAccount,account_key(uid))
+            if gone:
+                # A token issued before the deletion must not bring the account back.
+                deleted_at=gone.deleted_at if gone.deleted_at.tzinfo else gone.deleted_at.replace(tzinfo=timezone.utc)
+                if int(claims.get("iat") or 0)<=int(deleted_at.timestamp()):
+                    raise HTTPException(401,"This account was deleted. Sign in again.")
+                user.trial_started_at=gone.trial_started_at
+                user.trial_disabled=gone.trial_disabled
             db.add(user)
             try: db.commit()
             except Exception:
@@ -1065,4 +1083,6 @@ from app.assistant_routes import router as assistant_router
 app.include_router(assistant_router)
 from app.ai_chat import router as ai_chat_router
 app.include_router(ai_chat_router)
+from app.account import router as account_router
+app.include_router(account_router)
 Base.metadata.create_all(engine)

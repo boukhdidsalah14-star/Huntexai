@@ -43,6 +43,12 @@ services:
         sync: false
       - key: NEON_AUTH_BASE_URL
         sync: false
+      - key: NEON_API_KEY
+        sync: false
+      - key: NEON_PROJECT_ID
+        sync: false
+      - key: NEON_BRANCH_ID
+        sync: false
       - key: NEON_AUTH_JWKS_URL
         sync: false
       - key: TRUSTED_PROXY_HOPS

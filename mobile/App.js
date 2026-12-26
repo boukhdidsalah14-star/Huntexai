@@ -14,6 +14,7 @@ import * as Speech from "expo-speech";
 import {ExpoSpeechRecognitionModule,useSpeechRecognitionEvent} from "expo-speech-recognition";
 import { Alert, AppState, Platform } from "react-native";
 import { WebView } from "react-native-webview";
+import DeleteAccount from "./DeleteAccount";
 import CRAWLER_HTML from "./crawlerHtml";
 import Home from "./Home";
 import Tools from "./Tools";
@@ -470,6 +471,15 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
        setAuthStatus("Signed out. Sign in to access your HUNTX account.");setAuthOpen(false);
      }
    }catch(error){setAuthStatus(String(error.message||"Could not process account session."));}
+ }
+ async function onAccountDeleted(message){
+   await cancelTrialSignalReminders().catch(()=>{});
+   await AsyncStorage.clear();
+   await AsyncStorage.setItem("huntx_reauth_required","true");setReauth(true);
+   await SecureStore.deleteItemAsync("huntx_auth_token");setAuthToken("");setAuthUser(null);setPaid(false);setTrial(false);setDaysLeft(0);
+   setPortfolio([]);setPortfolioStatus("");setTradeHistory([]);setSignalHistory([]);setLiveSignals([]);setSelectedTrade(null);setTrialRecommendations([]);
+   setMaxTradeUsd(null);setMaxOpenPositions(null);setDailyLossLimitUsd(null);setDailyProfitTargetUsd(null);setRiskSettingsSaved(false);setRiskSettingsScope("DEVICE ONLY");
+   setAuthStatus(message);Alert.alert("Account deleted",message);
  }
  // After "sign in with email" from the lock screen, no saved web session may sign the user back in.
  useEffect(()=>{AsyncStorage.getItem("huntx_reauth_required").then(value=>{
@@ -1397,6 +1407,7 @@ async function refreshSpiderWallet(){
   <View style={s.statusPanel}><Text style={s.statusEyebrow}>ACCOUNT ACCESS</Text><Text style={s.statusTitle}>{authStatus}</Text><Text style={s.mutedSmall}>{paid?"All standard and premium features are enabled.":trial?"Your 10-day trial includes discovery, research, portfolio tools and two daily high-priority signal recommendations at 10:00 AM and 7:00 PM in your local time zone. Full signal feed and trading remain premium.":"Sign in to check your account entitlement."}</Text></View>
   <Pressable style={s.button} onPress={()=>{setAuthUrl("https://huntx-ai-visual-preview.onrender.com/auth.html");setAuthOpen(true)}}><Text style={s.btnText}>{authUser?"MANAGE ACCOUNT / SIGN OUT":"SIGN IN / CREATE ACCOUNT"}</Text></Pressable>
   <SubscriptionControls authToken={authToken} paid={paid}/>
+  {!!authToken&&<DeleteAccount token={authToken} onDeleted={onAccountDeleted}/>}
   <View style={[s.statusPanel,{marginTop:12}]}><Text style={s.statusEyebrow}>DEVICE NOTIFICATIONS</Text><Text style={s.statusTitle}>{notificationsEnabled?"ALERTS ENABLED":"ALERTS DISABLED"}</Text><Text style={s.mutedSmall}>Enable local reminders for the 10:00 AM and 7:00 PM trial signal windows. Reminders can arrive while the app is closed; open HUNTX to fetch the live recommendation. Actual signal delivery while closed needs remote push setup.</Text><Pressable style={[s.button,{marginTop:10}]} onPress={enableNotifications}><Text style={s.btnText}>{notificationsEnabled?"REFRESH NOTIFICATION PERMISSION":"ENABLE HUNTX ALERTS"}</Text></Pressable><Text style={s.scanStatus}>{notificationStatus}</Text><Text style={s.mutedSmall}>{remotePushStatus}</Text></View>
   <View style={[s.statusPanel,{marginTop:12}]}><Text style={s.statusEyebrow}>BIOMETRIC APP LOCK</Text><Text style={s.statusTitle}>{biometricEnabled?"DEVICE BIOMETRIC LOCK ON":"OPTIONAL DEVICE LOCK"}</Text><Text style={s.mutedSmall}>Use your phone's built-in Face ID, fingerprint, or secure device authentication to unlock HUNTX. The app never accesses or stores face images or fingerprint data.</Text><Pressable style={[s.button,{marginTop:10}]} onPress={async()=>{try{if(biometricEnabled)await onDisableBiometric();else await onEnableBiometric();}catch(error){setAuthStatus(String(error.message||"Biometric setup unavailable."));}}}><Text style={s.btnText}>{biometricEnabled?"DISABLE BIOMETRIC LOCK":"ENABLE FACE ID / FINGERPRINT"}</Text></Pressable><Text style={s.scanStatus}>{biometricEnabled?"Protected by the device operating system.":"Requires biometrics enrolled in device settings and a rebuilt app."}</Text></View>
  </View>
