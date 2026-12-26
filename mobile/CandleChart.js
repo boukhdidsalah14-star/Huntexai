@@ -1,19 +1,22 @@
 import {Text} from "./Typography";
 import React,{useState} from "react";
 import {View,Pressable} from "react-native";
+import {candleIndex} from "./tradeMarkers";
 
 const UP="#38f5a8",DOWN="#ff5c8a",PLOT=180,VOLUME=34;
 const price=v=>"$"+Number(v).toPrecision(5);
 
 // Candles drawn from the provider's OHLCV rows only. Tap one to read its values.
-export default function CandleChart({candles,entryPrice,emptyText,count=48}){
+export default function CandleChart({candles,entryPrice,emptyText,count=48,markers=[]}){
  const [picked,setPicked]=useState(null);
  const rows=(candles||[]).slice(-count);
  const frame={marginTop:8,borderRadius:14,backgroundColor:"#0c0a12",borderWidth:1,borderColor:"#7a70a8",padding:8,overflow:"hidden"};
  if(!rows.length)return <View style={[frame,{height:120,alignItems:"center",justifyContent:"center"}]}><Text style={{color:"#7dd3fc",fontSize:11,fontWeight:"800",textAlign:"center"}}>{emptyText}</Text></View>;
  const entry=Number(entryPrice)>0?Number(entryPrice):null;
- const high=Math.max(...rows.map(c=>Number(c.high)),...(entry?[entry]:[]));
- const low=Math.min(...rows.map(c=>Number(c.low)),...(entry?[entry]:[]));
+ const placed=markers.map(m=>({...m,index:candleIndex(rows,m.time)})).filter(m=>m.index>=0);
+ const extra=[...(entry?[entry]:[]),...placed.map(m=>m.price)];
+ const high=Math.max(...rows.map(c=>Number(c.high)),...extra);
+ const low=Math.min(...rows.map(c=>Number(c.low)),...extra);
  const span=high-low||Math.max(Math.abs(high)*.01,1e-12);
  const y=v=>6+(1-(Number(v)-low)/span)*(PLOT-12);
  const maxVolume=Math.max(...rows.map(c=>Number(c.volume)||0),1);
@@ -30,6 +33,7 @@ export default function CandleChart({candles,entryPrice,emptyText,count=48}){
        <View style={{position:"absolute",left:"15%",width:"70%",top,height:Math.max(2,Math.abs(y(c.open)-y(c.close))),backgroundColor:color,borderRadius:1}}/>
       </Pressable>;})}
      </View>
+     {placed.map((m,i)=><View key={i} pointerEvents="none" style={{position:"absolute",left:((m.index+.5)/rows.length*100)+"%",marginLeft:-8,top:y(m.price)-8,width:16,height:16,borderRadius:8,alignItems:"center",justifyContent:"center",backgroundColor:m.type==="ENTRY"?"#7dd3fc":"#ffcc66"}}><Text style={{color:"#0c0a12",fontSize:9,fontWeight:"900"}}>{m.type==="ENTRY"?"B":"S"}</Text></View>)}
      {entry&&<View pointerEvents="none" style={{position:"absolute",left:0,right:0,top:y(entry),height:1,backgroundColor:"#ffcc66"}}/>}
      {entry&&<View pointerEvents="none" style={{position:"absolute",left:0,top:y(entry)-8,paddingHorizontal:5,paddingVertical:2,borderRadius:4,backgroundColor:"#ffcc66"}}><Text style={{color:"#1a1206",fontSize:8,fontWeight:"900"}}>▲ ENTRY</Text></View>}
     </View>
@@ -41,5 +45,6 @@ export default function CandleChart({candles,entryPrice,emptyText,count=48}){
     {[high,low+span/2,low].map((v,i)=><Text key={i} numberOfLines={1} style={{color:"#968dbd",fontSize:8}}>{price(v)}</Text>)}
    </View>
   </View>
+  {!!markers.length&&<Text style={{color:"#968dbd",fontSize:10,marginTop:6}}>B = buy, S = sell{placed.length<markers.length?" · "+(markers.length-placed.length)+" outside this chart; try a longer timeframe":""}</Text>}
  </View>;
 }

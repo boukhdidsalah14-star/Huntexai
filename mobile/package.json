@@ -11,7 +11,8 @@
     "check:crawler": "node scripts/sync-crawler.js --check",
     "check:jsx": "node scripts/check-jsx.js",
     "check:spider-wallet": "node scripts/check-spider-wallet.js",
-    "check:trial-reminders": "node scripts/check-trial-reminders.js"
+    "check:trial-reminders": "node scripts/check-trial-reminders.js",
+    "check:trade-markers": "node scripts/check-trade-markers.js"
   },
   "dependencies": {
     "expo": "~52.0.0",

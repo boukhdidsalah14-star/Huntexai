@@ -56,6 +56,9 @@ jobs:
       - name: Verify trial reminder scheduling
         working-directory: mobile
         run: npm run check:trial-reminders
+      - name: Verify trade chart markers
+        working-directory: mobile
+        run: npm run check:trade-markers
       - name: Generate Android project
         working-directory: mobile
         env:
