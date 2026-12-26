@@ -292,7 +292,12 @@ def run_job(job_id):
         order = sol.create_trading_order({**payload, "wallet_address": address}, identity)
         request_id = order["request_id"]
         _finish(job_id, "RUNNING", request_id=request_id)
-        signed = turnkey.sign_solana_transaction(organization, address, order["transaction"])
+        signer = turnkey.signer_for_user(user_id, organization, address)
+        signed = turnkey.sign_solana_transaction(
+            organization, address, order["transaction"],
+            api_public_key=signer["api_public_key"],
+            api_private_key=signer["api_private_key"],
+        )
         if not _may(user_id, side):  # a stop arrived while signing
             sol.cancel_trading_order({"request_id": request_id}, identity)
             return _finish(job_id, "FAILED", "Automation was stopped before broadcast.")
