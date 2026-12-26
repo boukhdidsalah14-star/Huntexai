@@ -4,7 +4,7 @@ export const C={bg:"#05030b",surface:"#0e0a1c",raised:"#171030",line:"#2e2054",p
 // Gradients and glass used by cards, buttons and navigation.
 export const G={button:["#7c3aed","#9d5cff","#38bdf8"],hero:["#2a1262","#140b33","#07182b"],glass:["rgba(92,56,178,0.30)","rgba(20,13,44,0.62)"],
  screen:["#160a35","#05030b","#05030b"],edge:"rgba(167,139,250,0.24)"};
-export const API="https://huntx-ai-api.onrender.com";
+export {API} from "./config";
 export const money=v=>{const n=Number(v);if(v===null||v===undefined||v===""||!Number.isFinite(n))return "—";const a=Math.abs(n),sign=n<0?"-":"";return sign+"$"+(a>=1e9?(a/1e9).toFixed(2)+"B":a>=1e6?(a/1e6).toFixed(2)+"M":a>=1e3?(a/1e3).toFixed(1)+"K":a>=1?a.toFixed(2):a.toPrecision(3))};
 export const pct=v=>{const n=Number(v);return v===null||v===undefined||!Number.isFinite(n)?"—":(n>0?"+":"")+n.toFixed(2)+"%"};
 export async function api(path,token,options={}){

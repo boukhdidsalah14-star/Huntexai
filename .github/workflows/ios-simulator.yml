@@ -20,6 +20,8 @@ jobs:
     env:
       EXPO_PUBLIC_PHANTOM_SDK_KEY: ${{ secrets.PHANTOM_SDK_KEY }}
       EXPO_PUBLIC_EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
+      EXPO_PUBLIC_API_URL: ${{ vars.API_URL }}
+      EXPO_PUBLIC_SIGN_IN_URL: ${{ vars.SIGN_IN_URL }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

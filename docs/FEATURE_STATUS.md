@@ -1,0 +1,18 @@
+# Feature status for buyers (26 December 2026)
+
+"Tested" means automated tests with providers, chain and wallets faked. **No real-money trade and no real-phone test has been done.**
+
+| Area | State |
+| --- | --- |
+| Market discovery, charts, bubble map, wallet search, X and global search | Built; live providers and devices not verified in this round |
+| Signals, ratings, history, trial picks at 10:00 and 19:00 | Built and tested |
+| Phantom manual trading, 1% fee | Built and tested with fakes |
+| Automatic trading, stop-loss, take-profit, exit signals | Built and tested with fakes; off by default |
+| Spider Wallet creation and signing limits | Built, never run against Turnkey; **recovery, export and owner-side revoke are missing** |
+| Connection tracing | Built and tested with fakes |
+| AI assistant, voice | Built; chat needs your OpenAI key |
+| Push notifications | Code present; needs your credentials and device test |
+| Subscriptions (USDC) | Built and tested with fakes |
+| iOS | Simulator build only |
+
+Known risks: `SPRINT_REPORT_2026-12-25.md` (dependency advisories, trading risks). A compromised server could still make bad swaps with a Spider Wallet. Get legal advice before offering trading or signals to the public. Older documents in this folder may be out of date; this one is current.
