@@ -1,4 +1,4 @@
-// Embeds web/spider-crawler.html (crawler design from commit 498b7c96) into the app bundle so the
+// Embeds web/spider-crawler.html (the original HUNTX crawler) into the app bundle so the
 // installed app never depends on a remote page. Usage: node scripts/sync-crawler.js [--check]
 const fs = require("fs");
 const path = require("path");
