@@ -29,6 +29,19 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(trace.build("Z" * 44, "wallet", [("s1", tx())])["links"], [])
 
 
+class SignalLevelTests(unittest.TestCase):
+    def test_levels_are_ordered_and_targets_match_their_risk_reward(self):
+        candles = [{"high": 11, "low": 9, "close": 10} for _ in range(20)]
+        levels = crawler._levels(candles)
+        self.assertEqual((levels["entryLow"], levels["entryHigh"], levels["stopLoss"]), (9.0, 10.5, 8.0))
+        self.assertEqual([t["price"] for t in levels["takeProfits"]], [9.75 + 1.5 * 1.75, 9.75 + 3 * 1.75])
+
+    def test_no_levels_from_too_little_or_flat_data(self):
+        self.assertIsNone(crawler._levels([{"high": 1, "low": 1, "close": 1}] * 20))
+        self.assertIsNone(crawler._levels([{"high": 11, "low": 9, "close": 10}] * 5))
+        self.assertIsNone(crawler._levels([{}] * 20))
+
+
 class SignalRatingTests(unittest.TestCase):
     def test_a_forming_candle_is_ignored(self):
         candles = [{"time": 0}, {"time": 3600}]

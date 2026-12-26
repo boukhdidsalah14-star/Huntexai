@@ -864,6 +864,29 @@ def _rate_signal(token, fast, slow):
             "riskLevel": level, "riskReasons": reasons}
 
 
+def _levels(candles):
+    """Entry range, stop and targets from completed candles: average true range (14) and the 10-candle low.
+    Targets are 1.5 and 3 times the risk from the middle of the entry range. A rule of thumb, not a forecast."""
+    try:
+        rows = [(float(c["high"]), float(c["low"]), float(c["close"])) for c in candles[-15:]]
+    except (KeyError, TypeError, ValueError):
+        return None
+    if len(rows) < 15:
+        return None
+    atr = sum(max(h - l, abs(h - prev[2]), abs(l - prev[2])) for prev, (h, l, _) in zip(rows, rows[1:])) / 14
+    close = rows[-1][2]
+    low, high = close - 0.5 * atr, close + 0.25 * atr
+    stop = min(min(l for _, l, _ in rows[-10:]), low - 0.5 * atr)
+    entry = (low + high) / 2
+    risk = entry - stop
+    if atr <= 0 or stop <= 0 or risk <= 0:
+        return None
+    return {"entryLow": low, "entryHigh": high, "stopLoss": stop,
+            "takeProfits": [{"price": entry + r * risk, "riskReward": r} for r in (1.5, 3.0)],
+            "riskPercent": round(risk / entry * 100, 1),
+            "basis": "Candle closes and ATR(14) at the last completed candle. Not the live price."}
+
+
 @router.get("/signals/live")
 def live_technical_signals(
     limit: int = Query(12, ge=3, le=30),
@@ -930,6 +953,9 @@ def live_technical_signals(
                 "candleTime": candles[-1].get("time"),
                 "fastSma": round(fast_now, 12),
                 "slowSma": round(slow_now, 12),
+                "levels": _levels(candles) if direction == "LONG_SETUP" else None,
+                "reason": "SMA 9 crossed %s SMA 21 on the last completed %s candle." % (
+                    "above" if direction == "LONG_SETUP" else "below", timeframe),
                 "riskFlags": token.get("riskFlags") or [],
                 "source": "GeckoTerminal OHLCV + public DEX market data",
                 **_rate_signal(token, fast_now, slow_now),
