@@ -16,7 +16,8 @@ jobs:
       - name: Assemble and commit
         run: |
           set -euo pipefail
-          ls .tmp_chunks | sort
+          ls -l .tmp_chunks
+          sha256sum .tmp_chunks/part_* || true
           cat .tmp_chunks/part_* | tr -d '\n\r ' | base64 -d > /tmp/u.tgz
           echo "46b75cfe5bde7e27ce7d2b3e2159455bf0e6502d6d134f9b691650493fdcd042  /tmp/u.tgz" | sha256sum -c -
           rm -rf /tmp/u && mkdir -p /tmp/u && tar -xzf /tmp/u.tgz -C /tmp/u
