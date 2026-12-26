@@ -161,6 +161,13 @@ class WorkerTests(FlowCase):
             worker.run_job(job)
         self.assertEqual(self.signatures, 0)
 
+    def test_missing_per_user_signer_fails_before_order_preparation(self):
+        job = self.plan()[0]
+        with mock.patch.dict(os.environ, {"TURNKEY_USER_SIGNERS": ""}):
+            worker.run_job(job)
+        self.assertEqual((self.jobs(), self.signatures), ([("BUY", "FAILED")], 0))
+        with Session(self.engine) as db:
+            self.assertEqual(db.query(m.TradeIntent).count(), 0)
     def test_signer_failure_releases_the_order(self):
         job = self.plan()[0]
         with mock.patch.object(turnkey, "sign_solana_transaction", side_effect=turnkey.SignerError("denied by policy")):
