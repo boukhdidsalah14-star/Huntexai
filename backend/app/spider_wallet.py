@@ -55,7 +55,8 @@ def policy_condition(wallet):
 
 def _creation_enabled():
     return bool(os.getenv("SPIDER_WALLET_CREATION_ENABLED", "").strip().lower() == "true"
-                and os.getenv("TURNKEY_ORGANIZATION_ID", "").strip() and turnkey.configured())
+                and os.getenv("TURNKEY_ORGANIZATION_ID", "").strip() and turnkey.configured()
+                and sol.SOLANA_FEE_RECIPIENT)
 
 
 def _view(row):

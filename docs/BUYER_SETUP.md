@@ -4,7 +4,7 @@ You use your own accounts. Keys go in your hosting and build settings, never in 
 
 ## Do this first: fee wallets
 Set `HUNTX_FEE_RECIPIENT_SOLANA`, `HUNTX_FEE_RECIPIENT_ETHEREUM` and `HUNTX_FEE_RECIPIENT_BSC` to your own addresses.
-**If you leave them unset, the 1% trading fee is paid to the seller's wallets.**
+**Trading on a chain stays off until its fee wallet is set.** The same variables are needed to run the backend tests.
 Create the wrapped-SOL token account for your Solana fee wallet; selling is disabled without it.
 
 ## Server (Render or any Docker host; `backend/Dockerfile`)
@@ -23,6 +23,7 @@ Set the variables, then run `python scripts/check_setup.py` to see what is missi
 
 Leave `AUTO_TRADING_ENABLED` and `SPIDER_WALLET_CREATION_ENABLED` unset until you have tested them (see `FEATURE_STATUS.md`).
 Automatic trading also needs an always-on worker: `python -m app.auto_worker`.
+Before enabling it, run `python scripts/check_sell_quote.py TOKEN_MINT WALLET_ADDRESS` with a wallet that does not hold the token.
 
 ## App builds
 In GitHub repository settings:

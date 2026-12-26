@@ -4,7 +4,7 @@
 // JSX rule: whitespace-only text that contains a newline is dropped; anything else is kept.
 const fs = require("fs"), path = require("path");
 const parser = require("@babel/parser"), traverse = require("@babel/traverse").default;
-const files = ["App.js", "AutoTradingPanel.js", "BubbleMap.js", "CandleChart.js", "Home.js", "NotificationSettings.js", "Tools.js", "TraceView.js", "ui.js"];
+const files = ["App.js", "AutoTradingPanel.js", "BubbleMap.js", "CandleChart.js", "Home.js", "NotificationSettings.js", "Tools.js", "TraceView.js", "WalletAlerts.js", "ui.js"];
 const tag = n => { if (n.type === "JSXFragment") return "<>"; const o = n.openingElement.name; return o.type === "JSXIdentifier" ? o.name : o.type === "JSXMemberExpression" ? o.object.name + "." + o.property.name : "?"; };
 const problems = [];
 let current = "";

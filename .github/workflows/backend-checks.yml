@@ -24,6 +24,9 @@ jobs:
         working-directory: backend
     env:
       DATABASE_URL: sqlite:////tmp/huntx-ai-ci.db
+      HUNTX_FEE_RECIPIENT_SOLANA: GqPh42YttGBWoarA4oqCWcCD8izWATg65QweEDEkQsGr
+      HUNTX_FEE_RECIPIENT_ETHEREUM: "0x52294E36286795126E649b682c0Ce5Cb92271852"
+      HUNTX_FEE_RECIPIENT_BSC: "0x52294E36286795126E649b682c0Ce5Cb92271852"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -55,6 +58,9 @@ jobs:
         working-directory: backend
     env:
       DATABASE_URL: postgresql+psycopg://postgres:ci-only@localhost:5432/huntx_migration_ci
+      HUNTX_FEE_RECIPIENT_SOLANA: GqPh42YttGBWoarA4oqCWcCD8izWATg65QweEDEkQsGr
+      HUNTX_FEE_RECIPIENT_ETHEREUM: "0x52294E36286795126E649b682c0Ce5Cb92271852"
+      HUNTX_FEE_RECIPIENT_BSC: "0x52294E36286795126E649b682c0Ce5Cb92271852"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

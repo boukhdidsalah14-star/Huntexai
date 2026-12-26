@@ -106,6 +106,26 @@ class WorkerTests(FlowCase):
         worker.enqueue_exits("fee-user")
         self.assertEqual(self.jobs(), [("BUY", "DONE"), ("SELL", "QUEUED")])
 
+    def test_the_rest_of_a_partly_filled_sale_is_sold(self):
+        worker.run_once()
+        self.price = 0.000001
+        worker.enqueue_exits("fee-user")
+        self.edit_job(status="DONE")
+        with Session(self.engine) as db:
+            row = db.query(m.TradeRecord).filter_by(side="BUY").one()
+            row.quantity = row.quantity / 4
+            left = row.quantity
+            db.commit()
+        worker.enqueue_exits("fee-user")
+        self.assertEqual((self.job().status, self.job().token_amount), ("QUEUED", left))
+
+    def test_a_stop_loss_sale_sends_its_own_notice(self):
+        with mock.patch.object(ext, "notify_user") as sent:
+            worker._notify_exit("fee-user", "STOP_LOSS", True)
+            worker._notify_exit("fee-user", "TAKE_PROFIT", False)
+        self.assertEqual([c.args[1] for c in sent.call_args_list], ["stop_loss", "take_profit"])
+        self.assertIn("waiting", sent.call_args_list[0].args[3])
+
     def test_an_exit_signal_sells_only_when_the_user_opted_in(self):
         worker.run_once()
         with Session(self.engine) as db:

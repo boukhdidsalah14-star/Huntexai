@@ -107,12 +107,12 @@ def _simulate(tx_b64):
 def trading_status(identity: dict = Depends(m.current_user)):
     with Session(m.engine) as db:
         m._premium_user(db, identity["id"])
-    ready = bool(os.getenv("JUPITER_API_KEY", "").strip())
+    ready = bool(os.getenv("JUPITER_API_KEY", "").strip() and SOLANA_FEE_RECIPIENT)
     return {"ok": True, "chain": "solana-mainnet", "router": "Jupiter Swap API v2 (build)",
             "wallet_signing": "USER_APPROVAL_REQUIRED", "automatic_background_execution": False,
             "execution_ready": ready, "huntx_fee": {"rate_percent": 1.0, "asset": "SOL", "recipient": SOLANA_FEE_RECIPIENT},
             "notice": "Every swap is approved and signed in your own wallet. The 1% SOL fee is part of that same transaction."
-                      if ready else "Trading is disabled until the server's Jupiter API key is configured."}
+                      if ready else "Trading is disabled until the server's Jupiter API key and fee wallet are configured."}
 
 
 @router.post("/me/trading/order")
@@ -126,6 +126,8 @@ def create_trading_order(payload: dict = Body(...), identity: dict = Depends(m.c
         raise HTTPException(400, "Choose a token mint other than wrapped SOL.")
     if side not in ("BUY", "SELL"):
         raise HTTPException(400, "Side must be BUY or SELL.")
+    if not SOLANA_FEE_RECIPIENT:
+        raise HTTPException(503, "Trading is unavailable: HUNTX_FEE_RECIPIENT_SOLANA is not set on the server.")
     if wallet == SOLANA_FEE_RECIPIENT:
         raise HTTPException(400, "The HUNTX fee wallet cannot be used as a trading wallet.")
     signal_id = str(payload.get("signal_id") or "") or None

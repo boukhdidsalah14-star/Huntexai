@@ -101,6 +101,23 @@ class AlertTests(unittest.TestCase):
             self.assertIsNone(alerts._liquidity("bsc", "0xabc"))
         self.liquidity.start()
 
+    def test_followed_wallet_notifies_only_about_new_activity(self):
+        address = "So11111111111111111111111111111111111111112"
+        with mock.patch.object(alerts, "_signatures", return_value=["b", "a"]):
+            self.assertEqual(alerts.add_wallet_alert({"address": address}, self.me())["addresses"], [address])
+            self.assertEqual(alerts.check_wallets(), 0)
+        with mock.patch.object(alerts, "_signatures", return_value=["d", "c", "b", "a"]):
+            self.assertEqual(alerts.check_wallets(), 1)
+            self.assertEqual(alerts.check_wallets(), 0)
+        self.assertEqual(self.sent[-1][1], "wallet_activity")
+        self.assertIn(": 2 new", self.sent[-1][3])
+        with mock.patch.object(alerts, "_signatures", side_effect=OSError("down")):
+            self.assertEqual(alerts.check_wallets(), 0)
+        self.assertEqual(alerts.list_wallet_alerts(self.me(OTHER))["addresses"], [])
+        self.assertEqual(alerts.remove_wallet_alert(address, self.me())["addresses"], [])
+        with self.assertRaises(HTTPException):
+            alerts.add_wallet_alert({"address": "nope"}, self.me())
+
     def test_validation_and_ownership(self):
         for bad in ("abc", -1, 0, float("nan"), True, 101):
             with self.assertRaises(HTTPException):

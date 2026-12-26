@@ -34,7 +34,7 @@ router = APIRouter(tags=["account"])
 DELETE = (
     m.RiskPolicy, m.ChainRiskSetting, m.TradeIntent, m.SignalHistory, m.TrialSignalDelivery,
     m.TrialSignalPreference, m.TradeRecord, m.WatchlistItem, m.TradeSignalLink, m.EmergencyStop,
-    m.AuditLog, alerts.AlertSetting, alerts.PositionTarget, chat.ChatMessage, chat.ChatSession,
+    m.AuditLog, alerts.AlertSetting, alerts.PositionTarget, alerts.WatchedWallet, chat.ChatMessage, chat.ChatSession,
     chat.AiUsage, billing.SubscriptionState, reminders.LifecycleNotice, ext.PushToken,
     ext.AssistantPref, ext.PortfolioHolding, signing.EvmSigningSession, tr.PaperPosition,
     tr.TradingAuthorization, tr.AutoWallet, tr.AutoJob, tr.SpiderWallet, tr.ExitSignalOptIn,

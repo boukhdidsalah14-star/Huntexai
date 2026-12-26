@@ -249,15 +249,15 @@ def _finish(job_id, status, detail=None, request_id=None):
 
 
 def _exit_recheck(user_id, job_id):
-    """(quantity, None) if this exit is still wanted right now, else (None, reason)."""
+    """(quantity, None, why) if this exit is still wanted right now, else (None, reason, None)."""
     with Session(m.engine) as db:
         job, auth = db.get(tr.AutoJob, job_id), db.get(tr.TradingAuthorization, user_id)
         row = db.get(m.TradeRecord, int(job.job_key.rsplit(":", 1)[1]))
         if not row or row.user_id != user_id or row.status != "OPEN" or row.token_address != job.mint or not row.quantity:
-            return None, "The position is no longer open."
+            return None, "The position is no longer open.", None
         intent = db.query(m.TradeIntent).filter_by(user_id=user_id, request_id=row.external_id).first()
         if not intent or intent.wallet_address != auth.session_wallet:
-            return None, "The position belongs to another wallet."
+            return None, "The position belongs to another wallet.", None
         mint, entry, quantity = job.mint, float(row.entry_price or 0), float(row.quantity)
         signalled = _exit_signalled(db, user_id, mint, row.opened_at)
         stop, take = auth.stop_loss_pct, auth.take_profit_pct
@@ -265,9 +265,21 @@ def _exit_recheck(user_id, job_id):
         price, _ = _price_and_liquidity(mint)
     except Exception:
         price = 0
-    if not (signalled and price > 0) and not te.exit_reason(entry, price, stop, take):
-        return None, "The exit price is not currently met or could not be verified."
-    return quantity, None
+    why = te.exit_reason(entry, price, stop, take)
+    if not (signalled and price > 0) and not why:
+        return None, "The exit price is not currently met or could not be verified.", None
+    return quantity, None, why or "EXIT_SIGNAL"
+
+
+EXIT_NOTICES = {"STOP_LOSS": ("stop_loss", "HUNTX stop-loss sale"),
+                "TAKE_PROFIT": ("take_profit", "HUNTX take-profit sale"),
+                "EXIT_SIGNAL": ("signals", "HUNTX exit-signal sale")}
+
+
+def _notify_exit(user_id, why, pending):
+    category, title = EXIT_NOTICES[why]
+    state = "Sent to Solana; waiting for confirmation." if pending else "Confirmed on Solana."
+    ext.notify_user(user_id, category, title, state + " Open HUNTX for the details.", {"event": category})
 
 
 def run_job(job_id):
@@ -285,7 +297,7 @@ def run_job(job_id):
     if not _may(user_id, side):
         return _finish(job_id, "FAILED", "Automation was stopped before the order.")
     if side == "SELL":
-        quantity, skip = _exit_recheck(user_id, job_id)
+        quantity, skip, why = _exit_recheck(user_id, job_id)
         if skip:
             return _finish(job_id, "SKIPPED", skip)
         payload["token_amount"] = quantity
@@ -332,6 +344,8 @@ def run_job(job_id):
         policy.protective_exit.reset(token)
     pending = bool((result.get("record") or {}).get("pending"))
     _finish(job_id, "SUBMITTED" if pending else "DONE")
+    if side == "SELL":
+        _notify_exit(user_id, why, pending)
     m._audit(user_id, "AUTO_ORDER_SENT", {"job": job_id, "side": side, "request_id": request_id, "finalized": not pending})
 
 

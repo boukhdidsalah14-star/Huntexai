@@ -215,6 +215,13 @@ class ComposeTests(FlowCase):
         with Session(self.engine) as db:
             self.assertEqual(db.query(m.TradeIntent).one().status, "EXPIRED")
 
+    def test_no_solana_order_without_a_fee_wallet(self):
+        with mock.patch.object(sol, "SOLANA_FEE_RECIPIENT", ""):
+            with self.assertRaises(HTTPException) as caught:
+                sol.create_trading_order({"wallet_address": self.address, "token_mint": MINT, "side": "BUY",
+                                          "amount_usd": 10}, ME)
+        self.assertEqual(caught.exception.status_code, 503)
+
     def test_sell_is_refused_until_fee_account_exists(self):
         self.fee_account_exists = False
         with self.assertRaises(HTTPException) as ctx:

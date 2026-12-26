@@ -7,6 +7,7 @@ To alert while the app is closed, a scheduler calls POST /internal/alerts/run wi
 import hmac
 import math
 import os
+import re
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException
 from sqlalchemy import Float, Integer, String
@@ -32,6 +33,14 @@ class LiquidityWatch(m.Base):
     __tablename__ = "liquidity_watches"
     trade_id = mapped_column(Integer, primary_key=True)
     peak_usd = mapped_column(Float, nullable=False)
+
+
+class WatchedWallet(m.Base):
+    """A public Solana address a user follows, with the newest signature already seen."""
+    __tablename__ = "watched_wallets"
+    user_id = mapped_column(String, primary_key=True)
+    address = mapped_column(String, primary_key=True)
+    last_signature = mapped_column(String, nullable=False, default="")
 
 
 class AlertSetting(m.Base):
@@ -119,6 +128,81 @@ def check_liquidity(user_id):
             warned.append({"trade_id": trade_id, "symbol": symbol, "kind": "LIQUIDITY_DROP",
                            "drop_percent": percent, "liquidity_usd": now, "previous_usd": peak})
     return warned
+
+
+WALLET_LIMIT = 10
+ADDRESS = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
+
+
+def _signatures(address):
+    """Newest first. Raises if the chain cannot be read."""
+    rows = m._solana_rpc("getSignaturesForAddress", [address, {"limit": 20, "commitment": "finalized"}])
+    return [r["signature"] for r in rows or []]
+
+
+def check_wallets():
+    with Session(m.engine) as db:
+        watched = [(w.user_id, w.address, w.last_signature) for w in db.query(WatchedWallet).all()]
+    sent, cache = 0, {}
+    for user_id, address, last in watched:
+        if address not in cache:
+            try:
+                cache[address] = _signatures(address)
+            except Exception:
+                cache[address] = None
+        found = cache[address]
+        if not found or found[0] == last:
+            continue
+        with Session(m.engine) as db:
+            # Compare-and-set, so two overlapping runs cannot both notify.
+            changed = db.query(WatchedWallet).filter_by(user_id=user_id, address=address, last_signature=last).update(
+                {"last_signature": found[0]}, synchronize_session=False)
+            db.commit()
+        if changed != 1:
+            continue
+        count = found.index(last) if last in found else len(found)
+        more = "" if last in found or not last else "+"
+        notify_user(user_id, "wallet_activity", "HUNTX watched wallet",
+                    f"{address[:4]}…{address[-4:]}: {count}{more} new transaction(s).",
+                    {"event": "wallet_activity", "address": address})
+        sent += 1
+    return sent
+
+
+def _wallet_list(db, user_id):
+    return [w.address for w in db.query(WatchedWallet).filter_by(user_id=user_id).order_by(WatchedWallet.address).all()]
+
+
+@router.get("/me/wallet-alerts")
+def list_wallet_alerts(identity: dict = Depends(m.require_standard_access)):
+    with Session(m.engine) as db:
+        return {"ok": True, "addresses": _wallet_list(db, identity["id"])}
+
+
+@router.post("/me/wallet-alerts")
+def add_wallet_alert(payload: dict = Body(...), identity: dict = Depends(m.require_standard_access)):
+    address = str(payload.get("address") or "").strip()
+    if not ADDRESS.fullmatch(address):
+        raise HTTPException(400, "Enter a valid Solana wallet address.")
+    with Session(m.engine) as db:
+        if not db.get(WatchedWallet, (identity["id"], address)):
+            if len(_wallet_list(db, identity["id"])) >= WALLET_LIMIT:
+                raise HTTPException(409, f"You can follow up to {WALLET_LIMIT} wallets.")
+            try:
+                found = _signatures(address)  # activity before today is not news
+            except Exception:
+                raise HTTPException(502, "Could not read this wallet right now. Try again.")
+            db.add(WatchedWallet(user_id=identity["id"], address=address, last_signature=found[0] if found else ""))
+            db.commit()
+        return {"ok": True, "addresses": _wallet_list(db, identity["id"])}
+
+
+@router.delete("/me/wallet-alerts/{address}")
+def remove_wallet_alert(address: str, identity: dict = Depends(m.require_standard_access)):
+    with Session(m.engine) as db:
+        db.query(WatchedWallet).filter_by(user_id=identity["id"], address=address).delete()
+        db.commit()
+        return {"ok": True, "addresses": _wallet_list(db, identity["id"])}
 
 
 def _levels(db, user_id):
@@ -268,6 +352,10 @@ def run_all(x_cron_secret: str | None = Header(default=None)):
     warnings = sum(len(check_liquidity(u)) for u in users)
     from app import reminders
     extra = {}
+    try:
+        extra["wallet_alerts"] = check_wallets()
+    except Exception:
+        extra["wallet_alerts"] = "failed"
     for name, task in (("lifecycle_notices", reminders.send_lifecycle_notices), ("push_receipts", reminders.check_receipts)):
         try:
             extra[name] = task()

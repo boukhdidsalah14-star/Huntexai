@@ -63,7 +63,10 @@ def _zerox(params):
 
 
 def missing_config(chain):
-    return [k for k in ("ZEROX_API_KEY", CHAINS[chain]["rpc_env"]) if not os.getenv(k, "").strip()]
+    missing = [k for k in ("ZEROX_API_KEY", CHAINS[chain]["rpc_env"]) if not os.getenv(k, "").strip()]
+    if not CHAINS[chain]["fee_recipient"]:
+        missing.append("HUNTX_FEE_RECIPIENT_" + chain.upper())
+    return missing
 
 
 def _require_chain(chain):

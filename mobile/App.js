@@ -26,6 +26,7 @@ import Tools from "./Tools";
 import CandleChart from "./CandleChart";
 import BubbleMap from "./BubbleMap";
 import NotificationSettings from "./NotificationSettings";
+import WalletAlerts from "./WalletAlerts";
 import {loadPrefs} from "./notificationPrefs";
 import AutoTradingPanel from "./AutoTradingPanel";
 import TraceView from "./TraceView";
@@ -1257,6 +1258,7 @@ async function refreshSpiderWallet(){
     <Text style={s.mutedSmall}>{walletData.notice}</Text>
    </>}
   </View>
+  <WalletAlerts api={API} authToken={authToken} address={walletAddress}/>
   <View style={s.hero}><TraceView api={API} authToken={authToken} start={walletAddress}/></View>
   </>:<>
    <View style={s.hero}><Text style={s.h2}>Trade performance</Text>

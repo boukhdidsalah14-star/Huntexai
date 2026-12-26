@@ -9,7 +9,7 @@ FEATURES = (
     ("Database", ["DATABASE_URL"]),
     ("Sign-in", ["NEON_AUTH_BASE_URL", "NEON_AUTH_JWKS_URL"]),
     ("Account deletion removes sign-in", ["NEON_API_KEY", "NEON_PROJECT_ID", "NEON_BRANCH_ID"]),
-    ("YOUR fee wallets (otherwise fees go to the seller)",
+    ("Your fee wallets (trading is off without them)",
      ["HUNTX_FEE_RECIPIENT_SOLANA", "HUNTX_FEE_RECIPIENT_ETHEREUM", "HUNTX_FEE_RECIPIENT_BSC"]),
     ("Solana trading", ["SOLANA_RPC_URL", "JUPITER_API_KEY"]),
     ("Ethereum and BNB trading", ["ZEROX_API_KEY", "ETHEREUM_RPC_URL", "BSC_RPC_URL"]),

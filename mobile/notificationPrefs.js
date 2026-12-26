@@ -9,6 +9,7 @@ export const CATEGORIES=[
  ["take_profit","Take-profit level reached"],
  ["portfolio_pnl","Profit and loss updates"],
  ["rug_warnings","Rug Shield liquidity warnings"],
+ ["wallet_activity","Followed wallet activity"],
  ["system","Account and system notices"]
 ];
 const KEY="huntx_notification_prefs_v1";

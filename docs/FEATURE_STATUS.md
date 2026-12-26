@@ -12,6 +12,7 @@
 | Connection tracing | Built and tested with fakes |
 | AI assistant, voice | Built; chat needs your OpenAI key |
 | Push notifications | Code present, with per-type settings in the app; needs your credentials and device test |
+| Followed-wallet alerts (Solana) | Built; runs with the alerts scheduler. Tested with fakes |
 | Rug Shield liquidity warning | Warns when an open position's pooled liquidity falls 40% or more from its peak; runs with the alerts scheduler. Tested with fakes |
 | Subscriptions (USDC) | Built and tested with fakes |
 | iOS | Simulator build only |

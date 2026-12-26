@@ -13,6 +13,13 @@ services:
         sync: false
       - key: JUPITER_API_KEY
         sync: false
+      # Your own fee wallets. Trading on a chain stays off until its wallet is set.
+      - key: HUNTX_FEE_RECIPIENT_SOLANA
+        sync: false
+      - key: HUNTX_FEE_RECIPIENT_ETHEREUM
+        sync: false
+      - key: HUNTX_FEE_RECIPIENT_BSC
+        sync: false
       - key: HUNTX_OWNER_USER_IDS
         sync: false
       - key: ZEROX_API_KEY

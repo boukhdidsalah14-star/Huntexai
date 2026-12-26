@@ -80,7 +80,7 @@ class PortfolioHolding(Base):
 
 Base.metadata.create_all(engine)
 
-PUSH_CATEGORIES = {"signals", "trade_execution", "trade_failures", "stop_loss", "take_profit", "portfolio_pnl", "new_launches", "watchlist", "rug_warnings", "system"}
+PUSH_CATEGORIES = {"signals", "trade_execution", "trade_failures", "stop_loss", "take_profit", "portfolio_pnl", "new_launches", "watchlist", "rug_warnings", "wallet_activity", "system"}
 PREF_FIELDS = {"identity": {"HUNTX_NEURAL", "JARVIS", "OVERLORD"}, "language": {"en", "fr", "ar"}}
 SECRET_WORDS = re.compile(r"(seed|mnemonic|private|secret|password|phrase)", re.I)
 

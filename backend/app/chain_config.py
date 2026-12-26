@@ -1,24 +1,16 @@
 """Public HUNTX fee-recipient configuration.
 
 These are public receiving addresses, not signing credentials. This module only
-records the owner's selected recipients; it does not enable fee transfers or
+reads the operator's recipients; it does not enable fee transfers or
 claim that accrued fees have been collected. Trading adapters remain gated
 independently per chain.
 """
 import os
 
-SOLANA_FEE_RECIPIENT = os.getenv(
-    "HUNTX_FEE_RECIPIENT_SOLANA",
-    "GqPh42YttGBWoarA4oqCWcCD8izWATg65QweEDEkQsGr",
-)
-ETHEREUM_FEE_RECIPIENT = os.getenv(
-    "HUNTX_FEE_RECIPIENT_ETHEREUM",
-    "0x52294E36286795126E649b682c0Ce5Cb92271852",
-)
-BSC_FEE_RECIPIENT = os.getenv(
-    "HUNTX_FEE_RECIPIENT_BSC",
-    "0x52294E36286795126E649b682c0Ce5Cb92271852",
-)
+# No defaults: whoever runs the server must name their own wallets, and trading stays off until they do.
+SOLANA_FEE_RECIPIENT = os.getenv("HUNTX_FEE_RECIPIENT_SOLANA", "").strip()
+ETHEREUM_FEE_RECIPIENT = os.getenv("HUNTX_FEE_RECIPIENT_ETHEREUM", "").strip()
+BSC_FEE_RECIPIENT = os.getenv("HUNTX_FEE_RECIPIENT_BSC", "").strip()
 
 # Configured recipient addresses do not imply that trading or fee collection
 # is implemented on that network.
