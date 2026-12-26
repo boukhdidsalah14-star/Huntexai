@@ -12,7 +12,7 @@ const say = (text: string) => { byId("status").textContent = text; };
 const organizationId = new URLSearchParams(location.search).get("org") || "";
 
 const client = new TurnkeyClient({ organizationId: __ORGANIZATION_ID__, authProxyConfigId: __AUTH_PROXY_CONFIG_ID__ });
-let otpId = "";
+let otp = { otpId: "", otpEncryptionTargetBundle: "" };
 
 function on(id: string, work: () => Promise<void>) {
   const button = byId<HTMLButtonElement>(id);
@@ -29,13 +29,13 @@ const email = () => byId<HTMLInputElement>("email").value.trim();
 on("send", async () => {
   if (!organizationId) throw new Error("Open this page from the app.");
   await client.init();
-  otpId = await client.initOtp({ otpType: OtpType.Email, contact: email() });
+  otp = await client.initOtp({ otpType: OtpType.Email, contact: email() });
   say("Code sent.");
 });
 
 on("verify", async () => {
   const { verificationToken } = await client.verifyOtp({
-    otpId, otpCode: byId<HTMLInputElement>("code").value.trim(), contact: email(), otpType: OtpType.Email,
+    ...otp, otpCode: byId<HTMLInputElement>("code").value.trim(),
   });
   // Log in only. This page never creates an account or a wallet.
   await client.loginWithOtp({ verificationToken, organizationId });
