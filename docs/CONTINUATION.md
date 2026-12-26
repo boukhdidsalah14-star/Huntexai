@@ -33,3 +33,6 @@ The complete HUNTX AI app on Android and iOS. Not a demo, prototype or sale-read
 - Owner approved: one wallet per user, which the user can recover and revoke.
 - Branch `feature/spider-wallet-per-user` (from main, not merged): in-app creation with a limited signing policy, off by default. 311 backend tests (Turnkey faked) and the Android build passed; check the iOS run.
 - Next: in-app Turnkey email sign-in for recovery, export and revoke; then a real Turnkey test. See `docs/ENVIRONMENT.md` on that branch.
+
+## Update: signals and tracing (26 December)
+On `feature/spider-wallet-per-user` (c6e7ed9, not merged): connection tracing, completed-candle signals with risk/strength rating, performance summary, opt-in sell on exit signal. 317 backend tests and the Android build passed (chain faked; no device test). This supersedes "Remaining" items 3 and 4 above, apart from live verification.
