@@ -51,7 +51,7 @@ export default function BubbleMap({items,onPress}){
  },[key]);
  return <View onLayout={e=>setWidth(Math.floor(e.nativeEvent.layout.width))} style={{width:"100%",minHeight:items.length?120:0,height:layout?layout.height:undefined}}>
   {layout&&items.map((item,i)=>{const spot=layout.spots[i];return <Floating key={item.key} index={i} style={{position:"absolute",left:spot.left,top:spot.top,width:spot.size,height:spot.size}}>
-   <Pressable accessibilityRole="button" accessibilityLabel={item.label} onPress={()=>onPress(item)} style={{width:spot.size,height:spot.size,borderRadius:spot.size/2,borderWidth:item.selected?3:1.5,borderColor:item.selected?"#ffffff":item.tone,backgroundColor:"#0e0a1c",alignItems:"center",justifyContent:"center",padding:4,overflow:"hidden",shadowColor:item.tone,shadowOpacity:.75,shadowRadius:12,elevation:6}}>
+   <Pressable accessibilityRole="button" accessibilityLabel={item.label} onPress={()=>onPress(item)} style={{width:spot.size,height:spot.size,borderRadius:spot.size/2,borderWidth:item.selected?3:1.5,borderColor:item.selected?"#ffffff":item.tone,backgroundColor:"#17141f",alignItems:"center",justifyContent:"center",padding:4,overflow:"hidden",shadowColor:item.tone,shadowOpacity:.75,shadowRadius:12,elevation:6}}>
     <View pointerEvents="none" style={{position:"absolute",width:spot.size,height:spot.size,borderRadius:spot.size/2,backgroundColor:item.tone,opacity:.13}}/>
     <View pointerEvents="none" style={{position:"absolute",top:spot.size*.08,left:spot.size*.2,width:spot.size*.34,height:spot.size*.14,borderRadius:spot.size,backgroundColor:"#ffffff",opacity:.12}}/>
     {item.content}

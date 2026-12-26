@@ -123,17 +123,17 @@ export default function AutoTradingPanel({api,authToken,paid,onConfirmIdentity})
 }
 
 const p=StyleSheet.create({
- card:{padding:14,borderRadius:14,borderWidth:1,borderColor:"#7a70a8",backgroundColor:"#0e0a1c",marginTop:14},
+ card:{padding:14,borderRadius:14,borderWidth:1,borderColor:"#7a70a8",backgroundColor:"#17141f",marginTop:14},
  eyebrow:{color:"#968dbd",fontSize:9,fontWeight:"900",letterSpacing:1.5},
  headline:{fontSize:20,fontWeight:"900",marginVertical:6},
  muted:{color:"#968dbd",fontSize:11,lineHeight:17,marginTop:4},
  warn:{color:"#ffc16a",fontSize:11,lineHeight:17,marginTop:8},
  section:{color:"#d9ccff",fontWeight:"900",letterSpacing:1.6,marginTop:22,marginBottom:8,fontSize:10},
  label:{color:"#f6f3ff",fontSize:11,fontWeight:"600",marginTop:8},
- input:{color:"#f6f3ff",backgroundColor:"#05030b",borderColor:"#2e2054",borderWidth:1,borderRadius:14,padding:13,marginTop:8,fontSize:13},
+ input:{color:"#f6f3ff",backgroundColor:"#0c0a12",borderColor:"#2c2739",borderWidth:1,borderRadius:14,padding:13,marginTop:8,fontSize:13},
  button:{backgroundColor:"#9d5cff",padding:15,borderRadius:14,alignItems:"center",marginTop:12},
- buttonText:{color:"#0e0a1c",fontWeight:"900",fontSize:11},
- secondary:{backgroundColor:"#171030",padding:14,borderRadius:14,alignItems:"center",marginTop:12},
+ buttonText:{color:"#17141f",fontWeight:"900",fontSize:11},
+ secondary:{backgroundColor:"#221e2e",padding:14,borderRadius:14,alignItems:"center",marginTop:12},
  secondaryText:{color:"#7dd3fc",fontWeight:"900",fontSize:11},
  danger:{borderWidth:1,borderColor:"#ff6680",padding:14,borderRadius:14,alignItems:"center",marginTop:12},
  dangerText:{color:"#ff9aab",fontWeight:"900",fontSize:11},
@@ -141,6 +141,6 @@ const p=StyleSheet.create({
  check:{marginTop:16},
  checkText:{color:"#d9ccff",fontSize:11,lineHeight:17},
  status:{color:"#7dd3fc",fontSize:11,marginTop:10},
- job:{paddingVertical:10,borderBottomWidth:1,borderBottomColor:"#2e2054"},
+ job:{paddingVertical:10,borderBottomWidth:1,borderBottomColor:"#2c2739"},
  jobTitle:{color:"#f6f3ff",fontSize:11,fontWeight:"600"}
 });

@@ -8,7 +8,8 @@
   },
   "dependencies": {
     "@turnkey/core": "latest",
-    "@turnkey/iframe-stamper": "latest"
+    "@turnkey/iframe-stamper": "latest",
+    "@solana/web3.js": "1.98.4"
   },
   "devDependencies": {
     "esbuild": "latest",

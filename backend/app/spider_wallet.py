@@ -11,6 +11,7 @@ server could still trade the funds badly, including to an output account it choo
 """
 import os
 import time
+from urllib.parse import quote
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -59,11 +60,20 @@ def _creation_enabled():
                 and sol.SOLANA_FEE_RECIPIENT)
 
 
+def _recovery_url(organization_id):
+    base = os.getenv("SPIDER_WALLET_RECOVERY_URL", "").strip()
+    return base + "?org=" + quote(organization_id) if base.startswith("https://") and organization_id else None
+
+
 def _view(row):
     ready = bool(row and row.status == "READY")
+    recovery = _recovery_url(row.organization_id) if ready else None
+    notice = None
+    if ready:
+        notice = ("Open recovery and sign in once before adding funds." if recovery
+                  else "Do not add funds yet: wallet recovery is not set up on this server.")
     return {"status": row.status if row else "NONE", "wallet_address": row.wallet_address if ready else None,
-            "can_create": _creation_enabled() and not ready,
-            "notice": "Do not add funds yet: in-app wallet recovery is not available." if ready else None}
+            "can_create": _creation_enabled() and not ready, "recovery_url": recovery, "notice": notice}
 
 
 def _save(user_id, **values):

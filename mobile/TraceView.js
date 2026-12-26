@@ -40,12 +40,12 @@ export default function TraceView({api,authToken,start}){
 const t=StyleSheet.create({
  title:{color:"#d9ccff",fontWeight:"900",letterSpacing:1.6,fontSize:11},
  muted:{color:"#968dbd",fontSize:11,lineHeight:17,marginTop:4},
- input:{color:"#f6f3ff",backgroundColor:"#05030b",borderColor:"#2e2054",borderWidth:1,borderRadius:14,padding:13,marginTop:10,fontSize:13},
+ input:{color:"#f6f3ff",backgroundColor:"#0c0a12",borderColor:"#2c2739",borderWidth:1,borderRadius:14,padding:13,marginTop:10,fontSize:13},
  button:{backgroundColor:"#9d5cff",padding:14,borderRadius:14,alignItems:"center",marginTop:10},
- buttonText:{color:"#0e0a1c",fontWeight:"900",fontSize:11},
+ buttonText:{color:"#17141f",fontWeight:"900",fontSize:11},
  disabled:{opacity:.5},
  status:{color:"#7dd3fc",fontSize:11,marginTop:8},
- row:{paddingVertical:10,borderBottomWidth:1,borderBottomColor:"#2e2054"},
+ row:{paddingVertical:10,borderBottomWidth:1,borderBottomColor:"#2c2739"},
  line:{color:"#f6f3ff",fontSize:12},
  address:{color:"#7dd3fc",fontWeight:"700"}
 });

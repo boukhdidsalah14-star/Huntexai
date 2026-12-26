@@ -73,3 +73,5 @@ services:
         sync: false
       - key: SPIDER_WALLET_CREATION_ENABLED
         sync: false
+      - key: SPIDER_WALLET_RECOVERY_URL
+        sync: false

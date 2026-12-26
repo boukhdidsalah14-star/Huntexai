@@ -3,7 +3,7 @@ import {View,Pressable,Animated,Easing,AccessibilityInfo,StyleSheet,Platform} fr
 import {LinearGradient} from "expo-linear-gradient";
 import Icon from "./Icon";
 import {Text} from "./Typography";
-import {C,G} from "./theme";
+import {C} from "./theme";
 
 const ITEMS=[["home","Home","home-variant-outline"],["market","Market","chart-line"],["spider","Spider","spider"],["auto","Trade","swap-horizontal-bold"],["more","More","dots-grid"]];
 const MAIN=["home","market","spider","auto"];
@@ -40,16 +40,15 @@ export default function NavBar({active,onSelect}){
   if(key==="spider")return <SpiderButton key={key} active={active==="spider"} onPress={()=>onSelect(key)}/>;
   const on=active===key||(key==="more"&&!MAIN.includes(active));
   return <Pressable key={key} testID={"nav-"+key} accessibilityRole="tab" accessibilityState={{selected:on}} onPress={()=>onSelect(key)} style={n.item}>
-   <View style={[n.iconPill,on&&n.iconPillOn]}>{on&&<LinearGradient pointerEvents="none" colors={G.button} start={{x:0,y:0}} end={{x:1,y:1}} style={n.fill}/>}<Icon name={icon} size={21} color={on?"#fff":C.dim}/></View>
+   <View style={n.iconPill}><Icon name={icon} size={24} color={on?C.purple:C.dim}/></View>
    <Text style={[n.label,on&&{color:C.text}]}>{label}</Text>
   </Pressable>})}
  </View>;
 }
 const n=StyleSheet.create({fill:{position:"absolute",top:0,left:0,right:0,bottom:0},
- bar:{flexDirection:"row",alignItems:"flex-end",marginHorizontal:10,marginBottom:Platform.OS==="ios"?6:10,paddingHorizontal:6,paddingTop:8,paddingBottom:8,borderRadius:28,backgroundColor:"rgba(16,10,36,0.97)",borderWidth:1,borderColor:G.edge},
+ bar:{flexDirection:"row",alignItems:"flex-end",paddingHorizontal:6,paddingTop:8,paddingBottom:Platform.OS==="ios"?10:12,backgroundColor:C.surface,borderTopWidth:1,borderColor:C.line},
  item:{flex:1,alignItems:"center",gap:4,minHeight:50,justifyContent:"flex-end"},
  iconPill:{width:46,height:30,borderRadius:15,alignItems:"center",justifyContent:"center",overflow:"hidden"},
- iconPillOn:{shadowColor:"#9d5cff",shadowOpacity:.8,shadowRadius:10,shadowOffset:{width:0,height:0},elevation:5},
  label:{color:C.dim,fontSize:10,fontWeight:"600"},
  spiderSlot:{flex:1.15,alignItems:"center",gap:4},
  orbit:{width:66,height:66,marginTop:-28,alignItems:"center",justifyContent:"center"},

@@ -109,4 +109,4 @@ export default function Tools({token,paid,tokens=[],initial="watch"}){
   {tab==="calc"&&<Calculator/>}{tab==="fomo"&&<AntiFomo tokens={tokens}/>}{tab==="proof"&&<Proof token={token} paid={paid}/>}{tab==="dna"&&<WalletDna token={token}/>}
  </View>;
 }
-const t=StyleSheet.create({chip:{paddingHorizontal:14,paddingVertical:9,borderRadius:20,borderWidth:1,borderColor:C.line,backgroundColor:C.surface},on:{backgroundColor:"#2e2054",borderColor:C.purple},chipText:{color:C.muted,fontSize:12,fontWeight:"600"}});
+const t=StyleSheet.create({chip:{paddingHorizontal:14,paddingVertical:9,borderRadius:20,borderWidth:1,borderColor:C.line,backgroundColor:C.surface},on:{backgroundColor:"#2c2739",borderColor:C.purple},chipText:{color:C.muted,fontSize:12,fontWeight:"600"}});

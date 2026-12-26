@@ -9,7 +9,7 @@ const price=v=>"$"+Number(v).toPrecision(5);
 export default function CandleChart({candles,entryPrice,emptyText,count=48}){
  const [picked,setPicked]=useState(null);
  const rows=(candles||[]).slice(-count);
- const frame={marginTop:8,borderRadius:14,backgroundColor:"#05030b",borderWidth:1,borderColor:"#7a70a8",padding:8,overflow:"hidden"};
+ const frame={marginTop:8,borderRadius:14,backgroundColor:"#0c0a12",borderWidth:1,borderColor:"#7a70a8",padding:8,overflow:"hidden"};
  if(!rows.length)return <View style={[frame,{height:120,alignItems:"center",justifyContent:"center"}]}><Text style={{color:"#7dd3fc",fontSize:11,fontWeight:"800",textAlign:"center"}}>{emptyText}</Text></View>;
  const entry=Number(entryPrice)>0?Number(entryPrice):null;
  const high=Math.max(...rows.map(c=>Number(c.high)),...(entry?[entry]:[]));
@@ -23,9 +23,9 @@ export default function CandleChart({candles,entryPrice,emptyText,count=48}){
   <View style={{flexDirection:"row"}}>
    <View style={{flex:1,minWidth:0}}>
     <View style={{height:PLOT}}>
-     {[0,.5,1].map(f=><View key={f} style={{position:"absolute",left:0,right:0,top:6+f*(PLOT-12),height:1,backgroundColor:"#171030"}}/>)}
+     {[0,.5,1].map(f=><View key={f} style={{position:"absolute",left:0,right:0,top:6+f*(PLOT-12),height:1,backgroundColor:"#221e2e"}}/>)}
      <View style={{flexDirection:"row",height:PLOT}}>
-      {rows.map((c,i)=>{const color=Number(c.close)>=Number(c.open)?UP:DOWN,top=Math.min(y(c.open),y(c.close));return <Pressable key={String(c.time||i)} onPress={()=>setPicked(c.time)} style={{flex:1,height:PLOT,backgroundColor:picked===c.time?"#2e2054":"transparent"}}>
+      {rows.map((c,i)=>{const color=Number(c.close)>=Number(c.open)?UP:DOWN,top=Math.min(y(c.open),y(c.close));return <Pressable key={String(c.time||i)} onPress={()=>setPicked(c.time)} style={{flex:1,height:PLOT,backgroundColor:picked===c.time?"#2c2739":"transparent"}}>
        <View style={{position:"absolute",left:"45%",width:1,top:y(c.high),height:Math.max(1,y(c.low)-y(c.high)),backgroundColor:color}}/>
        <View style={{position:"absolute",left:"15%",width:"70%",top,height:Math.max(2,Math.abs(y(c.open)-y(c.close))),backgroundColor:color,borderRadius:1}}/>
       </Pressable>;})}

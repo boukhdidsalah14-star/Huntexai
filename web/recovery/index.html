@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://api.turnkey.com https://authproxy.turnkey.com; frame-src https://export.turnkey.com; style-src 'unsafe-inline' 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://api.turnkey.com https://authproxy.turnkey.com __RPC_ORIGIN__; frame-src https://export.turnkey.com; style-src 'unsafe-inline' 'self'">
 <title>Spider Wallet recovery</title>
 <style>
 body{background:#05030b;color:#f6f3ff;font:16px system-ui,sans-serif;max-width:460px;margin:0 auto;padding:20px}
@@ -24,6 +24,11 @@ button{background:#9d5cff;color:#0e0a1c;font-weight:700}
   <button id="verify">Sign in</button>
 </section>
 <section id="actions" hidden>
+  <h2>Send SOL</h2>
+  <input id="to" placeholder="Destination Solana address" autocomplete="off">
+  <input id="amount" inputmode="decimal" placeholder="Amount in SOL">
+  <button id="withdraw">Send</button>
+  <h2>Recovery and access</h2>
   <button id="reveal">Show my recovery phrase</button>
   <p>Anyone with this phrase controls the wallet. Never send it to anyone, including support.</p>
   <div id="export"></div>

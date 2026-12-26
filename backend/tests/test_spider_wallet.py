@@ -42,6 +42,15 @@ class SpiderWalletTests(DbCase):
                 "create_policy": {"createPolicyResult": {"policyId": "p1"}},
                 "update_root_quorum": {}}[path]
 
+    def test_funding_needs_a_recovery_page(self):
+        with mock.patch.dict(os.environ, {"SPIDER_WALLET_RECOVERY_URL": ""}):
+            view = sw.spider_create(IDENTITY)
+            self.assertIsNone(view["recovery_url"])
+            self.assertIn("Do not add funds", view["notice"])
+        with mock.patch.dict(os.environ, {"SPIDER_WALLET_RECOVERY_URL": "https://recover.example/"}):
+            view = sw.spider_status(IDENTITY)
+        self.assertEqual(view["recovery_url"], "https://recover.example/?org=sub")
+
     def test_creates_restricts_and_links(self):
         view = sw.spider_create(IDENTITY)
         self.assertEqual((view["status"], view["wallet_address"]), ("READY", ADDRESS))

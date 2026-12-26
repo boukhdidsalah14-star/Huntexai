@@ -1,9 +1,11 @@
 // The wallet owner's own controls. HUNTX's server is not involved: the owner signs in to Turnkey directly.
 import { TurnkeyClient, OtpType } from "@turnkey/core";
 import { IframeStamper } from "@turnkey/iframe-stamper";
+import { Connection, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
 
 declare const __ORGANIZATION_ID__: string;
 declare const __AUTH_PROXY_CONFIG_ID__: string;
+declare const __RPC_URL__: string;
 
 const DELEGATE_NAME = "huntx-delegate";
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -42,6 +44,36 @@ on("verify", async () => {
   byId("signin").hidden = true;
   byId("actions").hidden = false;
   say("Signed in.");
+});
+
+const toHex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+const fromHex = (hex: string) => Uint8Array.from(hex.match(/../g) || [], (b) => parseInt(b, 16));
+
+// Signed by the signed-in owner, not by HUNTX: the delegate's policy does not allow transfers out.
+on("withdraw", async () => {
+  if (!__RPC_URL__) throw new Error("Sending is not set up. Use the recovery phrase instead.");
+  const amount = byId<HTMLInputElement>("amount").value.trim();
+  if (!/^\d+(\.\d{1,9})?$/.test(amount) || Number(amount) <= 0) throw new Error("Enter a valid SOL amount.");
+  const to = new PublicKey(byId<HTMLInputElement>("to").value.trim());
+  const { wallets } = await client.httpClient.getWallets({ organizationId });
+  if (wallets.length !== 1) throw new Error("No single wallet was found.");
+  const { accounts } = await client.httpClient.getWalletAccounts({ organizationId, walletId: wallets[0].walletId });
+  if (accounts.length !== 1) throw new Error("No single account was found.");
+  const from = new PublicKey(accounts[0].address);
+  if (!confirm(`Send ${amount} SOL to ${to.toBase58()}? This cannot be undone.`)) return;
+  const connection = new Connection(__RPC_URL__, "confirmed");
+  const latest = await connection.getLatestBlockhash();
+  const transaction = new Transaction({ feePayer: from, ...latest }).add(
+    SystemProgram.transfer({ fromPubkey: from, toPubkey: to, lamports: Math.round(Number(amount) * 1e9) }),
+  );
+  const { signedTransaction } = await client.httpClient.signTransaction({
+    organizationId, signWith: from.toBase58(), type: "TRANSACTION_TYPE_SOLANA",
+    unsignedTransaction: toHex(transaction.serialize({ requireAllSignatures: false, verifySignatures: false })),
+  });
+  const signature = await connection.sendRawTransaction(fromHex(signedTransaction));
+  say("Sent. Confirming: " + signature);
+  const result = await connection.confirmTransaction({ signature, ...latest });
+  say(result.value.err ? "The transfer failed on-chain: " + signature : "Confirmed: " + signature);
 });
 
 on("reveal", async () => {

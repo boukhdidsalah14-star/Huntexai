@@ -30,11 +30,11 @@ export default function WalletAlerts({api,authToken,address}){
 }
 
 const styles=StyleSheet.create({
- box:{marginTop:12,padding:12,borderRadius:13,borderWidth:1,borderColor:"#2e2054",backgroundColor:"#0e0a1c"},
+ box:{marginTop:12,padding:12,borderRadius:13,borderWidth:1,borderColor:"#2c2739",backgroundColor:"#17141f"},
  heading:{color:"#7dd3fc",fontSize:11,fontWeight:"900"},
  hint:{color:"#968dbd",fontSize:11,marginVertical:6},
  button:{padding:11,borderRadius:9,backgroundColor:"#9d5cff",alignItems:"center"},
- buttonText:{color:"#0e0a1c",fontSize:11,fontWeight:"900"},
+ buttonText:{color:"#17141f",fontSize:11,fontWeight:"900"},
  row:{flexDirection:"row",justifyContent:"space-between",paddingVertical:8},
  address:{color:"#e9e4ff",fontSize:12},
  remove:{color:"#ff7b91",fontSize:12},

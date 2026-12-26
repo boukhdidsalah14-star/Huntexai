@@ -25,6 +25,10 @@ Leave `AUTO_TRADING_ENABLED` and `SPIDER_WALLET_CREATION_ENABLED` unset until yo
 Automatic trading also needs an always-on worker: `python -m app.auto_worker`.
 Before enabling it, run `python scripts/check_sell_quote.py TOKEN_MINT WALLET_ADDRESS` with a wallet that does not hold the token.
 
+## Spider Wallet recovery page
+Build `web/recovery` with `TURNKEY_ORGANIZATION_ID`, `TURNKEY_AUTH_PROXY_CONFIG_ID` and `SOLANA_RPC_URL` set (the RPC address is visible to anyone who opens the page, so use a key limited to that site).
+Host `dist/` over HTTPS and set `SPIDER_WALLET_RECOVERY_URL` on the server. Until it is set, the app tells users not to add funds.
+
 ## App builds
 In GitHub repository settings:
 - Variables: `API_URL` (your server), `SIGN_IN_URL` (your hosted `auth.html`), `EAS_PROJECT_ID`.
