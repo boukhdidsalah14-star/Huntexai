@@ -3,10 +3,11 @@
 import React,{forwardRef} from "react";
 import {Text as RNText,TextInput as RNTextInput,StyleSheet} from "react-native";
 import {useFonts,SpaceGrotesk_400Regular,SpaceGrotesk_500Medium,SpaceGrotesk_600SemiBold,SpaceGrotesk_700Bold} from "@expo-google-fonts/space-grotesk";
+import {MaterialCommunityIcons} from "@expo/vector-icons";
 
 let ready=false;
 export function useAppFonts(){
- const [loaded,error]=useFonts({SpaceGrotesk_400Regular,SpaceGrotesk_500Medium,SpaceGrotesk_600SemiBold,SpaceGrotesk_700Bold});
+ const [loaded,error]=useFonts({...MaterialCommunityIcons.font,SpaceGrotesk_400Regular,SpaceGrotesk_500Medium,SpaceGrotesk_600SemiBold,SpaceGrotesk_700Bold});
  ready=loaded;
  return loaded||!!error;
 }

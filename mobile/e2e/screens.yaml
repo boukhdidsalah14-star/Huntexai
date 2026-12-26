@@ -37,7 +37,9 @@ appId: ai.huntx.mobile
 - takeScreenshot: 07-ai-chat
 - tapOn:
     id: "nav-more"
-- tapOn: "Account"
+- scrollUntilVisible:
+    element: "Plan, security and notifications"
+- tapOn: "Plan, security and notifications"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: 08-account

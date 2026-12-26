@@ -11,6 +11,7 @@ import * as Notifications from "expo-notifications";
 import * as LocalAuthentication from "expo-local-authentication";
 import Constants from "expo-constants";
 import * as Speech from "expo-speech";
+import {StatusBar} from "expo-status-bar";
 import {ExpoSpeechRecognitionModule,useSpeechRecognitionEvent} from "expo-speech-recognition";
 import { Alert, AppState, Platform } from "react-native";
 import { WebView } from "react-native-webview";
@@ -1528,6 +1529,7 @@ export default function App() {
  useAppFonts();
  return (
   <StartupErrorBoundary>
+   <StatusBar style="light" backgroundColor="#05030b" translucent={false}/>
    <BiometricGate>
     {({ enabled, enable, disable, authenticate }) => (
      <PhantomProvider config={phantomConfig}>
