@@ -9,7 +9,12 @@
 <input id="name" class="field hidden" autocomplete="name" placeholder="Your name">
 <input id="email" class="field" type="email" autocomplete="email" placeholder="Email address">
 <input id="password" class="field" type="password" autocomplete="current-password" placeholder="Password (8+ characters)">
+<input id="confirm" class="field hidden" type="password" autocomplete="new-password" placeholder="Confirm password">
+<label class="sub" style="display:block"><input id="show" type="checkbox"> Show password</label>
+<label id="termsRow" class="sub hidden" style="display:block"><input id="terms" type="checkbox"> I accept the <a href="/terms.html" style="color:#4beaff">Terms</a> and <a href="/privacy.html" style="color:#4beaff">Privacy Policy</a></label>
 <button id="submit" class="btn" type="button">SIGN IN</button>
+<button id="forgot" class="btn secondary" type="button" style="margin-top:8px">FORGOT PASSWORD?</button>
+<div id="resetBox" class="hidden"><input id="resetCode" class="field" inputmode="numeric" autocomplete="one-time-code" placeholder="Reset code from your email"><input id="newPassword" class="field" type="password" autocomplete="new-password" placeholder="New password"><input id="newPassword2" class="field" type="password" autocomplete="new-password" placeholder="Confirm new password"><button id="reset" class="btn" type="button">SET NEW PASSWORD</button></div>
 <div id="verifyBox" class="hidden"><p class="sub">Check your email for the verification code, then enter it below.</p><input id="otp" class="field" inputmode="numeric" autocomplete="one-time-code" placeholder="Email verification code"><button id="verify" class="btn" type="button">VERIFY EMAIL</button></div>
 </div>
 <div id="sessionBox" class="hidden"><p id="sessionLabel" class="sub"></p><button id="continue" class="btn" type="button">CONTINUE TO HUNTX AI</button><button id="logout" class="btn secondary" type="button">SIGN OUT</button></div>
@@ -24,7 +29,12 @@ const $=id=>document.getElementById(id);
 let mode="signin",pendingEmail="";
 function status(t){$("status").textContent=t}
 function send(type,extra={}){const message=JSON.stringify({type,...extra});if(window.ReactNativeWebView?.postMessage)window.ReactNativeWebView.postMessage(message);else{try{localStorage.setItem("huntx_auth_event",message)}catch(e){};window.dispatchEvent(new CustomEvent("huntx-auth",{detail:{type,...extra}}))}}
-function switchMode(next){mode=next;$("signInTab").classList.toggle("active",mode==="signin");$("signUpTab").classList.toggle("active",mode==="signup");$("name").classList.toggle("hidden",mode!=="signup");$("submit").textContent=mode==="signin"?"SIGN IN":"CREATE ACCOUNT";$("password").autocomplete=mode==="signin"?"current-password":"new-password";$("verifyBox").classList.add("hidden");status("")}
+function switchMode(next){mode=next;$("signInTab").classList.toggle("active",mode==="signin");$("signUpTab").classList.toggle("active",mode==="signup");$("name").classList.toggle("hidden",mode!=="signup");$("confirm").classList.toggle("hidden",mode!=="signup");$("termsRow").classList.toggle("hidden",mode!=="signup");$("forgot").classList.toggle("hidden",mode!=="signin");$("resetBox").classList.add("hidden");$("submit").textContent=mode==="signin"?"SIGN IN":"CREATE ACCOUNT";$("password").autocomplete=mode==="signin"?"current-password":"new-password";$("verifyBox").classList.add("hidden");status("")}
+const strong=p=>p.length>=10&&/[A-Za-z]/.test(p)&&/[0-9]/.test(p);
+$("show").onchange=()=>["password","confirm","newPassword","newPassword2"].forEach(id=>$(id).type=$("show").checked?"text":"password");
+let resetEmail="";
+$("forgot").onclick=async()=>{const email=$("email").value.trim().toLowerCase();if(!email){status("Enter your email first.");return}$("forgot").disabled=true;try{const r=await auth.emailOtp.sendVerificationOtp({email,type:"forget-password"});if(r?.error)throw new Error(r.error.message);resetEmail=email;$("resetBox").classList.remove("hidden");status("If that account exists, a reset code is on its way.")}catch(e){status(e.message||"Could not send a reset code.")}finally{$("forgot").disabled=false}};
+$("reset").onclick=async()=>{const otp=$("resetCode").value.trim(),password=$("newPassword").value;if(!otp||!resetEmail){status("Enter the reset code from your email.");return}if(!strong(password)){status("Use at least 10 characters with a letter and a number.");return}if(password!==$("newPassword2").value){status("The two passwords do not match.");return}$("reset").disabled=true;try{const r=await auth.emailOtp.resetPassword({email:resetEmail,otp,password});if(r?.error)throw new Error(r.error.message);$("resetBox").classList.add("hidden");status("Password updated. You can sign in now.")}catch(e){status(e.message||"Could not reset the password.")}finally{$("reset").disabled=false}};
 $("signInTab").onclick=()=>switchMode("signin");$("signUpTab").onclick=()=>switchMode("signup");
 async function deliverSession(){
  const session=await auth.getSession();const user=session?.data?.user;
@@ -48,6 +58,9 @@ $("submit").onclick=async()=>{
    await deliverSession();
   }else{
    const name=$("name").value.trim();if(!name)throw new Error("Enter your name.");
+   if(!strong(password))throw new Error("Use at least 10 characters with a letter and a number.");
+   if(password!==$("confirm").value)throw new Error("The two passwords do not match.");
+   if(!$("terms").checked)throw new Error("Accept the Terms and Privacy Policy to create an account.");
    const r=await auth.signUp.email({email,password,name});if(r.error)throw new Error(r.error.message||"Account creation failed");
    pendingEmail=email;$("verifyBox").classList.remove("hidden");const sent=await auth.emailOtp.sendVerificationOtp({email,type:"email-verification"});if(sent?.error)throw new Error(sent.error.message||"Account created, but the verification code could not be sent. Use resend.");status("Account created. A fresh verification code has been sent. Use the newest email code.");
   }

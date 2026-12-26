@@ -9,12 +9,17 @@ on:
     paths:
       - "mobile/**"
       - ".github/workflows/ios-simulator.yml"
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
 jobs:
   build-ios-simulator:
     runs-on: macos-15
     timeout-minutes: 45
     env:
       EXPO_PUBLIC_PHANTOM_SDK_KEY: ${{ secrets.PHANTOM_SDK_KEY }}
+      EXPO_PUBLIC_EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -22,7 +27,21 @@ jobs:
           node-version: 20
       - name: Install app dependencies
         working-directory: mobile
-        run: npm install
+        env:
+          npm_config_cache: ${{ runner.temp }}/npm-cache-${{ github.run_id }}-${{ github.run_attempt }}
+        run: npm install --no-audit --no-fund
+      - name: Verify original crawler is embedded and parses
+        working-directory: mobile
+        run: npm run check:crawler
+      - name: Verify JSX has no bare text outside Text components
+        working-directory: mobile
+        run: npm run check:jsx
+      - name: Verify Spider Wallet local custody and signing safeguards
+        working-directory: mobile
+        run: npm run check:spider-wallet
+      - name: Verify trial reminder scheduling
+        working-directory: mobile
+        run: npm run check:trial-reminders
       - name: Select compatible Xcode toolchain
         run: |
           XCODE_APP="/Applications/Xcode_16.4.app"
@@ -59,6 +78,9 @@ jobs:
           fi
           ditto "$APP_PATH" ../ios-build-output/HUNTX-AI.app
           test -d ../ios-build-output/HUNTX-AI.app
+          for k in NSMicrophoneUsageDescription NSSpeechRecognitionUsageDescription NSFaceIDUsageDescription; do
+            /usr/libexec/PlistBuddy -c "Print :$k" ../ios-build-output/HUNTX-AI.app/Info.plist
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: HUNTX-AI-iOS-Simulator-Build

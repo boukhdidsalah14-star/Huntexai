@@ -1,0 +1,92 @@
+import unittest
+from datetime import datetime, timedelta, timezone
+from unittest import mock
+
+from fastapi import HTTPException
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+import app.main as m
+from app import alerts
+
+USER, OTHER = "alert-user", "alert-other"
+
+
+class AlertTests(unittest.TestCase):
+    def setUp(self):
+        engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+        m.Base.metadata.create_all(engine)
+        patcher = mock.patch.object(m, "engine", engine)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.sent = []
+        notify = mock.patch.object(alerts, "notify_user", side_effect=lambda *a, **k: self.sent.append(a))
+        notify.start()
+        self.addCleanup(notify.stop)
+        with Session(engine) as db:
+            db.add(m.User(id=USER, email="a@example.test", paid_until=datetime.now(timezone.utc) + timedelta(days=5)))
+            db.add(m.User(id=OTHER, email="b@example.test", paid_until=datetime.now(timezone.utc) + timedelta(days=5)))
+            db.add(m.TradeRecord(id=1, user_id=USER, symbol="AAA", chain_id="bsc", token_address="0xabc",
+                                 side="BUY", status="OPEN", entry_price=1.0, quantity=1))
+            db.commit()
+
+    def run_at(self, price):
+        with mock.patch.object(alerts, "_price", return_value=price):
+            return [t["kind"] for t in alerts.check_user(USER)]
+
+    def me(self, user=USER):
+        return {"id": user}
+
+    def test_no_settings_means_no_alerts(self):
+        self.assertEqual(self.run_at(0.1), [])
+
+    def test_account_levels_fire_once_and_rearm_after_change(self):
+        alerts.put_alert_settings({"stop_loss_pct": 10, "take_profit_pct": 50}, self.me())
+        self.assertEqual(self.run_at(0.85), ["STOP_LOSS"])
+        self.assertEqual(self.run_at(0.80), [])
+        alerts.put_alert_settings({"stop_loss_pct": 15}, self.me())
+        self.assertEqual(self.run_at(0.80), ["STOP_LOSS"])
+
+    def test_position_target_overrides_account_level(self):
+        alerts.put_alert_settings({"take_profit_pct": 50}, self.me())
+        alerts.put_position_target(1, {"take_profit_pct": 10}, self.me())
+        self.assertEqual(self.run_at(1.2), ["TAKE_PROFIT"])
+
+    def test_pnl_step_sends_once_per_level_and_direction(self):
+        alerts.put_alert_settings({"pnl_step_pct": 10}, self.me())
+        self.assertEqual(self.run_at(1.05), [])
+        self.assertEqual(self.run_at(1.12), ["PNL_UPDATE"])
+        self.assertEqual(self.run_at(1.15), [])
+        self.assertEqual(self.run_at(1.25), ["PNL_UPDATE"])
+        self.assertEqual(self.run_at(0.88), ["PNL_UPDATE"])
+        self.assertEqual(self.sent[-1][1], "portfolio_pnl")
+
+    def test_unverified_price_never_alerts(self):
+        alerts.put_alert_settings({"stop_loss_pct": 1, "pnl_step_pct": 1}, self.me())
+        self.assertEqual(self.run_at(0.0), [])
+        with mock.patch.object(alerts, "_price", side_effect=OSError("down")):
+            self.assertEqual(alerts.check_user(USER), [])
+
+    def test_validation_and_ownership(self):
+        for bad in ("abc", -1, 0, float("nan"), True, 101):
+            with self.assertRaises(HTTPException):
+                alerts.put_alert_settings({"stop_loss_pct": bad}, self.me())
+        with self.assertRaises(HTTPException) as caught:
+            alerts.put_position_target(1, {"stop_loss_pct": 5}, self.me(OTHER))
+        self.assertEqual(caught.exception.status_code, 404)
+
+    def test_scheduler_requires_secret(self):
+        with mock.patch.dict("os.environ", {"CRON_SECRET": ""}):
+            with self.assertRaises(HTTPException) as caught:
+                alerts.run_all(None)
+            self.assertEqual(caught.exception.status_code, 503)
+        with mock.patch.dict("os.environ", {"CRON_SECRET": "x" * 32}):
+            with self.assertRaises(HTTPException) as caught:
+                alerts.run_all("wrong")
+            self.assertEqual(caught.exception.status_code, 401)
+            self.assertEqual(alerts.run_all("x" * 32)["users"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

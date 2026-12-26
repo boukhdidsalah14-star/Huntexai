@@ -11,13 +11,27 @@
     },
     "android": {
       "package": "ai.huntx.mobile",
-      "permissions": [],
+      "permissions": [
+        "RECORD_AUDIO"
+      ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/huntx-icon.png",
         "backgroundColor": "#020610"
       }
     },
     "plugins": [
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "./node_modules/@expo/vector-icons/build/vendor/react-native-vector-icons/Fonts/MaterialCommunityIcons.ttf",
+            "./node_modules/@expo-google-fonts/space-grotesk/SpaceGrotesk_400Regular.ttf",
+            "./node_modules/@expo-google-fonts/space-grotesk/SpaceGrotesk_500Medium.ttf",
+            "./node_modules/@expo-google-fonts/space-grotesk/SpaceGrotesk_600SemiBold.ttf",
+            "./node_modules/@expo-google-fonts/space-grotesk/SpaceGrotesk_700Bold.ttf"
+          ]
+        }
+      ],
       [
         "expo-build-properties",
         {
@@ -26,7 +40,23 @@
           }
         }
       ],
-      "expo-notifications"
+      "expo-notifications",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow HUNTX AI to use the microphone for voice commands.",
+          "speechRecognitionPermission": "Allow HUNTX AI to transcribe your voice commands.",
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox"
+          ]
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Allow HUNTX AI to use Face ID to unlock your app."
+        }
+      ]
     ],
     "extra": {
       "trialDays": 10

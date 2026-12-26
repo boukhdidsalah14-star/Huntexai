@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from fastapi.routing import iter_route_contexts
 from app.crawler import _pair_token, _normalise_profile, _score_token
 from app.main import Base, RiskPolicy, TradeIntent, TradeRecord, _risk_guard, _trial_due_slots, _high_priority_trial_signals, app, health
 
@@ -64,7 +65,7 @@ class ApiSmokeTests(unittest.TestCase):
     def test_important_routes_are_registered(self):
         routes = {
             (method, route.path)
-            for route in app.routes
+            for route in iter_route_contexts(app.routes)
             for method in (getattr(route, "methods", None) or set())
         }
         expected = {
@@ -107,7 +108,7 @@ class ApiSmokeTests(unittest.TestCase):
         test_engine = create_engine("sqlite://")
         Base.metadata.create_all(test_engine)
         with Session(test_engine) as db:
-            db.add(RiskPolicy(
+            db.add(RiskPolicy(user_configured=True,
                 user_id="risk-test",
                 max_trade_usd=2.0,
                 max_open_positions=1,
@@ -144,7 +145,7 @@ class ApiSmokeTests(unittest.TestCase):
         test_engine = create_engine("sqlite://")
         Base.metadata.create_all(test_engine)
         with Session(test_engine) as db:
-            db.add(RiskPolicy(
+            db.add(RiskPolicy(user_configured=True,
                 user_id="custom-limit",
                 max_trade_usd=75.0,
                 max_open_positions=4,
@@ -165,7 +166,7 @@ class ApiSmokeTests(unittest.TestCase):
         Base.metadata.create_all(test_engine)
         today = datetime.now(timezone.utc)
         with Session(test_engine) as db:
-            db.add(RiskPolicy(
+            db.add(RiskPolicy(user_configured=True,
                 user_id="daily-stops",
                 max_trade_usd=100.0,
                 max_open_positions=5,
@@ -190,7 +191,7 @@ class ApiSmokeTests(unittest.TestCase):
         test_engine = create_engine("sqlite://")
         Base.metadata.create_all(test_engine)
         with Session(test_engine) as db:
-            db.add(RiskPolicy(
+            db.add(RiskPolicy(user_configured=True,
                 user_id="daily-target",
                 max_trade_usd=100.0,
                 max_open_positions=5,

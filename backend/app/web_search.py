@@ -1,0 +1,78 @@
+"""Web search mode of the spider crawler. Real results only, each with its source link.
+
+Full web coverage needs BRAVE_SEARCH_API_KEY or SEARXNG_URL. Without one, keyless public APIs give
+limited coverage (encyclopedia and tech-news results), and the response says so.
+"""
+import html
+import json
+import os
+import re
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import quote, urlencode
+from urllib.request import Request, urlopen
+
+from fastapi import APIRouter, Query
+
+router = APIRouter(tags=["web-search"])
+
+
+def _get(url, headers=None):
+    request = Request(url, headers={"Accept": "application/json", "User-Agent": "HUNTX-AI/1.0", **(headers or {})})
+    with urlopen(request, timeout=10) as response:
+        return json.loads(response.read(2_000_000).decode("utf-8"))
+
+
+def _clean(text):
+    return html.unescape(re.sub(r"<[^>]+>", "", str(text or ""))).strip()[:400]
+
+
+def _row(title, url, text, source):
+    return {"title": _clean(title), "url": str(url or ""), "text": _clean(text), "source": source, "type": "WEB"}
+
+
+def brave(q):
+    data = _get("https://api.search.brave.com/res/v1/web/search?" + urlencode({"q": q, "count": 20}),
+                {"X-Subscription-Token": os.getenv("BRAVE_SEARCH_API_KEY", "").strip()})
+    return [_row(x.get("title"), x.get("url"), x.get("description"), "Brave Search") for x in (data.get("web") or {}).get("results") or []]
+
+
+def searxng(q):
+    data = _get(os.getenv("SEARXNG_URL", "").rstrip("/") + "/search?" + urlencode({"q": q, "format": "json"}))
+    return [_row(x.get("title"), x.get("url"), x.get("content"), "SearXNG") for x in data.get("results") or []]
+
+
+def wikipedia(q):
+    data = _get("https://en.wikipedia.org/w/api.php?" + urlencode({"action": "query", "list": "search", "format": "json", "srsearch": q, "srlimit": 8}))
+    return [_row(x.get("title"), "https://en.wikipedia.org/wiki/" + quote(str(x.get("title")).replace(" ", "_")), x.get("snippet"), "Wikipedia")
+            for x in (data.get("query") or {}).get("search") or []]
+
+
+def hackernews(q):
+    data = _get("https://hn.algolia.com/api/v1/search?" + urlencode({"query": q, "tags": "story", "hitsPerPage": 10}))
+    return [_row(x.get("title"), x.get("url") or "https://news.ycombinator.com/item?id=" + str(x.get("objectID")),
+                 f"{x.get('points', 0)} points · {str(x.get('created_at'))[:10]}", "Hacker News") for x in data.get("hits") or []]
+
+
+def _providers():
+    configured = [fn for env, fn in (("BRAVE_SEARCH_API_KEY", brave), ("SEARXNG_URL", searxng)) if os.getenv(env, "").strip()]
+    return (configured, "WEB") if configured else ([wikipedia, hackernews], "LIMITED_KEYLESS")
+
+
+@router.get("/crawler/web")
+def web_search(q: str = Query(..., min_length=2, max_length=200), limit: int = Query(20, ge=1, le=40)):
+    providers, coverage = _providers()
+    results, errors, seen = [], {}, set()
+    with ThreadPoolExecutor(max_workers=len(providers)) as pool:
+        jobs = [(fn.__name__, pool.submit(fn, q.strip())) for fn in providers]
+    for name, job in jobs:
+        try:
+            for row in job.result():
+                if row["url"].startswith(("https://", "http://")) and row["url"] not in seen:
+                    seen.add(row["url"])
+                    results.append(row)
+        except Exception as exc:
+            errors[name] = type(exc).__name__
+    notice = ("Results from public web search." if coverage == "WEB" else
+              "Limited coverage: only Wikipedia and Hacker News. Full web search needs a search provider configured on the server.")
+    return {"ok": len(errors) < len(providers), "query": q.strip(), "coverage": coverage, "count": len(results[:limit]),
+            "results": results[:limit], "sourceErrors": errors, "notice": notice}

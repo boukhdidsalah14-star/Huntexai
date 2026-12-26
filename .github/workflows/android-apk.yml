@@ -11,12 +11,17 @@ on:
       - "mobile/**"
       - "web/spider-crawler.html"
       - ".github/workflows/android-apk.yml"
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       EXPO_PUBLIC_PHANTOM_SDK_KEY: ${{ secrets.PHANTOM_SDK_KEY }}
+      EXPO_PUBLIC_EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,70 +33,63 @@ jobs:
           java-version: "17"
       - name: Install app dependencies
         working-directory: mobile
-        run: npm install
+        env:
+          npm_config_cache: ${{ runner.temp }}/npm-cache-${{ github.run_id }}-${{ github.run_attempt }}
+        run: npm install --no-audit --no-fund
+      - name: Dependency audit (report only)
+        working-directory: mobile
+        run: |
+          npm audit || true
+          echo "--- production dependencies only ---"
+          npm audit --omit=dev || true
       - name: Verify original crawler parses and is embedded in the app source
         working-directory: mobile
         run: npm run check:crawler
       - name: Verify JSX has no bare text outside Text components
         working-directory: mobile
         run: npm run check:jsx
+      - name: Verify Spider Wallet local custody and signing safeguards
+        working-directory: mobile
+        run: npm run check:spider-wallet
+      - name: Verify trial reminder scheduling
+        working-directory: mobile
+        run: npm run check:trial-reminders
       - name: Generate Android project
         working-directory: mobile
         env:
           CI: "1"
         run: npx expo prebuild --platform android
-      - name: Configure standalone JavaScript bundle and APK signing
+      - name: Add resilient Maven Central mirror for generated Android project
         working-directory: mobile/android
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-
-          p = Path("app/build.gradle")
-          s = p.read_text()
-
-          def block_bounds(source, marker):
-              start = source.find(marker)
-              if start < 0:
-                  raise SystemExit(f"Gradle block not found: {marker}")
-              brace = source.find("{", start)
-              depth = 0
-              for i in range(brace, len(source)):
-                  if source[i] == "{":
-                      depth += 1
-                  elif source[i] == "}":
-                      depth -= 1
-                      if depth == 0:
-                          return start, brace, i
-              raise SystemExit(f"Unmatched Gradle block: {marker}")
-
-          start, brace, end = block_bounds(s, "react {")
-          block = s[start:end]
-          lines = block.splitlines()
-          for i, line in enumerate(lines):
-              if line.strip().startswith("debuggableVariants"):
-                  lines[i] = "    debuggableVariants = []"
-                  break
-          else:
-              lines.append("    debuggableVariants = []")
-          s = s[:start] + "\n".join(lines) + s[end:]
-
-          bt_start, bt_brace, bt_end = block_bounds(s, "buildTypes {")
-          bt = s[bt_start:bt_end]
-          rel_start, rel_brace, rel_end = block_bounds(bt, "release {")
-          rel = bt[rel_start:rel_end]
-          if "signingConfig" in rel:
-              import re
-              rel = re.sub(r"(?m)^\s*signingConfig\s+.*$", "            signingConfig signingConfigs.debug", rel, count=1)
-          else:
-              rel = rel[:rel_brace - rel_start + 1] + "\n            signingConfig signingConfigs.debug" + rel[rel_brace - rel_start + 1:]
-          bt = bt[:rel_start] + rel + bt[rel_end:]
-          s = s[:bt_start] + bt + s[bt_end:]
-          p.write_text(s)
-          print("Release APK configured: embedded JS bundle, Metro disabled, installable debug-key signature.")
-          PY
-      - name: Build standalone release APK
+          python3 ../scripts/add-maven-mirror.py
+      - name: Decode release keystore (only when the owner has added the signing secrets)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/huntx-release.keystore"
+            echo "HUNTX_KEYSTORE_FILE=$RUNNER_TEMP/huntx-release.keystore" >> "$GITHUB_ENV"
+          fi
+      - name: Configure standalone JavaScript bundle and APK signing
         working-directory: mobile/android
-        run: chmod +x ./gradlew && ./gradlew assembleRelease --no-daemon
+        run: python3 ../scripts/configure-android-release.py
+      - name: Build standalone release APK (and Play bundle when release-signed)
+        working-directory: mobile/android
+        env:
+          HUNTX_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          HUNTX_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          HUNTX_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x ./gradlew
+          TASKS="assembleRelease"
+          if [ -n "$HUNTX_KEYSTORE_FILE" ]; then TASKS="assembleRelease bundleRelease"; fi
+          # Maven mirrors sometimes answer 429; retry before failing the build.
+          for attempt in 1 2 3; do
+            ./gradlew $TASKS --no-daemon && exit 0
+            [ "$attempt" = 3 ] || sleep $((attempt * 60))
+          done
+          exit 1
       - name: Verify APK contains embedded JavaScript bundle
         working-directory: mobile/android
         run: |
@@ -109,8 +107,74 @@ jobs:
           assert not b.count(b"onrender.com/spider-crawler"), "APK still loads the crawler from a remote page"
           print("APK bundle embeds the original crawler; no remote crawler dependency.")
           PY
+      - name: Verify voice permissions in the built APK
+        working-directory: mobile/android
+        run: |
+          AAPT="$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)"
+          "$AAPT" dump xmltree --file AndroidManifest.xml app/build/outputs/apk/release/app-release.apk > /tmp/manifest.txt
+          for k in android.permission.RECORD_AUDIO android.speech.RecognitionService com.google.android.googlequicksearchbox; do
+            grep -q "$k" /tmp/manifest.txt || { echo "Missing from APK manifest: $k"; exit 1; }
+            echo "Present: $k"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: HUNTX-AI-Android-standalone-APK
           path: mobile/android/app/build/outputs/apk/release/app-release.apk
           retention-days: 14
+      - name: Upload Play Store bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: HUNTX-AI-Android-release-bundle
+          path: mobile/android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Check the release-key signing path with a throwaway key
+        working-directory: mobile/android
+        run: |
+          if [ -n "$HUNTX_KEYSTORE_FILE" ]; then exit 0; fi
+          export HUNTX_KEYSTORE_FILE="$RUNNER_TEMP/throwaway.keystore"
+          export HUNTX_KEYSTORE_PASSWORD=throwaway-only HUNTX_KEY_PASSWORD=throwaway-only HUNTX_KEY_ALIAS=throwaway
+          keytool -genkeypair -keystore "$HUNTX_KEYSTORE_FILE" -storepass "$HUNTX_KEYSTORE_PASSWORD" -keypass "$HUNTX_KEY_PASSWORD" \
+            -alias "$HUNTX_KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 1 -dname "CN=CI throwaway"
+          cp app/build.gradle "$RUNNER_TEMP/build.gradle.used"
+          python3 ../scripts/configure-android-release.py
+          ./gradlew :app:validateSigningRelease --no-daemon
+          ./gradlew :app:signingReport --no-daemon | grep -A3 "Variant: release" | grep -q "Config: huntxRelease"
+          cp "$RUNNER_TEMP/build.gradle.used" app/build.gradle
+
+  screenshots:
+    needs: build
+    if: github.event_name == 'push' && github.ref_name == 'huntx/premium-redesign'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: HUNTX-AI-Android-standalone-APK
+          path: apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install Maestro
+        run: curl -fsSL "https://get.maestro.mobile.dev" | bash
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          script: bash mobile/e2e/run.sh
+      - name: Publish screenshots to their own branch
+        if: always()
+        run: |
+          cd shots
+          git init -q && git checkout -q -b screenshots/premium-redesign
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -qm "Screenshots for ${GITHUB_SHA}" || exit 0
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" screenshots/premium-redesign
