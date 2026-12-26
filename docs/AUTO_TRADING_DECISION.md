@@ -27,3 +27,22 @@
 2. Render, web service and a paid always-on worker: `TURNKEY_API_PUBLIC_KEY`, `TURNKEY_API_PRIVATE_KEY`, `AUTO_TRADING_WALLETS` (`userId=organizationId=solanaAddress`, comma separated), `AUTO_TRADING_ENABLED=true`, plus the database, auth, RPC and Jupiter variables.
 3. A small live test that you approve in writing.
 4. Security review and legal review for the countries you sell to.
+
+## Per-user signer isolation gate (December 26, 2026)
+
+The unattended worker now resolves a dedicated Turnkey API-user key for the authenticated HUNTX user from the `TURNKEY_USER_SIGNERS` secret environment variable. The entry must exactly match the linked Turnkey sub-organization ID and wallet address. The worker does not fall back to the parent-organization `TURNKEY_API_PUBLIC_KEY` / `TURNKEY_API_PRIVATE_KEY` pair. Missing, malformed, mismatched, or invalid per-user credentials fail closed before signing.
+
+Expected secret JSON shape (example values are placeholders; never commit real keys):
+
+```json
+{
+  "HUNTX_USER_ID": {
+    "organization_id": "TURNKEY_SUB_ORGANIZATION_ID",
+    "wallet_address": "SOLANA_WALLET_ADDRESS",
+    "api_public_key": "COMPRESSED_P256_PUBLIC_KEY_HEX",
+    "api_private_key": "P256_PRIVATE_KEY_HEX"
+  }
+}
+```
+
+Each API key pair must be unique, registered as a delegated API user in that user's Turnkey sub-organization, and restricted by that sub-organization's policies. Store the secret in the hosting provider's secret manager, not in source control or the database. This code change does not provision the Turnkey sub-organizations, API users, policies, or wallets. Until those resources are configured and independently verified for each customer, unattended trading must remain disabled. Existing unit tests use generated test-only keys and mocked signing; they are not live Turnkey proof.

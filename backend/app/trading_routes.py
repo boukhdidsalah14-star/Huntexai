@@ -120,7 +120,9 @@ def _bound_wallet(user_id):
 
 def _auto_permitted(user_id):
     """Operator switch, signer credentials and an operator-assigned wallet. All three, or nothing."""
-    return bool(_bound_wallet(user_id) and os.getenv("AUTO_TRADING_ENABLED", "").strip().lower() == "true" and turnkey.configured())
+    bound = _bound_wallet(user_id)
+    return bool(bound and os.getenv("AUTO_TRADING_ENABLED", "").strip().lower() == "true"
+                and turnkey.configured_for_user(user_id, bound[0], bound[1]))
 
 
 def _worker_alive():

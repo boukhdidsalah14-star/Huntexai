@@ -580,7 +580,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  }).catch(()=>{});},[authToken]);
  function speakReply(reply,mode){
   if(!assistantVoiceOutput||!reply)return;
-  const style=assistantIdentity==="OVERLORD"?{rate:0.9,pitch:0.8}:assistantIdentity==="JARVIS"?{rate:1.0,pitch:0.95}:{rate:1.05,pitch:1.05};
+  const style=assistantIdentity==="OVERLORD"?{rate:0.88,pitch:0.76}:assistantIdentity==="JARVIS"?{rate:1.0,pitch:0.95}:{rate:1.05,pitch:1.05};
   const spoken=mode==="AI"?reply:"Built-in reply, not A I. "+reply;
   Speech.stop();Speech.speak(spoken.slice(0,3500),{language:mode==="AI"?assistantLocale:"en-US",...style,onStart:()=>setAssistantSpeaking(true),onDone:()=>setAssistantSpeaking(false),onStopped:()=>setAssistantSpeaking(false),onError:()=>setAssistantSpeaking(false)});
  }

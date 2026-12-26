@@ -82,6 +82,8 @@ class ChatTests(RouteCase):
 
     def test_personas_and_models_are_distinct_and_configurable(self):
         self.assertEqual(len(set(chat.PERSONAS.values())), 3)
+        self.assertIn("friendly side", chat.PERSONAS["OVERLORD"])
+        self.assertIn("original HUNTX AI character", chat.PERSONAS["OVERLORD"])
         with mock.patch.dict(os.environ, {"OPENAI_MODEL": "a", "OPENAI_MODEL_OVERLORD": "b"}):
             self.assertEqual((chat.model_for("JARVIS"), chat.model_for("OVERLORD")), ("a", "b"))
 

@@ -43,6 +43,32 @@ class SignerTests(unittest.TestCase):
             with self.assertRaises(turnkey.SignerError):
                 turnkey.sign_solana_transaction(ORG, "w", "AAAA", post=lambda *a: {"activity": {"status": "ACTIVITY_STATUS_CONSENSUS_NEEDED"}})
 
+    def test_user_signer_is_bound_to_exact_suborganization_and_wallet(self):
+        records = {"user-a": {
+            "organization_id": ORG, "wallet_address": "wallet-a",
+            "api_public_key": ENV["TURNKEY_API_PUBLIC_KEY"],
+            "api_private_key": ENV["TURNKEY_API_PRIVATE_KEY"],
+        }}
+        with mock.patch.dict(os.environ, {"TURNKEY_USER_SIGNERS": json.dumps(records)}):
+            signer = turnkey.signer_for_user("user-a", ORG, "wallet-a")
+            self.assertEqual(signer["api_public_key"], ENV["TURNKEY_API_PUBLIC_KEY"])
+            with self.assertRaises(turnkey.SignerError):
+                turnkey.signer_for_user("user-a", ORG, "wallet-b")
+            with self.assertRaises(turnkey.SignerError):
+                turnkey.signer_for_user("user-b", ORG, "wallet-a")
+
+    def test_per_user_configuration_does_not_require_a_shared_parent_signer(self):
+        records = {"user-a": {
+            "organization_id": ORG, "wallet_address": "wallet-a",
+            "api_public_key": ENV["TURNKEY_API_PUBLIC_KEY"],
+            "api_private_key": ENV["TURNKEY_API_PRIVATE_KEY"],
+        }}
+        clean = {k: "" for k in ("TURNKEY_API_PUBLIC_KEY", "TURNKEY_API_PRIVATE_KEY")}
+        with mock.patch.dict(os.environ, {**clean, "TURNKEY_USER_SIGNERS": json.dumps(records)}):
+            self.assertTrue(turnkey.configured_for_user("user-a", ORG, "wallet-a"))
+            self.assertFalse(turnkey.configured_for_user("user-a", ORG, "wallet-b"))
+            self.assertFalse(turnkey.configured_for_user("user-b", ORG, "wallet-a"))
+
     def test_mismatched_keys_are_refused(self):
         with mock.patch.dict(os.environ, {**ENV, "TURNKEY_API_PUBLIC_KEY": "02" + "0" * 64}):
             with self.assertRaises(turnkey.SignerError):
@@ -60,7 +86,12 @@ class WorkerTests(FlowCase):
         self.route = {"account": {"value": {"owner": token_risk.TOKEN_PROGRAM, "data": {"parsed": {"type": "mint",
                       "info": {"mintAuthority": None, "freezeAuthority": None}}}}}, "spent": 1000, "returned": 980}
         extra = [mock.patch.object(token_risk, "gather", lambda *a, **k: self.route),mock.patch.object(tr, "engine", self.engine),
-                 mock.patch.dict(os.environ, {**ENV, "AUTO_TRADING_WALLETS": f"fee-user={ORG}={self.address}"}),
+                 mock.patch.dict(os.environ, {**ENV, "AUTO_TRADING_WALLETS": f"fee-user={ORG}={self.address}",
+                     "TURNKEY_USER_SIGNERS": json.dumps({"fee-user": {
+                         "organization_id": ORG, "wallet_address": self.address,
+                         "api_public_key": ENV["TURNKEY_API_PUBLIC_KEY"],
+                         "api_private_key": ENV["TURNKEY_API_PRIVATE_KEY"],
+                     }})}),
                  mock.patch.object(m, "_dex_pair", lambda mint: {"priceUsd": self.price, "liquidity": {"usd": 50000},
                                                                  "baseToken": {"address": self.base},
                                                                  "pairCreatedAt": 1}),
@@ -78,7 +109,9 @@ class WorkerTests(FlowCase):
                                    setup="LONG_SETUP", timeframe="1h"))
             db.commit()
 
-    def turnkey_sign(self, organization, wallet, unsigned_b64):
+    def turnkey_sign(self, organization, wallet, unsigned_b64, **credentials):
+        self.assertEqual(credentials.get("api_public_key"), ENV["TURNKEY_API_PUBLIC_KEY"])
+        self.assertEqual(credentials.get("api_private_key"), ENV["TURNKEY_API_PRIVATE_KEY"])
         self.signatures += 1
         message = VersionedTransaction.from_bytes(base64.b64decode(unsigned_b64)).message
         signed = base64.b64encode(bytes(VersionedTransaction(message, [self.wallet]))).decode()
@@ -140,6 +173,13 @@ class WorkerTests(FlowCase):
             worker.run_job(job)
         self.assertEqual(self.signatures, 0)
 
+    def test_missing_per_user_signer_fails_before_order_preparation(self):
+        job = self.plan()[0]
+        with mock.patch.dict(os.environ, {"TURNKEY_USER_SIGNERS": ""}):
+            with mock.patch.object(worker.sol, "create_trading_order") as create_order:
+                worker.run_job(job)
+                create_order.assert_not_called()
+        self.assertEqual((self.jobs(), self.signatures), ([("BUY", "FAILED")], 0))
     def test_signer_failure_releases_the_order(self):
         job = self.plan()[0]
         with mock.patch.object(turnkey, "sign_solana_transaction", side_effect=turnkey.SignerError("denied by policy")):
@@ -317,7 +357,9 @@ class WorkerTests(FlowCase):
             db.commit()
         worker.enqueue_exits("fee-user")
 
-        def sign_sale(organization, wallet, unsigned_b64):
+        def sign_sale(organization, wallet, unsigned_b64, **credentials):
+            self.assertEqual(credentials.get("api_public_key"), ENV["TURNKEY_API_PUBLIC_KEY"])
+            self.assertEqual(credentials.get("api_private_key"), ENV["TURNKEY_API_PRIVATE_KEY"])
             message = VersionedTransaction.from_bytes(base64.b64decode(unsigned_b64)).message
             signed = base64.b64encode(bytes(VersionedTransaction(message, [self.wallet]))).decode()
             self.onchain = self.chain_tx(signed, "SELL")

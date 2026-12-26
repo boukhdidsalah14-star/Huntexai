@@ -289,10 +289,15 @@ def run_job(job_id):
     request_id = None
     token = policy.protective_exit.set(side == "SELL")
     try:
+        # Fail closed before constructing an order unless this account has its own
+        # delegated signer bound to this exact Turnkey sub-organization and wallet.
+        turnkey.signer_for_user(user_id, organization, address)
         order = sol.create_trading_order({**payload, "wallet_address": address}, identity)
         request_id = order["request_id"]
         _finish(job_id, "RUNNING", request_id=request_id)
-        signed = turnkey.sign_solana_transaction(organization, address, order["transaction"])
+        signed = turnkey.sign_solana_transaction_for_user(
+            user_id, organization, address, order["transaction"]
+        )
         if not _may(user_id, side):  # a stop arrived while signing
             sol.cancel_trading_order({"request_id": request_id}, identity)
             return _finish(job_id, "FAILED", "Automation was stopped before broadcast.")
