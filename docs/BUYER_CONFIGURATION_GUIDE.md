@@ -71,7 +71,7 @@ Use the real public receiving addresses supplied by the project owner. Do not in
 
 Admin fee reporting: `ADMIN_USER_IDS` (comma-separated user IDs) or `ADMIN_EMAILS` (comma-separated emails).
 
-Ethereum / BNB Chain trade execution: `ZEROX_API_KEY` (required for live EVM order preparation), optional `ZEROX_API_URL` (default `https://api.0x.org`), `EVM_MAX_SLIPPAGE_BPS` (default `100`), `EVM_CONFIRMATIONS` (default `1`). The wallet trade page is served by the API at `/evm-trade.html`. Mobile uses `EXPO_PUBLIC_EVM_TRADE_URL` only if you want to override that default API URL.
+Ethereum / BNB Chain status: these chains are not live for trading or live fee collection. Only fee configuration and on-chain fee-transfer verification exist. EVM trading settings in this branch are unverified draft settings and are not part of a live flow. Solana is the only live trading flow.
 
 Receiving addresses are public configuration values. Never commit private keys or wallet secrets. The configured RPC URLs are used only to verify fee transfers.
 
@@ -84,7 +84,7 @@ Receiving addresses are public configuration values. Never commit private keys o
 - Rule: BUY fee = 1% of the actual confirmed buy amount; SELL fee = 1% of the actual confirmed sell proceeds; rounded down to the fee currency's smallest unit. USD reporting uses the confirmed fee amount multiplied by the stored SOL/USD reference, rounded for display.
 - Solana manual Phantom trades: `POST /me/trading/order` returns a `platform_fee` preview (1%, fee amount, USD value, receiving wallet) shown in the app before Phantom approval. After the confirmed swap, the backend computes the fee from actual confirmed values (excluding network gas), stores a `PENDING` fee and returns an unsigned SOL fee-transfer transaction. The user signs it in Phantom; `POST /me/trading/fees/collect` broadcasts it, waits for confirmation, verifies the fee-wallet balance increase on-chain and marks it `COLLECTED`.
 - Solana Spider Wallet trades: after trade confirmation the worker computes the 1% fee from confirmed values, signs and sends a SOL transfer through the Privy-managed wallet to the fee wallet, verifies it on-chain and records it `COLLECTED`. Pending fees are retried during worker reconciliation.
-- Ethereum / BNB Chain buyer-wallet trades: `POST /me/trading/evm/order` returns a `platform_fee` preview (1%, fee amount, USD value, receiving wallet) and an unsigned 0x AllowanceHolder swap transaction after premium, risk and slippage checks. The buyer's own EVM wallet (MetaMask or another injected EIP-1193 wallet) signs and broadcasts it. After the swap is confirmed, `POST /me/trading/evm/confirm` verifies the receipt, sender wallet, target, calldata, value and token `Transfer` logs, records the trade, calculates the 1% fee from confirmed values (native ETH/BNB spent or proceeds excluding gas; token fee configuration converts confirmed value with a live 0x quote), stores a `PENDING` fee and returns a separate unsigned fee transfer. The buyer wallet sends that transfer, and `POST /me/fees/evm/collect` verifies it to the configured fee wallet (native transfer or ERC-20/BEP-20 `Transfer` logs) before marking it `COLLECTED`. The legacy verified-hook path still works if a fee row does not exist yet.
+- Ethereum / BNB Chain: only fee configuration (`GET /fees/status`, `NOT_CONFIGURED` behavior) and on-chain fee-transfer verification (`POST /me/fees/evm/collect`, native transfer or ERC-20/BEP-20 `Transfer` logs to the configured fee wallet) exist. Live EVM trading and live EVM fee collection are not implemented. Solana is the only live trading flow, and Ethereum / BNB Chain fee collection must not be marketed as live.
 - Reporting: the `platform_fees` table stores fee transaction ID, trade transaction ID, chain, trade ID, side, source, executed USD value, fee amount, fee USD, currency, token contract, receiving wallet, status, verification flag and timestamps. `GET /me/fees` gives the signed-in user's fee history and total collected fees; `GET /admin/fees` gives all-user totals for configured admins. Only `COLLECTED` rows are included in totals; `PENDING` rows are reported separately.
 
 ### Acceptance tests before enabling real money
@@ -94,21 +94,16 @@ Receiving addresses are public configuration values. Never commit private keys o
 - Test a failed or cancelled trade and confirm no fee is recorded or collected.
 - Test retry/idempotency and confirm no trade or fee transaction is recorded twice.
 - Test missing/invalid fee configuration and confirm `NOT_CONFIGURED` is shown and no fee is claimed.
-- Ethereum / BNB Chain: open AUTO → ETHEREUM / BNB CHAIN · BUYER WALLET with `ZEROX_API_KEY`, RPC URLs and owner fee wallets configured. Confirm `GET /trading/evm/status` shows `CONFIGURED` for the chain. Run one small BUY and one SELL on mainnet with a funded MetaMask wallet: approve the SELL allowance if asked, confirm the 1% fee is shown before wallet approval, confirm the trade is recorded only after receipt/Transfer-log verification, and confirm the separate 1% fee transfer is verified on-chain and appears as `COLLECTED`. Also test a rejected wallet signature, a reverted transaction and an underpaid fee transfer (no trade/fee claimed).
+- Ethereum / BNB Chain: verify fee configuration (`NOT_CONFIGURED` when the RPC URL or fee wallet is missing, `CONFIGURED` when set) and verify `POST /me/fees/evm/collect` rejects unconfirmed or underpaid fee transfers. Do not run or market EVM trading or live EVM fee collection; Solana is the only live trading flow.
 
-## 16. Ethereum and BNB Chain buyer-wallet trading (0x + EIP-1193 wallet)
+## 16. Ethereum and BNB Chain status (not live)
 
-HUNTX prepares unsigned Ethereum and BNB Chain swaps from the 0x AllowanceHolder Swap API v2, then the buyer's own EVM wallet signs and broadcasts every transaction. HUNTX never asks for or stores a private key or seed phrase. The server-side flow is implemented in `backend/app/evm.py` and the API endpoints `GET /trading/evm/status`, `POST /me/trading/evm/handoff`, `POST /trading/evm/handoff/exchange`, `POST /me/trading/evm/order`, `POST /me/trading/evm/cancel` and `POST /me/trading/evm/confirm`. The self-contained wallet trade page is served by the API at `/evm-trade.html` (mobile can override it with `EXPO_PUBLIC_EVM_TRADE_URL`).
+Ethereum and BNB Chain are not live trading flows. Only fee configuration and on-chain fee-transfer verification exist for those chains.
 
-Setup:
-1. Create a 0x API account at `https://dashboard.0x.org/` and put its key in `ZEROX_API_KEY`. The default `https://api.0x.org` supports Ethereum and BNB Chain. Without the key, EVM order preparation returns `NOT_CONFIGURED`.
-2. Set `ETH_RPC_URL` and `BSC_RPC_URL` to reliable mainnet RPC endpoints (the same endpoints are used for token checks, transaction verification and fee verification).
-3. Set the owner-supplied public fee wallets `ETH_FEE_WALLET_ADDRESS` and `BSC_FEE_WALLET_ADDRESS`; optionally add an ERC-20/BEP-20 fee token per chain. Never put private keys in the environment.
-4. Optional controls: `EVM_MAX_SLIPPAGE_BPS` (default 100 = 1%; orders cannot ask for more) and `EVM_CONFIRMATIONS` (default 1).
-5. In the mobile app, open AUTO → ETHEREUM / BNB CHAIN · BUYER WALLET, enter the token contract and amount, and tap OPEN BUY / OPEN SELL. The app creates a single-use handoff code (5 minutes) and opens the trade page in MetaMask's in-app browser via a deep link. Other EVM wallet browsers can use the SHARE SINGLE-USE TRADE LINK option. A two-step approval is required for a SELL: first the wallet approves exactly the token amount sold, then a fresh quote prepares the swap.
-6. On the trade page, connect the wallet, prepare the order, review the 1% fee disclosure, approve the swap in the wallet, wait for backend confirmation, then approve the separate 1% fee transfer. The trade and fee appear in HUNTX ACCOUNT only after on-chain verification.
-
-Tests required before real money: one funded BUY and one funded SELL on Ethereum and on BNB Chain, rejected-signature test, reverted-transaction test, underpaid-fee test and missing-configuration test. Live mainnet EVM trading has not been tested in this workspace; code and unit tests alone do not prove live execution.
+- Set `ETH_FEE_WALLET_ADDRESS`, `ETH_RPC_URL`, `BSC_FEE_WALLET_ADDRESS` and `BSC_RPC_URL`, plus optional ERC-20/BEP-20 fee token settings, to configure fee verification. Missing or invalid configuration reports `NOT_CONFIGURED`.
+- `POST /me/fees/evm/collect` verifies a confirmed native or token fee transfer to the configured fee wallet before recording `COLLECTED`.
+- EVM order, swap, and buyer-wallet trade endpoints in this branch are unverified draft code. They are not live, not activated, and must not be marketed as live.
+- Solana is the only live trading flow. Live mainnet EVM trading and live EVM fee collection have not been tested and must not be claimed as live.
 
 ## What still needs external verification
 Real mainnet trading, live Stripe payments, physical-device push delivery, TestFlight/Play Store release and an independent security audit are **not** verified by code or unit tests. Complete those with funded test accounts before enabling real money.
