@@ -57,6 +57,18 @@ class SignerTests(unittest.TestCase):
             with self.assertRaises(turnkey.SignerError):
                 turnkey.signer_for_user("user-b", ORG, "wallet-a")
 
+    def test_per_user_configuration_does_not_require_a_shared_parent_signer(self):
+        records = {"user-a": {
+            "organization_id": ORG, "wallet_address": "wallet-a",
+            "api_public_key": ENV["TURNKEY_API_PUBLIC_KEY"],
+            "api_private_key": ENV["TURNKEY_API_PRIVATE_KEY"],
+        }}
+        clean = {k: "" for k in ("TURNKEY_API_PUBLIC_KEY", "TURNKEY_API_PRIVATE_KEY")}
+        with mock.patch.dict(os.environ, {**clean, "TURNKEY_USER_SIGNERS": json.dumps(records)}):
+            self.assertTrue(turnkey.configured_for_user("user-a", ORG, "wallet-a"))
+            self.assertFalse(turnkey.configured_for_user("user-a", ORG, "wallet-b"))
+            self.assertFalse(turnkey.configured_for_user("user-b", ORG, "wallet-a"))
+
     def test_mismatched_keys_are_refused(self):
         with mock.patch.dict(os.environ, {**ENV, "TURNKEY_API_PUBLIC_KEY": "02" + "0" * 64}):
             with self.assertRaises(turnkey.SignerError):
