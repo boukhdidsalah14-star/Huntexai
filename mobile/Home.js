@@ -2,7 +2,7 @@ import React,{useEffect,useState} from "react";
 import {View,Pressable,StyleSheet} from "react-native";
 import {Text} from "./Typography";
 import {LinearGradient} from "expo-linear-gradient";
-import {MaterialCommunityIcons as Icon} from "@expo/vector-icons";
+import Icon from "./Icon";
 import {C,G,api,money,pct} from "./theme";
 import {Card,Title,Hint,Stat,Stats,Row} from "./ui";
 

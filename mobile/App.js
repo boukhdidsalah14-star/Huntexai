@@ -18,7 +18,7 @@ import { WebView } from "react-native-webview";
 import DeleteAccount from "./DeleteAccount";
 import NavBar from "./NavBar";
 import {LinearGradient} from "expo-linear-gradient";
-import {MaterialCommunityIcons as Icon} from "@expo/vector-icons";
+import Icon from "./Icon";
 import {G} from "./theme";
 import CRAWLER_HTML from "./crawlerHtml";
 import Home from "./Home";
@@ -27,7 +27,7 @@ import CandleChart from "./CandleChart";
 import BubbleMap from "./BubbleMap";
 import AutoTradingPanel from "./AutoTradingPanel";
 import AVATAR_HTML from "./avatarHtml";
-import {Text,TextInput,useAppFonts} from "./Typography";
+import {Text,TextInput} from "./Typography";
 import {trialReminderTimes,TRIAL_REMINDER_PREFIX} from "./trialReminders";
 
 Notifications.setNotificationHandler({handleNotification:async()=>({shouldShowAlert:true,shouldPlaySound:true,shouldSetBadge:false})});
@@ -1526,7 +1526,6 @@ function BiometricGate({children}){
  return typeof children==="function"?children({enabled,enable,disable,authenticate}):children;
 }
 export default function App() {
- useAppFonts();
  return (
   <StartupErrorBoundary>
    <StatusBar style="light" backgroundColor="#05030b" translucent={false}/>

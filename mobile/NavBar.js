@@ -1,7 +1,7 @@
 import React,{useEffect,useRef,useState} from "react";
 import {View,Pressable,Animated,Easing,AccessibilityInfo,StyleSheet,Platform} from "react-native";
 import {LinearGradient} from "expo-linear-gradient";
-import {MaterialCommunityIcons as Icon} from "@expo/vector-icons";
+import Icon from "./Icon";
 import {Text} from "./Typography";
 import {C,G} from "./theme";
 
