@@ -2,6 +2,7 @@
 import { TurnkeyClient, OtpType } from "@turnkey/core";
 import { IframeStamper } from "@turnkey/iframe-stamper";
 import { Connection, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
+import { toUnits, tokenTransfer } from "./transfer";
 
 declare const __ORGANIZATION_ID__: string;
 declare const __AUTH_PROXY_CONFIG_ID__: string;
@@ -53,19 +54,32 @@ const fromHex = (hex: string) => Uint8Array.from(hex.match(/../g) || [], (b) => 
 on("withdraw", async () => {
   if (!__RPC_URL__) throw new Error("Sending is not set up. Use the recovery phrase instead.");
   const amount = byId<HTMLInputElement>("amount").value.trim();
-  if (!/^\d+(\.\d{1,9})?$/.test(amount) || Number(amount) <= 0) throw new Error("Enter a valid SOL amount.");
+  const mintText = byId<HTMLInputElement>("mint").value.trim();
   const to = new PublicKey(byId<HTMLInputElement>("to").value.trim());
   const { wallets } = await client.httpClient.getWallets({ organizationId });
   if (wallets.length !== 1) throw new Error("No single wallet was found.");
   const { accounts } = await client.httpClient.getWalletAccounts({ organizationId, walletId: wallets[0].walletId });
   if (accounts.length !== 1) throw new Error("No single account was found.");
   const from = new PublicKey(accounts[0].address);
-  if (!confirm(`Send ${amount} SOL to ${to.toBase58()}? This cannot be undone.`)) return;
   const connection = new Connection(__RPC_URL__, "confirmed");
+  let instructions;
+  if (!mintText) {
+    instructions = [SystemProgram.transfer({ fromPubkey: from, toPubkey: to, lamports: Number(toUnits(amount, 9)) })];
+  } else {
+    const mint = new PublicKey(mintText);
+    const { value } = await connection.getParsedTokenAccountsByOwner(from, { mint });
+    const units = (item: (typeof value)[number]) => BigInt(item.account.data.parsed.info.tokenAmount.amount);
+    const held = value.sort((x, y) => (units(x) < units(y) ? 1 : -1))[0];
+    if (!held) throw new Error("This wallet does not hold that token.");
+    const decimals: number = held.account.data.parsed.info.tokenAmount.decimals;
+    const raw = toUnits(amount, decimals);
+    if (raw > units(held)) throw new Error("The amount is more than the wallet holds.");
+    instructions = tokenTransfer({ owner: from, source: held.pubkey, mint, to,
+      tokenProgram: held.account.owner, amount: raw, decimals });
+  }
+  if (!confirm(`Send ${amount} ${mintText ? "of token " + mintText : "SOL"} to ${to.toBase58()}? This cannot be undone.`)) return;
   const latest = await connection.getLatestBlockhash();
-  const transaction = new Transaction({ feePayer: from, ...latest }).add(
-    SystemProgram.transfer({ fromPubkey: from, toPubkey: to, lamports: Math.round(Number(amount) * 1e9) }),
-  );
+  const transaction = new Transaction({ feePayer: from, ...latest }).add(...instructions);
   const { signedTransaction } = await client.httpClient.signTransaction({
     organizationId, signWith: from.toBase58(), type: "TRANSACTION_TYPE_SOLANA",
     unsignedTransaction: toHex(transaction.serialize({ requireAllSignatures: false, verifySignatures: false })),

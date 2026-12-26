@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "scripts": {
     "check": "tsc --noEmit",
+    "test": "node test.mjs",
     "build": "node build.mjs"
   },
   "dependencies": {
@@ -12,6 +13,7 @@
     "@solana/web3.js": "1.98.4"
   },
   "devDependencies": {
+    "@solana/spl-token": "0.4.9",
     "esbuild": "latest",
     "typescript": "latest",
     "@types/node": "latest"
