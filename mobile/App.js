@@ -25,6 +25,8 @@ import Home from "./Home";
 import Tools from "./Tools";
 import CandleChart from "./CandleChart";
 import BubbleMap from "./BubbleMap";
+import NotificationSettings from "./NotificationSettings";
+import {loadPrefs} from "./notificationPrefs";
 import AutoTradingPanel from "./AutoTradingPanel";
 import TraceView from "./TraceView";
 import AVATAR_HTML from "./avatarHtml";
@@ -368,7 +370,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
       const permission=await Notifications.getPermissionsAsync();
       if(!permission.granted){setRemotePushStatus("REMOTE PUSH PERMISSION NOT GRANTED");return;}
       const result=await Notifications.getExpoPushTokenAsync({projectId});
-      const response=await fetch(API+"/me/push/register",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({token:result.data,platform:Platform.OS,prefs:{signals:true,trade_execution:true,trade_failures:true,stop_loss:true,take_profit:true,portfolio_pnl:true,new_launches:true,watchlist:true,system:true}})});
+      const response=await fetch(API+"/me/push/register",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({token:result.data,platform:Platform.OS,prefs:await loadPrefs()})});
       const data=await response.json();
       if(!response.ok)throw new Error(data.detail||"Push token registration failed");
       await AsyncStorage.setItem("huntx_push_token",result.data);
@@ -391,6 +393,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
    try{
      if(Platform.OS==="android")await Notifications.setNotificationChannelAsync("huntx-alerts",{name:"HUNTX Alerts",importance:Notifications.AndroidImportance.HIGH,sound:"default"});
      await cancelTrialSignalReminders();
+     if(!(await loadPrefs()).signals)return;
      for(const item of trialReminderTimes(new Date(),trialEndsAt)){
        await Notifications.scheduleNotificationAsync({identifier:item.identifier,content:{title:"HUNTX · Daily trial signal",body:"Your local-time signal window is open. Open HUNTX to fetch today's high-priority market setup.",sound:"default",data:{huntxTrialSlot:item.slot}},trigger:{type:Notifications.SchedulableTriggerInputTypes.DATE,date:item.date,channelId:"huntx-alerts"}});
      }
@@ -411,7 +414,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
        const signal=item.signal;
        // Prefer the server-confirmed remote push; fall back to a local alert if no device accepted it.
        if(Number(item.notification?.accepted||0)===0){
-         await sendLocalAlert("HUNTX · "+item.slot+" trial signal",String(signal.symbol||"Token")+" · "+String(signal.setup||"LONG_SETUP").replace("_"," ")+" · "+String(signal.timeframe||"1h"));
+         await sendLocalAlert("HUNTX · "+item.slot+" trial signal",String(signal.symbol||"Token")+" · "+String(signal.setup||"LONG_SETUP").replace("_"," ")+" · "+String(signal.timeframe||"1h"),"signals");
        }
        seen.add(data.local_date+":"+item.slot);
      }
@@ -419,8 +422,8 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
      setTrialSignalStatus(items.length?"TODAY'S TRIAL SIGNALS · "+items.length+" OF 2 SLOTS AVAILABLE":"WAITING FOR A QUALIFIED LIVE SETUP · NO SIGNALS ARE FABRICATED");
    }catch(error){setTrialSignalStatus(String(error.message||"Trial recommendations unavailable"));}
  }
- async function sendLocalAlert(title,body){
-   if(!notificationsEnabled)return;
+ async function sendLocalAlert(title,body,category){
+   if(!notificationsEnabled||!(await loadPrefs())[category])return;
    try{await Notifications.scheduleNotificationAsync({content:{title,body,sound:"default"},trigger:null});}catch(error){}
  }
  useEffect(()=>{if(authToken&&notificationsEnabled)registerRemotePush(authToken);},[authToken,notificationsEnabled]);
@@ -803,7 +806,7 @@ async function refreshSpiderWallet(){
      sendAttempted=false;
      setSpiderSendStatus("TRANSFER CONFIRMED · "+signature);
      setSpiderSendAmount("");await refreshSpiderWallet();
-     await sendLocalAlert("Device Wallet transfer confirmed",amount+" SOL sent to "+recipient.toBase58().slice(0,8)+"…");
+     await sendLocalAlert("Device Wallet transfer confirmed",amount+" SOL sent to "+recipient.toBase58().slice(0,8)+"…","trade_execution");
    }catch(error){
      const rejected=!signature&&/simulation failed|preflight|insufficient|blockhash not found/i.test(String(error.message));
      if(sendAttempted&&!rejected){setSpiderSendAmount("");setSpiderSendStatus("STATUS UNKNOWN · The transfer may have been sent. Check your balance and a Solana explorer before sending again. "+(signature||""));}
@@ -861,7 +864,7 @@ async function refreshSpiderWallet(){
      setSpiderTradeTokenAmount("");
      await refreshSpiderWallet();
      await loadTradeHistory(authToken);
-     await sendLocalAlert("Device Wallet swap confirmed",String(record.side||side)+" transaction finalized on Solana.");
+     await sendLocalAlert("Device Wallet swap confirmed",String(record.side||side)+" transaction finalized on Solana.","trade_execution");
    }catch(error){
      if(requestId&&!submitted){try{await fetch(API+"/me/trading/cancel",{method:"POST",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json"},body:JSON.stringify({request_id:requestId})});}catch(cancelError){}}
      setSpiderTradeStatus(String(error.message||"Device Wallet swap failed.")+(submitted?" · Do not repeat this order until you have checked trade history and your wallet.":""));
@@ -973,7 +976,7 @@ async function refreshSpiderWallet(){
      const feeRecord=rec.huntx_fee||{};
      setTradeOrderStatus("FINALIZED ON-CHAIN · "+String(rec.side||side)+" "+String(rec.quantity||"")+" "+String(order.token_symbol||"TOKEN")+" · HUNTX 1% fee "+String(feeRecord.fee_amount_native||order.huntx_fee_sol)+" SOL ("+String(feeRecord.status||"already recorded")+") · "+String(rec.tx_signature||execution.execution?.signature||"").slice(0,12)+"…");
      setTradeTokenAmount("");
-     await sendLocalAlert("HUNTX trade confirmed",String(rec.side||side)+" "+String(order.token_symbol||"TOKEN")+" was confirmed on Solana.");
+     await sendLocalAlert("HUNTX trade confirmed",String(rec.side||side)+" "+String(order.token_symbol||"TOKEN")+" was confirmed on Solana.","trade_execution");
      await loadTradeHistory(authToken);
    }catch(error){if(pendingRequestId&&!executionSubmitted){try{await fetch(API+"/me/trading/cancel",{method:"POST",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({request_id:pendingRequestId})})}catch(cancelError){}}setTradeOrderStatus(String(error.message||"Order cancelled or failed.")+(executionSubmitted?" · Do not repeat this order until you have checked trade history and your wallet.":""))}
    finally{setTradeOrderBusy(false)}
@@ -999,7 +1002,7 @@ async function refreshSpiderWallet(){
        const saved=await fetch(API+"/me/signals/history",{method:"POST",headers:{Authorization:"Bearer "+authToken,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({items:signalItems})});
        const sd=await saved.json();if(!saved.ok)throw new Error(sd.detail||"Could not save signal history");
        if(fresh.length&&Number(sd.notifications?.accepted||0)===0){
-         await sendLocalAlert("HUNTX · "+fresh.length+" new signal(s)",fresh.slice(0,3).map(item=>(item.symbol||"Token")+" "+(item.setup==="LONG_SETUP"?"LONG SETUP":"EXIT SETUP")).join(" · "));
+         await sendLocalAlert("HUNTX · "+fresh.length+" new signal(s)",fresh.slice(0,3).map(item=>(item.symbol||"Token")+" "+(item.setup==="LONG_SETUP"?"LONG SETUP":"EXIT SETUP")).join(" · "),"signals");
        }
      }
      await loadSignalHistory(authToken);
@@ -1416,6 +1419,10 @@ async function refreshSpiderWallet(){
   <Pressable style={s.button} onPress={()=>{setAuthUrl(SIGN_IN_URL);setAuthOpen(true)}}><Text style={s.btnText}>{authUser?"MANAGE ACCOUNT / SIGN OUT":"SIGN IN / CREATE ACCOUNT"}</Text></Pressable>
   <SubscriptionControls authToken={authToken} paid={paid}/>
   {!!authToken&&<DeleteAccount token={authToken} onDeleted={onAccountDeleted}/>}
+  <NotificationSettings onChange={async(name,value)=>{
+   if(name==="signals"){if(!value)await cancelTrialSignalReminders();else if(trial&&notificationsEnabled)await scheduleTrialSignalReminders();}
+   if(authToken&&notificationsEnabled)await registerRemotePush(authToken);
+  }}/>
   <View style={[s.statusPanel,{marginTop:12}]}><Text style={s.statusEyebrow}>DEVICE NOTIFICATIONS</Text><Text style={s.statusTitle}>{notificationsEnabled?"ALERTS ENABLED":"ALERTS DISABLED"}</Text><Text style={s.mutedSmall}>Enable local reminders for the 10:00 AM and 7:00 PM trial signal windows. Reminders can arrive while the app is closed; open HUNTX to fetch the live recommendation. Actual signal delivery while closed needs remote push setup.</Text><Pressable style={[s.button,{marginTop:10}]} onPress={enableNotifications}><Text style={s.btnText}>{notificationsEnabled?"REFRESH NOTIFICATION PERMISSION":"ENABLE HUNTX ALERTS"}</Text></Pressable><Text style={s.scanStatus}>{notificationStatus}</Text><Text style={s.mutedSmall}>{remotePushStatus}</Text></View>
   <View style={[s.statusPanel,{marginTop:12}]}><Text style={s.statusEyebrow}>BIOMETRIC APP LOCK</Text><Text style={s.statusTitle}>{biometricEnabled?"DEVICE BIOMETRIC LOCK ON":"OPTIONAL DEVICE LOCK"}</Text><Text style={s.mutedSmall}>Use your phone's built-in Face ID, fingerprint, or secure device authentication to unlock HUNTX. The app never accesses or stores face images or fingerprint data.</Text><Pressable style={[s.button,{marginTop:10}]} onPress={async()=>{try{if(biometricEnabled)await onDisableBiometric();else await onEnableBiometric();}catch(error){setAuthStatus(String(error.message||"Biometric setup unavailable."));}}}><Text style={s.btnText}>{biometricEnabled?"DISABLE BIOMETRIC LOCK":"ENABLE FACE ID / FINGERPRINT"}</Text></Pressable><Text style={s.scanStatus}>{biometricEnabled?"Protected by the device operating system.":"Requires biometrics enrolled in device settings and a rebuilt app."}</Text></View>
  </View>

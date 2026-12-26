@@ -8,10 +8,11 @@
 | Signals, ratings, history, trial picks at 10:00 and 19:00 | Built and tested |
 | Phantom manual trading, 1% fee | Built and tested with fakes |
 | Automatic trading, stop-loss, take-profit, exit signals | Built and tested with fakes; off by default |
-| Spider Wallet creation and signing limits | Built, never run against Turnkey; **recovery, export and owner-side revoke are missing** |
+| Spider Wallet creation and signing limits | Built, never run against Turnkey. A recovery page (email sign-in, export, remove HUNTX access) is in `web/recovery`, also untested against Turnkey |
 | Connection tracing | Built and tested with fakes |
 | AI assistant, voice | Built; chat needs your OpenAI key |
-| Push notifications | Code present; needs your credentials and device test |
+| Push notifications | Code present, with per-type settings in the app; needs your credentials and device test |
+| Rug Shield liquidity warning | Warns when an open position's pooled liquidity falls 40% or more from its peak; runs with the alerts scheduler. Tested with fakes |
 | Subscriptions (USDC) | Built and tested with fakes |
 | iOS | Simulator build only |
 

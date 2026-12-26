@@ -53,6 +53,7 @@ def delete_user_data(db, user_id):
         (sol.SolanaOrderPlan, sol.SolanaOrderPlan.request_id, requests),
         (evm.EvmOrderPlan, evm.EvmOrderPlan.request_id, requests),
         (alerts.PositionAlert, alerts.PositionAlert.trade_id, trades),
+        (alerts.LiquidityWatch, alerts.LiquidityWatch.trade_id, trades),
         (reminders.PushTicket, reminders.PushTicket.token, tokens),
         (ext.PaymentPayer, ext.PaymentPayer.reference, references),
     ):

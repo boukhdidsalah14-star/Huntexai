@@ -24,6 +24,9 @@ class AlertTests(unittest.TestCase):
         notify = mock.patch.object(alerts, "notify_user", side_effect=lambda *a, **k: self.sent.append(a))
         notify.start()
         self.addCleanup(notify.stop)
+        self.liquidity = mock.patch.object(alerts, "_liquidity", return_value=None)
+        self.pool = self.liquidity.start()
+        self.addCleanup(self.liquidity.stop)
         with Session(engine) as db:
             db.add(m.User(id=USER, email="a@example.test", paid_until=datetime.now(timezone.utc) + timedelta(days=5)))
             db.add(m.User(id=OTHER, email="b@example.test", paid_until=datetime.now(timezone.utc) + timedelta(days=5)))
@@ -67,6 +70,36 @@ class AlertTests(unittest.TestCase):
         self.assertEqual(self.run_at(0.0), [])
         with mock.patch.object(alerts, "_price", side_effect=OSError("down")):
             self.assertEqual(alerts.check_user(USER), [])
+
+    def liquidity_at(self, usd):
+        self.pool.return_value = usd
+        return [w["drop_percent"] for w in alerts.check_liquidity(USER)]
+
+    def test_liquidity_withdrawal_warns_once_per_fall(self):
+        self.assertEqual(self.liquidity_at(100_000), [])   # first reading is only the baseline
+        self.assertEqual(self.liquidity_at(70_000), [])    # 30% is under the threshold
+        self.assertEqual(self.liquidity_at(55_000), [45.0])
+        self.assertEqual(self.sent[-1][1], "rug_warnings")
+        self.assertEqual(self.liquidity_at(55_000), [])
+        self.assertEqual(self.liquidity_at(0), [100.0])
+        self.assertEqual(self.liquidity_at(0), [])
+
+    def test_unverified_liquidity_never_warns(self):
+        self.liquidity_at(100_000)
+        self.assertEqual(self.liquidity_at(None), [])
+        self.pool.side_effect = OSError("down")
+        self.assertEqual(alerts.check_liquidity(USER), [])
+
+    def test_liquidity_reading_sums_only_pools_of_this_token(self):
+        self.liquidity.stop()
+        pairs = [{"baseToken": {"address": "0xABC"}, "liquidity": {"usd": 10}},
+                 {"baseToken": {"address": "0xabc"}, "liquidity": {"usd": 5}},
+                 {"baseToken": {"address": "0xdef"}, "liquidity": {"usd": 99}}]
+        with mock.patch.object(m, "_json_request", return_value=pairs):
+            self.assertEqual(alerts._liquidity("bsc", "0xabc"), 15)
+        with mock.patch.object(m, "_json_request", return_value=[]):
+            self.assertIsNone(alerts._liquidity("bsc", "0xabc"))
+        self.liquidity.start()
 
     def test_validation_and_ownership(self):
         for bad in ("abc", -1, 0, float("nan"), True, 101):
