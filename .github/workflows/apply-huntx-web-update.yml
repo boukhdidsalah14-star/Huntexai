@@ -1,0 +1,56 @@
+name: Apply HUNTX web update (temporary)
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Target branch
+        required: true
+      sha:
+        description: Expected archive sha256
+        required: true
+      c1:
+        required: true
+      c2:
+        required: true
+      c3:
+        required: true
+      c4:
+        required: true
+      c5:
+        required: true
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+      - name: Decode, verify and commit
+        env:
+          C1: ${{ inputs.c1 }}
+          C2: ${{ inputs.c2 }}
+          C3: ${{ inputs.c3 }}
+          C4: ${{ inputs.c4 }}
+          C5: ${{ inputs.c5 }}
+          EXPECTED_SHA: ${{ inputs.sha }}
+          TARGET_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          printf '%s%s%s%s%s' "$C1" "$C2" "$C3" "$C4" "$C5" | base64 -d > /tmp/u.tgz
+          echo "$EXPECTED_SHA  /tmp/u.tgz" | sha256sum -c -
+          rm -rf /tmp/u && mkdir -p /tmp/u && tar -xzf /tmp/u.tgz -C /tmp/u
+          cp /tmp/u/.gitignore .gitignore
+          cp /tmp/u/README.md README.md
+          cp /tmp/u/web/index.html web/index.html
+          cp /tmp/u/web/auth.html web/auth.html
+          cp /tmp/u/web/config.js web/config.js
+          mkdir -p scripts
+          cp /tmp/u/scripts/web-preview-server.js scripts/web-preview-server.js
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .gitignore README.md web/index.html web/auth.html web/config.js scripts/web-preview-server.js
+          git commit -m "feat(web): complete HUNTX web app and delivery status"
+          git push origin "HEAD:$TARGET_REF"
