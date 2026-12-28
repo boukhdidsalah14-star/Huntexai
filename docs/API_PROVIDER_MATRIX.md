@@ -27,7 +27,7 @@ The intended third-party API budget is USD $0/month. Do not add paid endpoints, 
 - `GET /wallet/solana/{address}`: public read-only Solana wallet inspection.
 - `GET /crawler/wallet-activity/{network}/{pool_address}`: public pool-trade observations; not complete wallet PnL.
 - `GET /intelligence/trends`: public RSS trend candidates with article links and timestamps.
-- `GET /integrations/status`: safe configuration-presence summary. A configured variable is not proof of valid credentials or upstream reachability.
+- `GET /integrations/status`: safe credential-presence summary. Add `?probe=true` for short, unauthenticated reachability checks against the public DexScreener token-profile endpoint and GeckoTerminal Solana network endpoint. These checks do not validate X/OpenAI credentials, quotas, complete endpoint coverage, or data freshness.
 
 ## Required provider adapter behaviour
 
