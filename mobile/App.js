@@ -278,7 +278,10 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  const [globalQuery,setGlobalQuery]=useState("");
  const [globalResults,setGlobalResults]=useState([]);
  const [globalStatus,setGlobalStatus]=useState("");
- const [globalBusy,setGlobalBusy]=useState(false);\n const [trendReport,setTrendReport]=useState(null);\n const [trendStatus,setTrendStatus]=useState("PUBLIC RSS TREND CRAWLER · READY");\n const [trendBusy,setTrendBusy]=useState(false);
+ const [globalBusy,setGlobalBusy]=useState(false);
+ const [trendReport,setTrendReport]=useState(null);
+ const [trendStatus,setTrendStatus]=useState("PUBLIC RSS TREND CRAWLER · READY");
+ const [trendBusy,setTrendBusy]=useState(false);
  const [xQuery,setXQuery]=useState('$SOL meme coin');
  const [xPosts,setXPosts]=useState([]);
  const [xStatus,setXStatus]=useState("");
@@ -1026,7 +1029,18 @@ async function refreshSpiderWallet(){
    finally{setGlobalBusy(false)}
  }
 
- async function refreshTrends(force=false){\n   if(!allowed){setTrendStatus(lockedMessage("Your 10-day trial has ended. Subscribe to restore trend intelligence."));return}\n   setTrendBusy(true);setTrendStatus("Scanning permitted public RSS sources…");\n   try{\n     const response=await apiFetch(API+"/intelligence/trends?limit=30"+(force?"&refresh=true":""));\n     const data=await response.json();\n     if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:"Trend sources are unavailable.");\n     setTrendReport(data);\n     setTrendStatus((data.dataState||"UNKNOWN")+" · "+(data.sourceCount||0)+" sources · "+(data.articleCount||0)+" articles · "+(data.trendCount||0)+" candidates");\n   }catch(error){setTrendReport(null);setTrendStatus(String(error.message||"Trend intelligence unavailable."));}\n   finally{setTrendBusy(false)}\n }\n\n async function searchX(){
+ async function refreshTrends(force=false){
+   if(!allowed){setTrendStatus(lockedMessage("Your 10-day trial has ended. Subscribe to restore trend intelligence."));return}
+   setTrendBusy(true);setTrendStatus("Scanning permitted public RSS sources…");
+   try{
+     const response=await apiFetch(API+"/intelligence/trends?limit=30"+(force?"&refresh=true":""));
+     const data=await response.json();
+     if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:"Trend sources are unavailable.");
+     setTrendReport(data);
+     setTrendStatus((data.dataState||"UNKNOWN")+" · "+(data.sourceCount||0)+" sources · "+(data.articleCount||0)+" articles · "+(data.trendCount||0)+" candidates");
+   }catch(error){setTrendReport(null);setTrendStatus(String(error.message||"Trend intelligence unavailable."));}
+   finally{setTrendBusy(false)}
+ }\n async function searchX(){
    if(!allowed){setXStatus(lockedMessage("Your 10-day trial has ended. Subscribe to restore X research."));return}
    const query=xQuery.trim();
    if(query.length<2){setXStatus("Enter at least two characters.");return}
