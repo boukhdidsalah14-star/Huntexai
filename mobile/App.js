@@ -22,6 +22,9 @@ import Icon from "./Icon";
 import {G} from "./theme";
 import CRAWLER_HTML from "./crawlerHtml";
 import TREND_MEMECOIN_CRAWLER_HTML from "./trendMemecoinCrawlerHtml";
+import X_SOCIAL_CRAWLER_HTML from "./xSocialCrawlerHtml";
+import GLOBAL_SEARCH_CRAWLER_HTML from "./globalSearchCrawlerHtml";
+import WALLET_RESEARCH_CRAWLER_HTML from "./walletResearchCrawlerHtml";
 import Home from "./Home";
 import Tools from "./Tools";
 import CandleChart from "./CandleChart";
@@ -77,6 +80,18 @@ function TrendMemecoinRadar({query,status,report,busy}){
  useEffect(()=>{if(loaded)send()},[loaded,query,status,report,busy]);
  return <View style={{height:300,width:"100%",overflow:"hidden",borderRadius:14,backgroundColor:"#05030b",borderWidth:1,borderColor:"#3d2864"}}>
   <WebView ref={webRef} source={{html:TREND_MEMECOIN_CRAWLER_HTML,baseUrl:"about:blank"}} style={{backgroundColor:"#05030b"}} javaScriptEnabled domStorageEnabled={false} scrollEnabled={false} bounces={false} originWhitelist={["about:*","data:*"]} onShouldStartLoadWithRequest={req=>req.url==="about:blank"||req.url.startsWith("data:")} onLoadEnd={()=>{setLoaded(true);setTimeout(()=>latest.current(),120)}}/>
+ </View>;
+}
+
+function IndependentCrawlerRadar({html,records=[],status="",busy=false,height=300}){
+ const webRef=useRef(null);
+ const [loaded,setLoaded]=useState(false);
+ const payload=JSON.stringify(Array.isArray(records)?records.slice(0,100):[]).replace(/</g,"\\u003c");
+ const send=()=>webRef.current?.injectJavaScript("if(window.huntxCrawlerSet){window.huntxCrawlerSet("+payload+","+JSON.stringify(status||"") +","+JSON.stringify(!!busy)+");}true;");
+ const latest=useRef(send);latest.current=send;
+ useEffect(()=>{if(loaded)send()},[loaded,records,status,busy]);
+ return <View style={{height,width:"100%",overflow:"hidden",borderRadius:14,backgroundColor:"#05030b",borderWidth:1,borderColor:"#3d2864"}}>
+  <WebView ref={webRef} source={{html,baseUrl:"about:blank"}} style={{backgroundColor:"#05030b"}} javaScriptEnabled domStorageEnabled={false} scrollEnabled={false} bounces={false} originWhitelist={["about:*","data:*"]} onShouldStartLoadWithRequest={req=>req.url==="about:blank"||req.url.startsWith("data:")} onLoadEnd={()=>{setLoaded(true);setTimeout(()=>latest.current(),120)}}/>
  </View>;
 }
 
@@ -1311,7 +1326,7 @@ async function refreshSpiderWallet(){
    <TextInput value={walletAddress} onChangeText={setWalletAddress} autoCapitalize="none" placeholder="Enter public wallet address…" placeholderTextColor="#7a70a8" style={s.input}/>
    <Pressable style={[s.button,walletBusy&&{opacity:.55}]} disabled={walletBusy} onPress={analyzeWallet}><Text style={s.btnText}>{walletBusy?"SEARCHING WALLET…":"SEARCH WALLET"}</Text></Pressable>
    <Text style={s.scanStatus}>{walletStatus||"WALLET CRAWLER · READY FOR PUBLIC ADDRESS"}</Text>
-   <SpiderRadar mode="wallet" status={walletStatus} busy={walletBusy} records={walletData?[...(walletData.tokenHoldings||[]),...(walletData.recentTransactions||[])]:[]}/>
+   <IndependentCrawlerRadar html={WALLET_RESEARCH_CRAWLER_HTML} status={walletStatus} busy={walletBusy} records={walletData?[...(walletData.tokenHoldings||[]).map(item=>({...item,recordType:"TOKEN"})),...(walletData.recentTransactions||[]).map(item=>({...item,recordType:"TRANSACTION"}))]:[]}/>
    {walletData&&<>
     <View style={s.walletStats}><View style={s.walletStat}><Text style={s.walletStatValue}>{Number(walletData.solBalance).toFixed(4)}</Text><Text style={s.mutedSmall}>SOL balance</Text></View><View style={s.walletStat}><Text style={s.walletStatValue}>{walletData.tokenCount}</Text><Text style={s.mutedSmall}>Token holdings</Text></View><View style={s.walletStat}><Text style={s.walletStatValue}>{(walletData.portfolioValueUsd??walletData.tokenPortfolioValueUsd)==null?"—":"$"+Number(walletData.portfolioValueUsd??walletData.tokenPortfolioValueUsd).toFixed(0)}</Text><Text style={s.mutedSmall}>Portfolio value</Text></View></View><Text style={s.mutedSmall}>Token programs · SPL {walletData.tokenProgramCoverage?.["spl-token"]||"UNKNOWN"} · Token-2022 {walletData.tokenProgramCoverage?.["token-2022"]||"UNKNOWN"} · Priced {walletData.pricedTokenCount??"—"} · Unpriced {walletData.unpricedTokenCount??"—"}</Text>
     <Text style={s.section}>TOKEN HOLDINGS</Text>{(walletData.tokenHoldings||[]).slice(0,12).map(t=><View key={t.mint} style={s.row}><TokenLogo uri={t.logo} style={{width:28,height:28,borderRadius:14,marginRight:8}} fallback={null}/><Text style={s.feature}>{t.symbol||t.mint.slice(0,6)+"…"+t.mint.slice(-4)}</Text><Text style={s.status}>{t.estimatedValueUsd!=null?"$"+Number(t.estimatedValueUsd).toFixed(2):Number(t.amount).toLocaleString()}</Text></View>)}
@@ -1336,7 +1351,7 @@ async function refreshSpiderWallet(){
    <TextInput value={xQuery} onChangeText={setXQuery} placeholder="Search ticker, wallet, project or phrase…" placeholderTextColor="#7a70a8" style={s.input}/>
    <Pressable style={[s.button,xBusy&&{opacity:.55}]} disabled={xBusy} onPress={searchX}><Text style={s.btnText}>{xBusy?"SEARCHING X…":"SEARCH X"}</Text></Pressable>
    <Text style={s.scanStatus}>{xStatus||"X CRAWLER · READY FOR A SEARCH"}</Text>
-   <SpiderRadar mode="twitter" records={xPosts} status={xStatus} busy={xBusy}/>
+   <IndependentCrawlerRadar html={X_SOCIAL_CRAWLER_HTML} records={xPosts} status={xStatus} busy={xBusy}/>
    {xPosts.map(post=><Pressable key={post.id} style={{paddingVertical:11,borderBottomWidth:1,borderBottomColor:"#2e2054"}} onPress={()=>post.url&&Linking.openURL(post.url)}><Text style={s.muted}>{post.text}</Text><Text style={s.mutedSmall}>{post.createdAt||""} · ♥ {post.metrics?.likes||0} · ↻ {post.metrics?.reposts||0}</Text></Pressable>)}
    <Text style={s.mutedSmall}>If the official X API is not configured, results remain unavailable; no fake posts are generated.</Text>
   </View>
@@ -1410,7 +1425,7 @@ async function refreshSpiderWallet(){
    <Text style={s.h2}>GLOBAL SEARCH</Text><Text style={s.muted}>One search across live token markets, public X posts and public Solana wallet data. Paste a public wallet address to inspect it directly.</Text>
    <View style={s.searchRow}><TextInput value={globalQuery} onChangeText={setGlobalQuery} placeholder="Search tokens, wallets, posts…" placeholderTextColor="#7a70a8" style={[s.input,{flex:1,minWidth:0,marginBottom:0}]}/><Pressable style={[s.scanButton,globalBusy&&{opacity:.55}]} disabled={globalBusy} onPress={searchGlobal}><Text style={s.btnText}>{globalBusy?"…":"SEARCH"}</Text></Pressable></View>
    <Text style={s.scanStatus}>{globalStatus||"GLOBAL CRAWLER · READY"}</Text>
-   <SpiderRadar mode="global" records={globalResults} status={globalStatus} busy={globalBusy}/>
+   <IndependentCrawlerRadar html={GLOBAL_SEARCH_CRAWLER_HTML} records={globalResults} status={globalStatus} busy={globalBusy}/>
    {globalResults.map((item,i)=><View key={String(item.id||item.address||item.tokenAddress||i)} style={s.row}><View style={{flex:1}}><Text style={s.feature}>{item.type||item.symbol||item.name||"SEARCH RESULT"}</Text><Text numberOfLines={3} style={s.mutedSmall}>{item.text||item.address||item.tokenAddress||item.name||item.source}</Text></View><Text style={s.status}>{item.source||""}</Text></View>)}
    {!globalResults.length&&!globalBusy&&<Text style={s.mutedSmall}>Search to trace matching public records. No sample results are shown.</Text>}
   </View>
