@@ -53,6 +53,8 @@ Never paste provider secrets into chat, source files, mobile app configuration, 
 
 ## Auto trading (leave unset until approved)
 
+The code includes a separate Solana execution worker (`python -m app.auto_worker`), but the current Render Blueprint intentionally provisions only the API web service. A buyer/operator must separately provision and monitor an always-on worker process before the API heartbeat can report unattended execution as available. The worker requires a buyer-owned Turnkey sub-organization and restrictive signing policies for each assigned wallet. Do not enable the operator switch until the worker, policies, revocation, emergency-stop behavior, logs and recovery process have been independently reviewed and explicitly approved. Simulated-provider CI tests are not evidence of a live-money transaction.
+
 | Variable | Purpose |
 |---|---|
 | `AUTO_TRADING_ENABLED` | Operator switch. `true` to allow. |
