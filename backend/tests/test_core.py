@@ -109,6 +109,7 @@ class ApiSmokeTests(unittest.TestCase):
             ("GET", "/health"),
             ("GET", "/crawler/scan"),
             ("GET", "/crawler/search"),
+            ("GET", "/crawler/web"),
             ("GET", "/crawler/chart/{chain_id}/{pool_address}"),
             ("GET", "/crawler/signals/live"),
             ("GET", "/intelligence/trends"),
