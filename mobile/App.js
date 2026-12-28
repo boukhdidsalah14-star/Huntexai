@@ -21,6 +21,7 @@ import {LinearGradient} from "expo-linear-gradient";
 import Icon from "./Icon";
 import {G} from "./theme";
 import CRAWLER_HTML from "./crawlerHtml";
+import TREND_MEMECOIN_CRAWLER_HTML from "./trendMemecoinCrawlerHtml";
 import Home from "./Home";
 import Tools from "./Tools";
 import CandleChart from "./CandleChart";
@@ -67,6 +68,18 @@ function SpiderRadar({tokens=[],records=null,mode="token",height=300,status="",b
  </View>;
 }
 
+function TrendMemecoinRadar({query,status,report,busy}){
+ const webRef=useRef(null);
+ const [loaded,setLoaded]=useState(false);
+ const payload=JSON.stringify(report||null).replace(/</g,"\\\\u003c");
+ const send=()=>webRef.current?.injectJavaScript("if(window.huntxTrendCrawlerSet){window.huntxTrendCrawlerSet("+JSON.stringify(query||"")+","+JSON.stringify(busy?"CRAWLING PUBLIC SOURCES…":status||"TREND CRAWLER · STANDBY")+","+payload+");}true;");
+ const latest=useRef(send);latest.current=send;
+ useEffect(()=>{if(loaded)send()},[loaded,query,status,report,busy]);
+ return <View style={{height:300,width:"100%",overflow:"hidden",borderRadius:14,backgroundColor:"#05030b",borderWidth:1,borderColor:"#3d2864"}}>
+  <WebView ref={webRef} source={{html:TREND_MEMECOIN_CRAWLER_HTML,baseUrl:"about:blank"}} style={{backgroundColor:"#05030b"}} javaScriptEnabled domStorageEnabled={false} scrollEnabled={false} bounces={false} originWhitelist={["about:*","data:*"]} onShouldStartLoadWithRequest={req=>req.url==="about:blank"||req.url.startsWith("data:")} onLoadEnd={()=>{setLoaded(true);setTimeout(()=>latest.current(),120)}}/>
+ </View>;
+}
+
 function SubTabs({tabs,value,onChange}){
  return <View style={s.subTabs}>{tabs.map(([key,label])=><Pressable key={key} accessibilityRole="tab" accessibilityState={{selected:value===key}} onPress={()=>onChange(key)} style={[s.subTab,value===key&&s.subTabActive]}><Text numberOfLines={1} adjustsFontSizeToFit style={[s.subTabText,value===key&&s.subTabTextActive]}>{label}</Text></Pressable>)}</View>;
 }
@@ -88,7 +101,7 @@ function CommandOrb({identity,avatar,listening,busy,speaking}){
 }
 
 const API="https://huntx-ai-api.onrender.com";
-const MORE=[["wallet","Wallets","Analysis, portfolio and device wallet"],["signals","Signals","Setups and history"],["command","AI Assistant","Robot chat with voice: Neural, Atlas, Vexor"],["tools","Trading tools","Watchlist, journal, paper, calculator, Anti-FOMO, proof, Wallet DNA"],["twitter","X search","Public posts about tokens"],["global","Global search","Tokens and posts together"],["trends","Trend intelligence","Public RSS narratives with source evidence"],["account","Account","Plan, security and notifications"]];
+const MORE=[["wallet","Wallets","Analysis, portfolio and device wallet"],["signals","Signals","Setups and history"],["command","AI Assistant","Robot chat with voice: Neural, Atlas, Vexor"],["tools","Trading tools","Watchlist, journal, paper, calculator, Anti-FOMO, proof, Wallet DNA"],["twitter","X search","Public posts about tokens"],["global","Global search","Tokens and posts together"],["trends","Trend intelligence","Public RSS narratives with source evidence"],["trendlab","Trend-to-Memecoin","Discover viral subjects and coin concepts"],["account","Account","Plan, security and notifications"]];
 // Stops this device receiving the signed-out account's alerts. Best effort: sign-out must work offline.
 async function unregisterPush(authToken){
  try{
@@ -98,7 +111,7 @@ async function unregisterPush(authToken){
   await AsyncStorage.removeItem("huntx_push_token");
  }catch(error){}
 }
-const MORE_ICONS={wallet:"wallet-outline",signals:"lightning-bolt-outline",command:"robot-happy-outline",tools:"toolbox-outline",twitter:"post-outline",global:"earth",trends:"chart-timeline-variant",account:"shield-account-outline"};
+const MORE_ICONS={wallet:"wallet-outline",signals:"lightning-bolt-outline",command:"robot-happy-outline",tools:"toolbox-outline",twitter:"post-outline",global:"earth",trends:"chart-timeline-variant",trendlab:"creation",account:"shield-account-outline"};
 const CHAIN_LABELS={solana:"SOLANA",ethereum:"ETHEREUM",bsc:"BNB SMART CHAIN"};
 
 // Trading switch, per-chain limits and the ETH/BNB wallet handoff. All limits are enforced by the server.
@@ -282,6 +295,10 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  const [trendReport,setTrendReport]=useState(null);
  const [trendStatus,setTrendStatus]=useState("PUBLIC RSS TREND CRAWLER · READY");
  const [trendBusy,setTrendBusy]=useState(false);
+ const [trendSubjectQuery,setTrendSubjectQuery]=useState("");
+ const [trendSubjectReport,setTrendSubjectReport]=useState(null);
+ const [trendSubjectStatus,setTrendSubjectStatus]=useState("TREND-TO-MEMECOIN CRAWLER · READY");
+ const [trendSubjectBusy,setTrendSubjectBusy]=useState(false);
  const [providerHealth,setProviderHealth]=useState(null),[providerHealthStatus,setProviderHealthStatus]=useState("NOT CHECKED"),[providerHealthBusy,setProviderHealthBusy]=useState(false);
  const [xQuery,setXQuery]=useState('$SOL meme coin');
  const [xPosts,setXPosts]=useState([]);
@@ -1053,6 +1070,21 @@ async function refreshSpiderWallet(){
    finally{setTrendBusy(false)}
  }
 
+ async function searchTrendSubject(force=false){
+   if(!allowed){setTrendSubjectStatus(lockedMessage("Your 10-day trial has ended. Subscribe to restore Trend-to-Memecoin research."));return}
+   const query=trendSubjectQuery.trim();
+   if(query.length<2){setTrendSubjectStatus("Enter at least two characters to start a subject crawl.");return}
+   setTrendSubjectBusy(true);setTrendSubjectStatus("Launching independent trend-to-memecoin crawler…");
+   try{
+     const response=await apiFetch(API+"/intelligence/memecoin-search?q="+encodeURIComponent(query)+(force?"&refresh=true":""));
+     const data=await response.json();
+     if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:"Trend subject search unavailable.");
+     setTrendSubjectReport(data);
+     setTrendSubjectStatus((data.dataState||"UNKNOWN")+" · "+(data.sourceCount||0)+" source families · "+(data.resultCount||0)+" evidence records · "+(data.momentum||"MOMENTUM UNKNOWN"));
+   }catch(error){setTrendSubjectReport(null);setTrendSubjectStatus(String(error.message||"Trend subject search unavailable."));}
+   finally{setTrendSubjectBusy(false)}
+ }
+
  async function searchX(){
    if(!allowed){setXStatus(lockedMessage("Your 10-day trial has ended. Subscribe to restore X research."));return}
    const query=xQuery.trim();
@@ -1143,8 +1175,8 @@ async function refreshSpiderWallet(){
  {activeTab!=="home"&&<View style={s.pageHeader}>
   <View style={{flex:1,minWidth:0}}>
    <Text style={s.pageKicker}>{({spider:"AI SPIDER",tools:"TOOLBOX",more:"EVERYTHING",home:"HOME",market:"MARKET RADAR",wallet:"WALLET SEARCH",twitter:"X INTELLIGENCE",global:"GLOBAL SEARCH",trends:"TREND INTELLIGENCE",signals:"PREMIUM SIGNALS",auto:"AUTOMATION",command:"FUTURE INTELLIGENCE",account:"YOUR HUNTX ACCOUNT"})[activeTab]}</Text>
-   <Text style={s.screenTitle}>{({spider:"AI Spider",tools:"Trading tools",more:"More",home:"Command deck",market:"Market radar",wallet:"Wallet intelligence",twitter:"Social intelligence",global:"Search everything",trends:"Trend radar",signals:"Signal center",auto:"Trade workspace",command:"Spider intelligence",account:"Your command profile"})[activeTab]}</Text>
-   <Text style={s.screenSubtitle}>{({spider:"Live research across public market sources.",tools:"Plan, practise and review.",more:"Every part of HUNTX.",home:"Discover early. Verify evidence. Move with clarity.",market:"Live token movement across supported markets.",wallet:"Trace public wallet activity and token exposure.",twitter:"Follow public conversation and on-chain references.",global:"One search across tokens, wallets and public posts.",trends:"Emerging public narratives from permitted RSS sources, with linked evidence.",signals:"Evidence-led technical setups. No fabricated calls.",auto:"Your wallet. Your limits. Your approval.",command:"A conversational interface for your research.",account:"Security, access and subscription controls."})[activeTab]}</Text>
+   <Text style={s.screenTitle}>{({spider:"AI Spider",tools:"Trading tools",more:"More",home:"Command deck",market:"Market radar",wallet:"Wallet intelligence",twitter:"Social intelligence",global:"Search everything",trends:"Trend radar",trendlab:"Trend-to-Memecoin Lab",signals:"Signal center",auto:"Trade workspace",command:"Spider intelligence",account:"Your command profile"})[activeTab]}</Text>
+   <Text style={s.screenSubtitle}>{({spider:"Live research across public market sources.",tools:"Plan, practise and review.",more:"Every part of HUNTX.",home:"Discover early. Verify evidence. Move with clarity.",market:"Live token movement across supported markets.",wallet:"Trace public wallet activity and token exposure.",twitter:"Follow public conversation and on-chain references.",global:"One search across tokens, wallets and public posts.",trends:"Emerging public narratives from permitted RSS sources, with linked evidence.",trendlab:"Search any emerging subject, verify its story and explore evidence-led memecoin concepts.",signals:"Evidence-led technical setups. No fabricated calls.",auto:"Your wallet. Your limits. Your approval.",command:"A conversational interface for your research.",account:"Security, access and subscription controls."})[activeTab]}</Text>
   </View>
   <View style={s.liveBadge}><View style={s.liveDot}/><Text style={s.liveBadgeText}>HUNTX</Text></View>
  </View>}
@@ -1320,6 +1352,45 @@ async function refreshSpiderWallet(){
   <Text style={s.section}>RECENT SOURCE ARTICLES</Text>
   {(trendReport?.articles||[]).slice(0,15).map((item,i)=><Pressable key={item.url||i} onPress={()=>item.url&&Linking.openURL(item.url)} style={{paddingVertical:9,borderBottomWidth:1,borderBottomColor:"#171030"}}><Text style={s.feature}>{item.title}</Text><Text style={s.mutedSmall}>{item.source} · {item.publishedAt||"Publication time unavailable"}</Text></Pressable>)}
   <Text style={s.mutedSmall}>{trendReport?.coverageNotice||"Trend candidates require repeated article evidence. A missing feed is reported as unavailable."}</Text>
+ </View>}
+ {activeTab==="trendlab"&&<View style={s.hero}>
+  <Text style={s.h2}>TREND-TO-MEMECOIN SEARCHER</Text>
+  <Text style={s.muted}>Search anything that could become an internet trend: animals, characters, memes, phrases, events, games, objects or cultural moments. This is a separate crawler from the RSS Trend Radar and the original Spider Crawler.</Text>
+  <View style={s.searchRow}>
+   <TextInput value={trendSubjectQuery} onChangeText={setTrendSubjectQuery} placeholder="Example: capybara, viral frog, new meme…" placeholderTextColor="#7a70a8" style={[s.input,{flex:1,minWidth:0,marginBottom:0}]}/>
+   <Pressable disabled={trendSubjectBusy} style={[s.scanButton,trendSubjectBusy&&{opacity:.55}]} onPress={()=>searchTrendSubject(true)}><Text style={s.btnText}>{trendSubjectBusy?"…":"SEARCH"}</Text></Pressable>
+  </View>
+  <Text style={s.scanStatus}>{trendSubjectStatus}</Text>
+  <TrendMemecoinRadar query={trendSubjectQuery} status={trendSubjectStatus} report={trendSubjectReport} busy={trendSubjectBusy}/>
+  {!!trendSubjectReport&&<View style={[s.statusPanel,{marginTop:12}]}>
+   <Text style={s.statusEyebrow}>SUBJECT DISCOVERY · {trendSubjectReport.dataState||"UNKNOWN"}</Text>
+   <Text style={s.statusTitle}>{trendSubjectReport.query||trendSubjectQuery}</Text>
+   <Text style={s.mutedSmall}>{trendSubjectReport.momentum||"Momentum not verified"} · {trendSubjectReport.recentDatedResultCount||0} dated results in the last 24 hours · {trendSubjectReport.resultCount||0} total evidence records</Text>
+   <Text style={s.mutedSmall}>Sources: {(trendSubjectReport.sources||[]).join(" · ")||"None returned"}</Text>
+   {Object.entries(trendSubjectReport.sourceErrors||{}).map(([source,error])=><Text key={source} style={{color:"#ffb36b",fontSize:10,marginTop:4}}>{source}: {error}</Text>)}
+  </View>}
+  {!!trendSubjectReport?.background?.summary&&<View style={[s.statusPanel,{marginTop:10}]}>
+   <Text style={s.statusEyebrow}>SUBJECT STORY · {trendSubjectReport.storyStatus}</Text>
+   <Text style={s.feature}>{trendSubjectReport.background.title||trendSubjectReport.query}</Text>
+   <Text style={s.muted}>{trendSubjectReport.background.summary.replace(/<[^>]*>/g," ")}</Text>
+   {!!trendSubjectReport.background.url&&<Pressable onPress={()=>Linking.openURL(trendSubjectReport.background.url)}><Text style={{color:"#7dd3fc",fontSize:11,fontWeight:"800",marginTop:8}}>OPEN BACKGROUND SOURCE ↗</Text></Pressable>}
+   <Text style={s.mutedSmall}>{trendSubjectReport.background.notice}</Text>
+  </View>}
+  {!!trendSubjectReport?.coinConcepts?.length&&<View style={{marginTop:14}}>
+   <Text style={s.section}>MEMECOIN CONCEPT STUDIO · CREATIVE IDEAS</Text>
+   {trendSubjectReport.coinConcepts.map((idea,i)=><View key={idea.ticker+"-"+i} style={[s.statusPanel,{marginTop:8}]}>
+    <View style={s.row}><View style={{flex:1}}><Text style={s.feature}>{idea.name}</Text><Text style={{color:"#7dd3fc",fontSize:11,fontWeight:"900"}}>{"$"+idea.ticker}</Text></View><Text style={s.status}>IDEA {i+1}</Text></View>
+    <Text style={s.mutedSmall}>{idea.concept}</Text>
+   </View>)}
+  </View>}
+  <Text style={s.section}>CRAWL EVIDENCE</Text>
+  {(trendSubjectReport?.evidence||[]).map((item,i)=><Pressable key={item.url||i} onPress={()=>item.url&&Linking.openURL(item.url)} style={{paddingVertical:10,borderBottomWidth:1,borderBottomColor:"#2e2054"}}>
+   <Text style={s.feature}>{item.title}</Text>
+   {!!item.summary&&<Text numberOfLines={3} style={s.mutedSmall}>{item.summary.replace(/<[^>]*>/g," ")}</Text>}
+   <Text style={s.mutedSmall}>{item.source} · {item.kind||"PUBLIC SOURCE"} · {item.publishedAt||"Publication time unavailable"}</Text>
+  </Pressable>)}
+  {!!trendSubjectReport&&!(trendSubjectReport.evidence||[]).length&&<Text style={s.mutedSmall}>No matching public evidence was returned. HUNTX will not invent a story or suggest a coin concept without evidence.</Text>}
+  <Text style={s.mutedSmall}>{trendSubjectReport?.coverageNotice||"Public-source coverage is limited. Search counts are not proof of virality, community demand or launch potential."}</Text>
  </View>}
  {activeTab==="global"&&<>
   <View style={s.hero}>
