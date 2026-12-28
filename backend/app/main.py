@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.crawler import router as crawler_router
 from app.wallet import router as wallet_router
 from app.trend_intelligence import router as trend_intelligence_router
+from app.trend_memecoin import router as trend_memecoin_router
 from sqlalchemy import create_engine, String, DateTime, Boolean, Integer, Float, Numeric, UniqueConstraint, and_, or_
 from sqlalchemy.exc import IntegrityError
 from app.fee_ledger import calculate_execution_fee
@@ -398,6 +399,7 @@ def require_standard_access(identity: dict = Depends(current_user)):
 app.include_router(crawler_router, dependencies=[Depends(require_standard_access)])
 app.include_router(wallet_router, dependencies=[Depends(require_standard_access)])
 app.include_router(trend_intelligence_router, dependencies=[Depends(require_standard_access)])
+app.include_router(trend_memecoin_router, dependencies=[Depends(require_standard_access)])
 
 
 def _trial_due_slots(local_now):
