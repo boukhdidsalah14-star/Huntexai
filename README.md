@@ -74,7 +74,7 @@ The research API also exposes:
 
 - `GET /intelligence/trends?limit=20` — scans a small, explicitly configured set of public RSS feeds and returns article-linked narrative candidates.
 - `GET /intelligence/trends?limit=20&refresh=true` — bypasses the 10-minute in-memory cache and requests the configured feeds again.
-- `GET /intelligence/memecoin-search?q=capybara` — runs the separate Trend-to-Memecoin crawler across public Google News RSS, Wikipedia and Hacker News; returns background, evidence, recent activity, and clearly labelled creative coin concepts.
+- `GET /intelligence/memecoin-search?q=capybara` — runs the separate Trend-to-Memecoin crawler across public Google News RSS, Wikipedia, Hacker News and Bluesky; returns background, evidence, recent activity, and clearly labelled creative coin concepts.
 
 The Trend-to-Memecoin crawler has its own HTML shell at `web/trend-to-memecoin-crawler.html`, bundled for the mobile app at `mobile/trendMemecoinCrawlerHtml.js`. It is separate from the original Spider Crawler and RSS Trend Radar.
 
