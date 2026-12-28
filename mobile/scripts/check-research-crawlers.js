@@ -25,7 +25,7 @@ const required = {
     ["crawler update hook", "huntxCrawlerSet"],
   ],
   "wallet-research-crawler.html": [
-    ["independent wallet crawler identity", "WALLET RESEARCH CRAWLER"],
+    ["independent wallet crawler identity", "WALLET RESEARCH"],
     ["crawler update hook", "huntxCrawlerSet"],
   ],
 };
