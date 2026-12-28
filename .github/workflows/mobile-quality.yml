@@ -5,6 +5,10 @@ on:
     paths:
       - "mobile/**"
       - "web/spider-crawler.html"
+      - "web/trend-to-memecoin-crawler.html"
+      - "web/x-social-crawler.html"
+      - "web/global-search-crawler.html"
+      - "web/wallet-research-crawler.html"
       - ".github/workflows/mobile-quality.yml"
   pull_request:
     paths:
@@ -34,6 +38,8 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Verify crawler source and generated bundle
         run: npm run check:crawler
+      - name: Verify independent crawler HTML bundles
+        run: npm run check:research-crawlers
       - name: Verify React Native JSX text rules
         run: npm run check:jsx
       - name: Verify Spider Wallet regression guards
