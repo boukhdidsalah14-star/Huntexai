@@ -112,6 +112,7 @@ class ApiSmokeTests(unittest.TestCase):
             ("GET", "/crawler/chart/{chain_id}/{pool_address}"),
             ("GET", "/crawler/signals/live"),
             ("GET", "/intelligence/trends"),
+            ("GET", "/intelligence/memecoin-search"),
             ("GET", "/me/entitlements"),
             ("GET", "/me/trial/recommendations"),
             ("GET", "/me/risk-settings"),
