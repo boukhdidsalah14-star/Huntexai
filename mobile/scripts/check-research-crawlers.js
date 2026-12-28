@@ -14,7 +14,7 @@ for (const [sourcePath, bundlePath, symbol] of pairs) {
   const match = bundle.match(/String\.raw\x60([\s\S]*?)\x60;/);
   if (!match) throw new Error(bundlePath + " must export a String.raw HTML template.");
   if (match[1] !== source) throw new Error(bundlePath + " is out of sync with " + sourcePath + ".");
-  if (!app.includes('import ' + symbol + ' from "./' + bundlePath.replace(/^.*\//, "") + '";')) {
+  if (!app.includes('import ' + symbol + ' from "./' + bundlePath.split("/").pop().replace(".js", "") + '";')) {
     throw new Error("App.js is missing the " + symbol + " import.");
   }
   if (!app.includes(symbol)) throw new Error("App.js does not use " + symbol + ".");
