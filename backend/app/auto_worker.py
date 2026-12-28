@@ -204,8 +204,16 @@ def enqueue_entries(user_id):
             _add_job(db, job_key=f"{user_id}:BUY:{signal_id}", user_id=user_id, side="BUY", mint=mint, signal_id=signal_id, amount_usd=size)
 
 
+def _buy_emergency_stop_active(user_id):
+    """Re-read the account emergency stop at the signing/broadcast boundary."""
+    with Session(m.engine) as db:
+        return m._emergency_stop_active(db, user_id)
+
+
 def _buy_block(user_id, job_id):
     with Session(m.engine) as db:
+        if m._emergency_stop_active(db, user_id):
+            return "The emergency stop is active. No automatic buy will be signed."
         job, auth = db.get(tr.AutoJob, job_id), db.get(tr.TradingAuthorization, user_id)
         if _now() - tr._utc(job.created_at) > BUY_JOB_MAX_AGE:
             return "The buy signal is too old."
@@ -292,10 +300,14 @@ def run_job(job_id):
         order = sol.create_trading_order({**payload, "wallet_address": address}, identity)
         request_id = order["request_id"]
         _finish(job_id, "RUNNING", request_id=request_id)
-        signed = turnkey.sign_solana_transaction(organization, address, order["transaction"])
-        if not _may(user_id, side):  # a stop arrived while signing
+        if side == "BUY" and _buy_emergency_stop_active(user_id):
             sol.cancel_trading_order({"request_id": request_id}, identity)
-            return _finish(job_id, "FAILED", "Automation was stopped before broadcast.")
+            return _finish(job_id, "FAILED", "Emergency stop activated before signing.")
+        signed = turnkey.sign_solana_transaction(organization, address, order["transaction"])
+        if not _may(user_id, side) or (side == "BUY" and _buy_emergency_stop_active(user_id)):
+            sol.cancel_trading_order({"request_id": request_id}, identity)
+            reason = "Emergency stop activated before broadcast." if side == "BUY" and _buy_emergency_stop_active(user_id) else "Automation was stopped before broadcast."
+            return _finish(job_id, "FAILED", reason)
         result = sol.execute_trading_order({"request_id": request_id, "signed_transaction": signed}, identity)
     except Exception as exc:
         detail = str(getattr(exc, "detail", exc))
