@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from fastapi.routing import iter_route_contexts
 from app.crawler import _pair_token, _normalise_profile, _score_token
-from app.main import Base, RiskPolicy, TradeIntent, TradeRecord, _risk_guard, _trial_due_slots, _high_priority_trial_signals, _probe_public_provider, app, health
+from app.main import Base, RiskPolicy, TradeIntent, TradeRecord, _risk_guard, _trial_due_slots, _high_priority_trial_signals, _probe_public_provider, integrations_status, app, health
 
 
 class CrawlerCoreTests(unittest.TestCase):
@@ -62,6 +62,24 @@ class CrawlerCoreTests(unittest.TestCase):
 class ApiSmokeTests(unittest.TestCase):
     def test_health_payload(self):
         self.assertEqual(health(), {"ok": True, "service": "huntx-ai-api"})
+
+    def test_integration_status_does_not_claim_live_checks_by_default(self):
+        result = integrations_status()
+        self.assertFalse(result["probe_requested"])
+        self.assertEqual(result["market_data"]["dexscreener"]["state"], "not_checked")
+        self.assertEqual(result["market_data"]["geckoterminal"]["state"], "not_checked")
+        self.assertIn("not prove", result["warning"])
+
+    def test_integration_status_runs_only_the_two_public_market_probes_when_requested(self):
+        with patch("app.main._probe_public_provider", side_effect=[
+            {"state": "reachable", "http_status": 200},
+            {"state": "unreachable", "error_type": "TimeoutError"},
+        ]) as probe:
+            result = integrations_status(probe=True)
+        self.assertTrue(result["probe_requested"])
+        self.assertEqual(probe.call_count, 2)
+        self.assertEqual(result["market_data"]["dexscreener"]["state"], "reachable")
+        self.assertEqual(result["market_data"]["geckoterminal"]["state"], "unreachable")
 
     def test_provider_probe_reports_reachability_without_response_data(self):
         class Response:
