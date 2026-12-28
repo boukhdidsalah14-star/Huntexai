@@ -282,6 +282,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  const [trendReport,setTrendReport]=useState(null);
  const [trendStatus,setTrendStatus]=useState("PUBLIC RSS TREND CRAWLER · READY");
  const [trendBusy,setTrendBusy]=useState(false);
+ const [providerHealth,setProviderHealth]=useState(null),[providerHealthStatus,setProviderHealthStatus]=useState("NOT CHECKED"),[providerHealthBusy,setProviderHealthBusy]=useState(false);
  const [xQuery,setXQuery]=useState('$SOL meme coin');
  const [xPosts,setXPosts]=useState([]);
  const [xStatus,setXStatus]=useState("");
@@ -550,6 +551,16 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
        setPortfolioStatus("PORTFOLIO SAVED · ACCOUNT SYNC");
      }else setPortfolioStatus("PORTFOLIO SAVED ON THIS DEVICE · SIGN IN TO SYNC");
    }catch(e){setPortfolioStatus(String(e.message||"Could not save portfolio."));}
+ }
+ async function checkProviderHealth(){
+  setProviderHealthBusy(true);setProviderHealthStatus("CHECKING PUBLIC MARKET DATA ENDPOINTS…");
+  try{
+   const response=await fetch(API+"/integrations/status?probe=true",{headers:{Accept:"application/json"},cache:"no-store"});
+   const data=await response.json();
+   if(!response.ok)throw new Error(data.detail||"Provider health check failed");
+   setProviderHealth(data);setProviderHealthStatus("CHECK COMPLETED · "+new Date().toLocaleTimeString());
+  }catch(error){setProviderHealthStatus(String(error.message||"Could not check provider status."));}
+  finally{setProviderHealthBusy(false);}
  }
  async function apiFetch(url,options={}){
    const headers={Accept:"application/json",...(options.headers||{})};
@@ -1445,6 +1456,15 @@ async function refreshSpiderWallet(){
   <Text style={s.h2}>HUNTX ACCOUNT</Text>
   <Text style={s.muted}>{authUser?"Signed in as "+(authUser.email||"HUNTX member"):"Sign in or create an account to start your research trial and sync your access."}</Text>
   {trialPanel}
+  <View style={[s.statusPanel,{marginTop:12}]}>
+   <Text style={s.statusEyebrow}>LIVE DATA PROVIDER HEALTH</Text>
+   <Text style={s.statusTitle}>{providerHealthBusy?"CHECKING…":providerHealth?"CHECK COMPLETE":"NOT CHECKED"}</Text>
+   <Text style={s.mutedSmall}>This optional check contacts only public DexScreener and GeckoTerminal endpoints. It does not test paid credentials or prove that every token, chart or API route is working.</Text>
+   {providerHealth?.market_data&&Object.entries(providerHealth.market_data).map(([name,item])=><View key={name} style={{flexDirection:"row",justifyContent:"space-between",paddingVertical:7,borderBottomWidth:1,borderBottomColor:"#2e2054"}}><Text style={s.feature}>{name.toUpperCase()}</Text><Text style={{color:item.state==="reachable"?"#65efb1":item.state==="unreachable"?"#fb7185":"#a99fc8",fontSize:10,fontWeight:"900"}}>{String(item.state||"UNKNOWN").toUpperCase()}{item.http_status?" · HTTP "+item.http_status:""}</Text></View>)}
+   <Pressable disabled={providerHealthBusy} style={[s.button,{marginTop:10,opacity:providerHealthBusy?0.6:1}]} onPress={checkProviderHealth}><Text style={s.btnText}>{providerHealthBusy?"CHECKING…":"CHECK LIVE PROVIDERS"}</Text></Pressable>
+   <Text style={s.scanStatus}>{providerHealthStatus}</Text>
+   <Text style={s.mutedSmall}>X search and AI chat are shown as credential configuration only; their account access, quota and billing are not verified here.</Text>
+  </View>
   <View style={s.statusPanel}><Text style={s.statusEyebrow}>ACCOUNT ACCESS</Text><Text style={s.statusTitle}>{authStatus}</Text><Text style={s.mutedSmall}>{paid?"All standard and premium features are enabled.":trial?"Your 10-day trial includes discovery, research, portfolio tools and two daily high-priority signal recommendations at 10:00 AM and 7:00 PM in your local time zone. Full signal feed and trading remain premium.":"Sign in to check your account entitlement."}</Text></View>
   <Pressable style={s.button} onPress={()=>{setAuthUrl("https://huntx-ai-visual-preview.onrender.com/auth.html");setAuthOpen(true)}}><Text style={s.btnText}>{authUser?"MANAGE ACCOUNT / SIGN OUT":"SIGN IN / CREATE ACCOUNT"}</Text></Pressable>
   <SubscriptionControls authToken={authToken} paid={paid}/>
