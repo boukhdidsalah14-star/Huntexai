@@ -88,7 +88,7 @@ function CommandOrb({identity,avatar,listening,busy,speaking}){
 }
 
 const API="https://huntx-ai-api.onrender.com";
-const MORE=[["wallet","Wallets","Analysis, portfolio and device wallet"],["signals","Signals","Setups and history"],["command","AI Assistant","Robot chat with voice: Neural, Atlas, Vexor"],["tools","Trading tools","Watchlist, journal, paper, calculator, Anti-FOMO, proof, Wallet DNA"],["twitter","X search","Public posts about tokens"],["global","Global search","Tokens and posts together"],["account","Account","Plan, security and notifications"]];
+const MORE=[["wallet","Wallets","Analysis, portfolio and device wallet"],["signals","Signals","Setups and history"],["command","AI Assistant","Robot chat with voice: Neural, Atlas, Vexor"],["tools","Trading tools","Watchlist, journal, paper, calculator, Anti-FOMO, proof, Wallet DNA"],["twitter","X search","Public posts about tokens"],["global","Global search","Tokens and posts together"],["trends","Trend intelligence","Public RSS narratives with source evidence"],["account","Account","Plan, security and notifications"]];
 // Stops this device receiving the signed-out account's alerts. Best effort: sign-out must work offline.
 async function unregisterPush(authToken){
  try{
@@ -98,7 +98,7 @@ async function unregisterPush(authToken){
   await AsyncStorage.removeItem("huntx_push_token");
  }catch(error){}
 }
-const MORE_ICONS={wallet:"wallet-outline",signals:"lightning-bolt-outline",command:"robot-happy-outline",tools:"toolbox-outline",twitter:"post-outline",global:"earth",account:"shield-account-outline"};
+const MORE_ICONS={wallet:"wallet-outline",signals:"lightning-bolt-outline",command:"robot-happy-outline",tools:"toolbox-outline",twitter:"post-outline",global:"earth",trends:"chart-timeline-variant",account:"shield-account-outline"};
 const CHAIN_LABELS={solana:"SOLANA",ethereum:"ETHEREUM",bsc:"BNB SMART CHAIN"};
 
 // Trading switch, per-chain limits and the ETH/BNB wallet handoff. All limits are enforced by the server.
@@ -278,7 +278,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  const [globalQuery,setGlobalQuery]=useState("");
  const [globalResults,setGlobalResults]=useState([]);
  const [globalStatus,setGlobalStatus]=useState("");
- const [globalBusy,setGlobalBusy]=useState(false);
+ const [globalBusy,setGlobalBusy]=useState(false);\n const [trendReport,setTrendReport]=useState(null);\n const [trendStatus,setTrendStatus]=useState("PUBLIC RSS TREND CRAWLER · READY");\n const [trendBusy,setTrendBusy]=useState(false);
  const [xQuery,setXQuery]=useState('$SOL meme coin');
  const [xPosts,setXPosts]=useState([]);
  const [xStatus,setXStatus]=useState("");
@@ -1026,7 +1026,7 @@ async function refreshSpiderWallet(){
    finally{setGlobalBusy(false)}
  }
 
- async function searchX(){
+ async function refreshTrends(force=false){\n   if(!allowed){setTrendStatus(lockedMessage("Your 10-day trial has ended. Subscribe to restore trend intelligence."));return}\n   setTrendBusy(true);setTrendStatus("Scanning permitted public RSS sources…");\n   try{\n     const response=await apiFetch(API+"/intelligence/trends?limit=30"+(force?"&refresh=true":""));\n     const data=await response.json();\n     if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:"Trend sources are unavailable.");\n     setTrendReport(data);\n     setTrendStatus((data.dataState||"UNKNOWN")+" · "+(data.sourceCount||0)+" sources · "+(data.articleCount||0)+" articles · "+(data.trendCount||0)+" candidates");\n   }catch(error){setTrendReport(null);setTrendStatus(String(error.message||"Trend intelligence unavailable."));}\n   finally{setTrendBusy(false)}\n }\n\n async function searchX(){
    if(!allowed){setXStatus(lockedMessage("Your 10-day trial has ended. Subscribe to restore X research."));return}
    const query=xQuery.trim();
    if(query.length<2){setXStatus("Enter at least two characters.");return}
@@ -1115,9 +1115,9 @@ async function refreshSpiderWallet(){
  <View style={s.brandHeader}><View style={{flex:1}}><BrandLogo/><Text style={s.sub}>MULTI-CHAIN INTELLIGENCE · MOBILE</Text></View><Pressable testID="open-assistant" accessibilityRole="button" accessibilityLabel="Open the AI assistant" onPress={()=>setActiveTab("command")} style={s.aiHeaderButton}><Icon name="robot-happy-outline" size={20} color="#7dd3fc"/><Text style={s.aiHeaderLabel}>AI CHAT</Text></Pressable></View>
  {activeTab!=="home"&&<View style={s.pageHeader}>
   <View style={{flex:1,minWidth:0}}>
-   <Text style={s.pageKicker}>{({spider:"AI SPIDER",tools:"TOOLBOX",more:"EVERYTHING",home:"HOME",market:"MARKET RADAR",wallet:"WALLET SEARCH",twitter:"X INTELLIGENCE",global:"GLOBAL SEARCH",signals:"PREMIUM SIGNALS",auto:"AUTOMATION",command:"FUTURE INTELLIGENCE",account:"YOUR HUNTX ACCOUNT"})[activeTab]}</Text>
-   <Text style={s.screenTitle}>{({spider:"AI Spider",tools:"Trading tools",more:"More",home:"Command deck",market:"Market radar",wallet:"Wallet intelligence",twitter:"Social intelligence",global:"Search everything",signals:"Signal center",auto:"Trade workspace",command:"Spider intelligence",account:"Your command profile"})[activeTab]}</Text>
-   <Text style={s.screenSubtitle}>{({spider:"Live research across public market sources.",tools:"Plan, practise and review.",more:"Every part of HUNTX.",home:"Discover early. Verify evidence. Move with clarity.",market:"Live token movement across supported markets.",wallet:"Trace public wallet activity and token exposure.",twitter:"Follow public conversation and on-chain references.",global:"One search across tokens, wallets and public posts.",signals:"Evidence-led technical setups. No fabricated calls.",auto:"Your wallet. Your limits. Your approval.",command:"A conversational interface for your research.",account:"Security, access and subscription controls."})[activeTab]}</Text>
+   <Text style={s.pageKicker}>{({spider:"AI SPIDER",tools:"TOOLBOX",more:"EVERYTHING",home:"HOME",market:"MARKET RADAR",wallet:"WALLET SEARCH",twitter:"X INTELLIGENCE",global:"GLOBAL SEARCH",trends:"TREND INTELLIGENCE",signals:"PREMIUM SIGNALS",auto:"AUTOMATION",command:"FUTURE INTELLIGENCE",account:"YOUR HUNTX ACCOUNT"})[activeTab]}</Text>
+   <Text style={s.screenTitle}>{({spider:"AI Spider",tools:"Trading tools",more:"More",home:"Command deck",market:"Market radar",wallet:"Wallet intelligence",twitter:"Social intelligence",global:"Search everything",trends:"Trend radar",signals:"Signal center",auto:"Trade workspace",command:"Spider intelligence",account:"Your command profile"})[activeTab]}</Text>
+   <Text style={s.screenSubtitle}>{({spider:"Live research across public market sources.",tools:"Plan, practise and review.",more:"Every part of HUNTX.",home:"Discover early. Verify evidence. Move with clarity.",market:"Live token movement across supported markets.",wallet:"Trace public wallet activity and token exposure.",twitter:"Follow public conversation and on-chain references.",global:"One search across tokens, wallets and public posts.",trends:"Emerging public narratives from permitted RSS sources, with linked evidence.",signals:"Evidence-led technical setups. No fabricated calls.",auto:"Your wallet. Your limits. Your approval.",command:"A conversational interface for your research.",account:"Security, access and subscription controls."})[activeTab]}</Text>
   </View>
   <View style={s.liveBadge}><View style={s.liveDot}/><Text style={s.liveBadgeText}>HUNTX</Text></View>
  </View>}
@@ -1275,6 +1275,25 @@ async function refreshSpiderWallet(){
    <Text style={s.mutedSmall}>If the official X API is not configured, results remain unavailable; no fake posts are generated.</Text>
   </View>
  </>}
+ {activeTab==="trends"&&<View style={s.hero}>
+  <Text style={s.h2}>PUBLIC TREND INTELLIGENCE</Text>
+  <Text style={s.muted}>HUNTX scans a limited set of permitted public RSS feeds for repeated crypto and meme narratives. This is article-based research, not full social coverage or proof of virality.</Text>
+  <Pressable disabled={trendBusy} onPress={()=>refreshTrends(true)} style={[s.button,trendBusy&&{opacity:.55}]}><Text style={s.btnText}>{trendBusy?"SCANNING PUBLIC FEEDS…":"REFRESH TREND SCAN"}</Text></Pressable>
+  <Text style={s.scanStatus}>{trendStatus}</Text>
+  {!!trendReport&&<View style={s.statusPanel}>
+   <Text style={s.statusEyebrow}>SOURCE HEALTH</Text>
+   <Text style={s.statusTitle}>{(trendReport.sources||[]).join(" · ")||"NO FEEDS AVAILABLE"}</Text>
+   {Object.entries(trendReport.sourceErrors||{}).map(([source,error])=><Text key={source} style={{color:"#ffb36b",fontSize:10,marginTop:4}}>{source}: {error}</Text>)}
+  </View>}
+  {(trendReport?.trends||[]).map((trend,i)=><View key={trend.name+"-"+i} style={{paddingVertical:12,borderBottomWidth:1,borderBottomColor:"#2e2054"}}>
+   <View style={s.row}><View style={{flex:1}}><Text style={s.feature}>{trend.name}</Text><Text style={s.mutedSmall}>{trend.mentionCount} article mentions · {trend.sourceCount} sources · {String(trend.confidence||"low").toUpperCase()} CONFIDENCE</Text></View><Text style={s.status}>#{i+1}</Text></View>
+   {(trend.evidence||[]).slice(0,3).map((item,j)=><Pressable key={item.url||j} onPress={()=>item.url&&Linking.openURL(item.url)} style={{paddingTop:7}}><Text style={{color:"#7dd3fc",fontSize:11,fontWeight:"700"}}>{item.title}</Text><Text style={s.mutedSmall}>{item.source} · {item.publishedAt||"Publication time unavailable"}</Text></Pressable>)}
+  </View>)}
+  {!!trendReport&&!(trendReport.trends||[]).length&&<Text style={s.mutedSmall}>No repeated narrative candidates were supported by the current feed results. No sample trends are inserted.</Text>}
+  <Text style={s.section}>RECENT SOURCE ARTICLES</Text>
+  {(trendReport?.articles||[]).slice(0,15).map((item,i)=><Pressable key={item.url||i} onPress={()=>item.url&&Linking.openURL(item.url)} style={{paddingVertical:9,borderBottomWidth:1,borderBottomColor:"#171030"}}><Text style={s.feature}>{item.title}</Text><Text style={s.mutedSmall}>{item.source} · {item.publishedAt||"Publication time unavailable"}</Text></Pressable>)}
+  <Text style={s.mutedSmall}>{trendReport?.coverageNotice||"Trend candidates require repeated article evidence. A missing feed is reported as unavailable."}</Text>
+ </View>}
  {activeTab==="global"&&<>
   <View style={s.hero}>
    <Text style={s.h2}>GLOBAL SEARCH</Text><Text style={s.muted}>One search across live token markets, public X posts and public Solana wallet data. Paste a public wallet address to inspect it directly.</Text>
