@@ -306,7 +306,7 @@ def _probe_public_provider(url: str) -> dict:
 
 
 @app.get("/integrations/status")
-def integrations_status(probe: bool = Query(False)):
+def integrations_status(probe: bool = False):
     """Report credential presence separately from optional live checks of free public providers."""
     def configured(*names):
         return any(bool(os.getenv(name, "").strip()) for name in names)
