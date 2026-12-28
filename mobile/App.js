@@ -1068,8 +1068,8 @@ async function refreshSpiderWallet(){
    if(!allowed){setGlobalStatus(lockedMessage("Your 10-day trial has ended. Subscribe to restore global search."));return}
    const query=String(overrideQuery||globalQuery).trim();if(query.length<2){setGlobalStatus("Enter at least two characters.");return}
    if(overrideQuery)setGlobalQuery(query);
-   setGlobalBusy(true);setGlobalStatus("Searching token markets, public X posts and wallet records…");setGlobalResults([]);
-   const results=[];
+   setGlobalBusy(true);setGlobalStatus("Searching token markets, public web, X and wallet records…");setGlobalResults([]);
+   const results=[],failures=[];
    try{
      const jobs=await Promise.allSettled([
        apiFetch("https://huntx-ai-api.onrender.com/crawler/search?q="+encodeURIComponent(query)+"&chain=all&limit=30").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Token search unavailable");return d.tokens||[]}),
@@ -1077,15 +1077,22 @@ async function refreshSpiderWallet(){
        apiFetch("https://huntx-ai-api.onrender.com/crawler/web?q="+encodeURIComponent(query)+"&limit=20").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Public web search unavailable");return d.results||[]})
      ]);
      if(jobs[0].status==="fulfilled")results.push(...jobs[0].value.map(t=>({...t,type:"TOKEN",source:"LIVE TOKEN MARKET"})));
+     else failures.push("TOKEN MARKET: "+String(jobs[0].reason?.message||jobs[0].reason));
      if(jobs[1].status==="fulfilled")results.push(...jobs[1].value.map(p=>({...p,type:"X POST",source:"PUBLIC X"})));
+     else failures.push("X: "+String(jobs[1].reason?.message||jobs[1].reason));
      if(jobs[2].status==="fulfilled")results.push(...jobs[2].value.map(row=>({...row,type:"WEB",source:row.source||"PUBLIC WEB"})));
-     if(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(query)){const r=await apiFetch("https://huntx-ai-api.onrender.com/wallet/solana/"+encodeURIComponent(query));const d=await r.json();if(r.ok)results.unshift({...d,type:"WALLET",source:"SOLANA PUBLIC RPC"});}
+     else failures.push("WEB: "+String(jobs[2].reason?.message||jobs[2].reason));
+     if(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(query)){
+       try{const r=await apiFetch("https://huntx-ai-api.onrender.com/wallet/solana/"+encodeURIComponent(query));const d=await r.json();if(!r.ok)throw new Error(d.detail||"Wallet lookup unavailable");results.unshift({...d,type:"WALLET",source:"SOLANA PUBLIC RPC"});}
+       catch(error){failures.push("WALLET: "+String(error.message||error));}
+     }
      setGlobalResults(results);
      const historyItem={query,scannedAt:new Date().toISOString(),count:results.length};
      const nextHistory=[historyItem,...globalHistory.filter(item=>String(item.query||"").toLowerCase()!==query.toLowerCase())].slice(0,10);
      setGlobalHistory(nextHistory);AsyncStorage.setItem("huntx_global_search_history_v1",JSON.stringify(nextHistory)).catch(()=>{});
-     setGlobalStatus("GLOBAL SEARCH · "+results.length+" RESULTS · "+(jobs.filter(j=>j.status==="fulfilled").length)+" LIVE SOURCES");
-     if(!results.length)setGlobalStatus("No matching public records returned. "+jobs.filter(j=>j.status==="rejected").map(j=>String(j.reason?.message||j.reason)).join(" · "));
+     const sourceCount=jobs.filter(j=>j.status==="fulfilled").length+(results.some(item=>item.type==="WALLET")?1:0);
+     setGlobalStatus("GLOBAL SEARCH · "+results.length+" RESULTS · "+sourceCount+" SOURCES"+(failures.length?" · PARTIAL: "+failures.join(" · "):""));
+     if(!results.length)setGlobalStatus("NO MATCHING PUBLIC RECORDS · "+(failures.join(" · ")||"No records were returned."));
    }catch(error){setGlobalStatus("GLOBAL SEARCH ERROR · "+String(error.message||error))}
    finally{setGlobalBusy(false)}
  }
