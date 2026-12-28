@@ -32,7 +32,7 @@ class TrendMemecoinCrawlerTests(unittest.TestCase):
 
     def test_router_path_is_distinct_from_rss_trend_radar(self):
         paths = {route.path for route in trend_memecoin.router.routes}
-        self.assertIn("/memecoin-search", paths)
+        self.assertIn("/intelligence/memecoin-search", paths)
         self.assertNotIn("/trends", paths)
 
 
