@@ -36,7 +36,7 @@ import {trialReminderTimes,TRIAL_REMINDER_PREFIX} from "./trialReminders";
 
 Notifications.setNotificationHandler({handleNotification:async()=>({shouldShowAlert:true,shouldPlaySound:true,shouldSetBadge:false})});
 
-const standard=["AI Spider Search Engine","Meme Coin Discovery","Wallet Analysis","Token Research","Market Intelligence","Portfolio Tools"];
+const standard=["AI Spider Search Engine","Meme Coin Discovery","Trend-to-Memecoin Discovery","Wallet Analysis","Token Research","Market Intelligence","Portfolio Tools"];
 const premium=["Trading Signals","Automatic Trading","Advanced Trading","Premium Analytics"];
 const nodes=[{x:9,y:24},{x:25,y:70},{x:42,y:24},{x:59,y:70},{x:76,y:24},{x:92,y:70}];
 const featuredCoins=[
@@ -1235,7 +1235,7 @@ async function refreshSpiderWallet(){
   <SpiderRadar tokens={crawlerTokens} mode="token" height={420} status={crawlerStatus} busy={crawlerBusy}/>
   <View style={s.searchRow}><TextInput value={spiderQuery} onChangeText={setSpiderQuery} placeholder="Search token / contract" placeholderTextColor="#7a70a8" style={[s.input,{flex:1,minWidth:0,marginBottom:0,marginTop:10}]}/><Pressable style={[s.scanButton,crawlerBusy&&{opacity:.55}]} disabled={crawlerBusy} onPress={()=>scanSpider()}><Text style={s.btnText}>{crawlerBusy?"…":"SCAN"}</Text></Pressable></View>
   <View style={{flexDirection:"row",gap:7,marginVertical:12}}>
-   {[["gain","GAINERS"],["loss","LOSERS"],["new","NEW"],["trending","TRENDING"],["discover","DISCOVERY"]].map(([mode,label])=><Pressable key={mode} onPress={()=>{setMarketMode(mode);setSelectedToken(null);scanSpider(mode)}} style={{flex:1,minWidth:0,paddingVertical:10,paddingHorizontal:3,borderRadius:13,borderWidth:1,borderColor:marketMode===mode?"#9d5cff":"#2e2054",backgroundColor:marketMode===mode?"#9d5cff":"#0e0a1c",alignItems:"center",justifyContent:"center",shadowColor:marketMode===mode?"#9d5cff":"#000",shadowOpacity:marketMode===mode?.35:0,shadowRadius:8,elevation:marketMode===mode?2:0}}><Text numberOfLines={1} adjustsFontSizeToFit style={{fontSize:9,fontWeight:"900",color:marketMode===mode?"#0e0a1c":"#968dbd"}}>{label}</Text></Pressable>)}
+   {[["gain","GAINERS"],["loss","LOSERS"],["new","NEW"],["trending","TRENDING"],["discover","SCAN"]].map(([mode,label])=><Pressable key={mode} onPress={()=>{setMarketMode(mode);setSelectedToken(null);scanSpider(mode)}} style={{flex:1,minWidth:0,paddingVertical:10,paddingHorizontal:3,borderRadius:13,borderWidth:1,borderColor:marketMode===mode?"#9d5cff":"#2e2054",backgroundColor:marketMode===mode?"#9d5cff":"#0e0a1c",alignItems:"center",justifyContent:"center",shadowColor:marketMode===mode?"#9d5cff":"#000",shadowOpacity:marketMode===mode?.35:0,shadowRadius:8,elevation:marketMode===mode?2:0}}><Text numberOfLines={1} adjustsFontSizeToFit style={{fontSize:9,fontWeight:"900",color:marketMode===mode?"#0e0a1c":"#968dbd"}}>{label}</Text></Pressable>)}
   </View>
   <BubbleMap onPress={({token:t})=>{setSelectedToken(t);setTokenOnchainInfo(null);setTokenOnchainStatus("");setDangerScan(null);setDangerScanStatus("DANGER SCAN NOT RUN");setSelectedTimeframe("1h")}} items={marketRows.map((t,i)=>{
     const hasChange=t.change24h!=null&&Number.isFinite(Number(t.change24h));
