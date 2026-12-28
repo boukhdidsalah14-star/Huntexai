@@ -299,6 +299,8 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  const [trendSubjectReport,setTrendSubjectReport]=useState(null);
  const [trendSubjectStatus,setTrendSubjectStatus]=useState("TREND-TO-MEMECOIN CRAWLER · READY");
  const [trendSubjectBusy,setTrendSubjectBusy]=useState(false);
+ const [trendSubjectHistory,setTrendSubjectHistory]=useState([]);
+ useEffect(()=>{AsyncStorage.getItem("huntx_trend_memecoin_history_v1").then(raw=>{if(!raw)return;const rows=JSON.parse(raw);if(Array.isArray(rows))setTrendSubjectHistory(rows.slice(0,12));}).catch(()=>{});},[]);
  const [providerHealth,setProviderHealth]=useState(null),[providerHealthStatus,setProviderHealthStatus]=useState("NOT CHECKED"),[providerHealthBusy,setProviderHealthBusy]=useState(false);
  const [xQuery,setXQuery]=useState('$SOL meme coin');
  const [xPosts,setXPosts]=useState([]);
@@ -1070,16 +1072,21 @@ async function refreshSpiderWallet(){
    finally{setTrendBusy(false)}
  }
 
- async function searchTrendSubject(force=false){
+ async function searchTrendSubject(force=false,overrideQuery=null){
    if(!allowed){setTrendSubjectStatus(lockedMessage("Your 10-day trial has ended. Subscribe to restore Trend-to-Memecoin research."));return}
-   const query=trendSubjectQuery.trim();
+   const query=String(overrideQuery||trendSubjectQuery).trim();
    if(query.length<2){setTrendSubjectStatus("Enter at least two characters to start a subject crawl.");return}
+   if(overrideQuery)setTrendSubjectQuery(query);
    setTrendSubjectBusy(true);setTrendSubjectStatus("Launching independent trend-to-memecoin crawler…");
    try{
      const response=await apiFetch(API+"/intelligence/memecoin-search?q="+encodeURIComponent(query)+(force?"&refresh=true":""));
      const data=await response.json();
      if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:"Trend subject search unavailable.");
      setTrendSubjectReport(data);
+     const historyItem={query,scannedAt:data.scannedAt||new Date().toISOString(),resultCount:data.resultCount||0,dataState:data.dataState||"UNKNOWN"};
+     const nextHistory=[historyItem,...trendSubjectHistory.filter(item=>String(item.query||"").toLowerCase()!==query.toLowerCase())].slice(0,12);
+     setTrendSubjectHistory(nextHistory);
+     AsyncStorage.setItem("huntx_trend_memecoin_history_v1",JSON.stringify(nextHistory)).catch(()=>{});
      setTrendSubjectStatus((data.dataState||"UNKNOWN")+" · "+(data.sourceCount||0)+" source families · "+(data.resultCount||0)+" evidence records · "+(data.momentum||"MOMENTUM UNKNOWN"));
    }catch(error){setTrendSubjectReport(null);setTrendSubjectStatus(String(error.message||"Trend subject search unavailable."));}
    finally{setTrendSubjectBusy(false)}
@@ -1382,6 +1389,12 @@ async function refreshSpiderWallet(){
     <View style={s.row}><View style={{flex:1}}><Text style={s.feature}>{idea.name}</Text><Text style={{color:"#7dd3fc",fontSize:11,fontWeight:"900"}}>{"$"+idea.ticker}</Text></View><Text style={s.status}>IDEA {i+1}</Text></View>
     <Text style={s.mutedSmall}>{idea.concept}</Text>
    </View>)}
+  </View>}
+  {!!trendSubjectReport?.scannedAt&&<Text style={s.mutedSmall}>Last scan: {new Date(trendSubjectReport.scannedAt).toLocaleString()}</Text>}
+  {!!trendSubjectHistory.length&&<View style={{marginTop:14}}><Text style={s.section}>YOUR RECENT SUBJECT SEARCHES</Text>
+   {trendSubjectHistory.slice(0,8).map((item,i)=><Pressable key={item.query+"-"+i} onPress={()=>searchTrendSubject(true,item.query)} style={{paddingVertical:8,borderBottomWidth:1,borderBottomColor:"#171030"}}>
+    <View style={s.row}><View style={{flex:1}}><Text style={s.feature}>{item.query}</Text><Text style={s.mutedSmall}>{item.dataState} · {item.resultCount} evidence records · {item.scannedAt?new Date(item.scannedAt).toLocaleString():"time unavailable"}</Text></View><Text style={{color:"#7dd3fc",fontSize:10,fontWeight:"900"}}>RE-SCAN</Text></View>
+   </Pressable>)}
   </View>}
   <Text style={s.section}>CRAWL EVIDENCE</Text>
   {(trendSubjectReport?.evidence||[]).map((item,i)=><Pressable key={item.url||i} onPress={()=>item.url&&Linking.openURL(item.url)} style={{paddingVertical:10,borderBottomWidth:1,borderBottomColor:"#2e2054"}}>
