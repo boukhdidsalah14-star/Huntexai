@@ -65,3 +65,28 @@ Preview: https://huntx-ai-visual-preview.onrender.com
 ## Trading fees
 
 The codebase includes a hybrid-subscription/fee-ledger design. A ledger entry marked `ACCRUED_NOT_COLLECTED` is not proof of an on-chain fee transfer. Review [docs/TRADING_AND_FEES.md](docs/TRADING_AND_FEES.md) and complete a buyer-owned live test before claiming fee collection is active.
+
+
+## Public trend intelligence (new)
+
+The research API also exposes:
+
+- `GET /intelligence/trends?limit=20` — scans a small, explicitly configured set of public RSS feeds and returns article-linked narrative candidates.
+- `GET /intelligence/trends?limit=20&refresh=true` — bypasses the 10-minute in-memory cache and requests the configured feeds again.
+
+The trend crawler is deliberately independent from token market scanning. It records article titles, source names, links, publication timestamps, source errors, and article-level mention counts. It does not claim full web or social coverage, does not call a trend viral, and does not automatically convert a narrative into a token signal. If feeds fail or do not provide enough repeated evidence, the response is `UNAVAILABLE` or contains no trend candidates rather than invented results.
+
+The mobile app includes a Trend Radar screen under More. Access follows the existing standard-access entitlement.
+
+## Claude Code project skills
+
+Reusable project instructions live under `.claude/skills/`:
+
+- `huntx-design-director` — visual identity, information hierarchy, and mobile-first screen design.
+- `react-native-premium-ui` — Expo/React Native UI implementation and regression-safe refactoring.
+- `spider-crawler-engineer` — preserve the original crawler and synchronize its embedded mobile copy.
+- `crypto-data-engineer` — free provider adapters, rate limits, caching, provenance, and honest data states.
+- `ai-research-engineer` — evidence-backed trends, wallet research, signals, and assistant context.
+- `huntx-quality-control` — CI, security, regression, and release verification.
+
+Root-level `AGENTS.md` defines the project-wide safety and development rules. These skills are instructions for Claude Code-compatible agents; they do not themselves execute code or prove features work.
