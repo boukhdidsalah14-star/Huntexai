@@ -293,7 +293,7 @@ def entitlement(user):
 @app.get("/health")
 def health(): return {"ok":True,"service":"huntx-ai-api"}
 
-def _probe_public_provider(name: str, url: str) -> dict:
+def _probe_public_provider(url: str) -> dict:
     """Make a small unauthenticated GET probe; never expose URLs, headers, or response bodies."""
     try:
         request = Request(url, headers={"User-Agent": "HUNTX-AI/1.0 (+provider health check)", "Accept": "application/json"})
@@ -333,12 +333,8 @@ def integrations_status(probe: bool = Query(False)):
         "geckoterminal": {"access": "public", "state": "not_checked"},
     }
     if probe:
-        market_data["dexscreener"].update(_probe_public_provider(
-            "dexscreener", "https://api.dexscreener.com/token-profiles/latest/v1"
-        ))
-        market_data["geckoterminal"].update(_probe_public_provider(
-            "geckoterminal", "https://api.geckoterminal.com/api/v2/networks/solana"
-        ))
+        market_data["dexscreener"].update(_probe_public_provider("https://api.dexscreener.com/token-profiles/latest/v1"))
+        market_data["geckoterminal"].update(_probe_public_provider("https://api.geckoterminal.com/api/v2/networks/solana"))
     return {"ok": True, "service": "huntx-ai-api", "integrations": items,
             "market_data": market_data, "probe_requested": probe,
             "warning": "configured means a credential value is present, not that it is valid. Live checks only verify public endpoint reachability; they do not prove full API coverage, quota, or data freshness."}
