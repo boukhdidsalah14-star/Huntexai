@@ -45,7 +45,9 @@ class HistoricalChartTests(unittest.TestCase):
         rows = [[1700000000, 1.0, 2.0, 0.8, 1.5, 12]]
         with patch.object(crawler, "_get_url", return_value=self.payload(rows)):
             first = crawler.historical_chart("solana", "cached-pool", "15m", 80)
-        with patch.object(crawler, "_get_url", side_effect=RuntimeError("temporary failure")), patch.object(crawler.time, "sleep"):
+        cache_key = "solana:cached-pool:15m:80"
+        expired_at = crawler._CHART_CACHE[cache_key]["at"] + 91
+        with patch.object(crawler.time, "time", return_value=expired_at), patch.object(crawler, "_get_url", side_effect=RuntimeError("temporary failure")), patch.object(crawler.time, "sleep"):
             second = crawler.historical_chart("solana", "cached-pool", "15m", 80)
         self.assertEqual(first["dataState"], "LIVE")
         self.assertEqual(second["dataState"], "DELAYED")
