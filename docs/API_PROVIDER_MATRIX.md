@@ -18,6 +18,7 @@ The intended third-party API budget is USD $0/month. Do not add paid endpoints, 
 | Google News RSS | Dedicated Trend-to-Memecoin subject search | None | Query-specific public news results; coverage and ranking are controlled by Google News and are not full social coverage. |
 | Wikipedia API | Background/story lookup for Trend-to-Memecoin search | None | Encyclopedia search snippets provide background context, not proof that a subject is trending today. |
 | Hacker News Algolia | Public community discussion search for Trend-to-Memecoin search | None | Technology-community coverage only; not representative of all social platforms. |
+| Bluesky public AppView search | Public social-post search for Trend-to-Memecoin discovery | None | Public Bluesky search only; not a complete measure of all social activity or virality. |
 | CoinGecko Demo / CoinPaprika | Not currently wired into the active crawler implementation inspected for this branch | Provider-dependent | Do not claim these are integrated. Consider only after checking current free-tier terms, limits, and coverage; no paid upgrade. |
 
 ## Current endpoints
