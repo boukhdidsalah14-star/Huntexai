@@ -14,7 +14,7 @@ The intended third-party API budget is USD $0/month. Do not add paid endpoints, 
 | Official X API | Recent public post search via `/crawler/x-search` | `X_BEARER_TOKEN` | Access tier and quotas are controlled by X and may require payment. Do not bypass access controls. If no authorised access exists, report X search unavailable. |
 | Web search | Existing web-search module | Optional `BRAVE_SEARCH_API_KEY` or `SEARXNG_URL` | Without configuration, repository docs describe limited Wikipedia/Hacker News fallback coverage. This is not comprehensive social search. |
 | OpenAI API | Hosted free-form AI chat path | `OPENAI_API_KEY` | Not guaranteed to be free. It is not acceptable as a required dependency under the $0/month policy. Keep text fallback honest and document that hosted AI generation is unavailable until a no-cost provider is explicitly configured. |
-| Public RSS feeds | New independent trend-intelligence service | None | Limited public article coverage; article repetition is not proof of virality or investment quality. Feed availability can change. |
+| Public RSS feeds | Independent RSS Trend Radar | None | Limited public article coverage; article repetition is not proof of virality or investment quality. Feed availability can change. |\n| Google News RSS | Dedicated Trend-to-Memecoin subject search | None | Query-specific public news results; coverage and ranking are controlled by Google News and are not full social coverage. |\n| Wikipedia API | Background/story lookup for Trend-to-Memecoin search | None | Encyclopedia search snippets provide background context, not proof that a subject is trending today. |\n| Hacker News Algolia | Public community discussion search for Trend-to-Memecoin search | None | Technology-community coverage only; not representative of all social platforms. |
 | CoinGecko Demo / CoinPaprika | Not currently wired into the active crawler implementation inspected for this branch | Provider-dependent | Do not claim these are integrated. Consider only after checking current free-tier terms, limits, and coverage; no paid upgrade. |
 
 ## Current endpoints
@@ -26,7 +26,7 @@ The intended third-party API budget is USD $0/month. Do not add paid endpoints, 
 - `GET /crawler/x-search`: official X recent-search API only; unavailable without authorised bearer-token access.
 - `GET /wallet/solana/{address}`: public read-only Solana wallet inspection.
 - `GET /crawler/wallet-activity/{network}/{pool_address}`: public pool-trade observations; not complete wallet PnL.
-- `GET /intelligence/trends`: public RSS trend candidates with article links and timestamps.
+- `GET /intelligence/trends`: public RSS trend candidates with article links and timestamps.\n- `GET /intelligence/memecoin-search?q=...`: dedicated query-specific Trend-to-Memecoin crawler using Google News RSS, Wikipedia and Hacker News; returns background, evidence, timestamped results, momentum indicators and creative coin concepts only when current news/discussion evidence exists.
 - `GET /integrations/status`: safe credential-presence summary. Add `?probe=true` for short, unauthenticated reachability checks against the public DexScreener token-profile endpoint and GeckoTerminal Solana network endpoint. These checks do not validate X/OpenAI credentials, quotas, complete endpoint coverage, or data freshness.
 
 ## Required provider adapter behaviour
