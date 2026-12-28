@@ -150,7 +150,7 @@ def _build_report(query, provider_rows, errors):
         "evidence": sorted(results, key=lambda row: row.get("publishedAt") or "", reverse=True)[:30],
         "sourceBreakdown": {"newsArticles": news_count, "communityDiscussions": discussion_count,
                             "backgroundEntries": len(provider_rows.get("Wikipedia", []))},
-        "coinConcepts": _coin_ideas(query) if results else [],
+        "coinConcepts": _coin_ideas(query) if (news_count or discussion_count) else [],
         "coverageNotice": ("Independent crawler using public Google News RSS, Wikipedia and Hacker News. "
                            "This is not full social-network coverage. Search-result counts are not unique people, "
                            "market demand, virality, or proof a memecoin will succeed. Coin concepts are creative suggestions, not launch recommendations.")
