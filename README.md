@@ -5,7 +5,8 @@ HUNTX AI is a cross-platform memecoin research and market-intelligence app for S
 ## Product scope
 
 - Dark interface with purple and light-blue accents.
-- Original spider crawler in `web/spider-crawler.html`, bundled into the mobile app. Preserve this implementation; do not replace it with a redesign.
+- Original memecoin/market spider crawler in `web/spider-crawler.html`, bundled into the mobile app. Preserve this implementation; do not replace it with a redesign.
+- Dedicated independent crawler HTML for X social search, global search, wallet research, and Trend-to-Memecoin discovery. Each is bundled into the mobile app and has its own search results/status presentation; the original Spider Crawler remains separate.
 - Public token discovery and market research using DEX Screener and GeckoTerminal endpoints.
 - Solana, Ethereum and BNB Smart Chain token search, wallet research, portfolio tools and market views where source data is available.
 - Signals, signal history, configurable risk settings and trade-history screens. Signal quality and availability depend on live data and configured services.
