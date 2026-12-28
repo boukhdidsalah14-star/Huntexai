@@ -23,6 +23,8 @@ class IntentTests(unittest.TestCase):
     def test_core_commands(self):
         self.assertEqual(ai.parse_intent("HUNTX, scan the market.")["intent"], "market_briefing")
         self.assertEqual(ai.parse_intent("Find promising new launches")["intent"], "new_launches")
+        self.assertEqual(ai.parse_intent("trend search capybara"), {"intent": "trend_search", "query": "capybara"})
+        self.assertEqual(ai.parse_intent("memecoin idea for viral frog"), {"intent": "trend_search", "query": "viral frog"})
         self.assertEqual(ai.parse_intent("Show my open positions")["intent"], "positions")
         self.assertEqual(ai.parse_intent("Give me today's market briefing")["intent"], "market_briefing")
         self.assertEqual(ai.parse_intent("Analyze this token " + MINT), {"intent": "token", "mint": MINT})
@@ -135,6 +137,21 @@ class CommandRouteTests(RouteCase):
         scan.assert_called_once_with(limit=120, chain="all", q="")
         self.assertEqual([x["symbol"] for x in result["items"]], ["ETHMEME", "SOLMEME"])
         self.assertEqual(result["source"], "dexscreener, geckoterminal")
+
+    def test_trend_search_command_uses_public_evidence_and_returns_concepts(self):
+        self.user()
+        report = {"ok": True, "query": "capybara", "dataState": "LIVE", "momentum": "RECENT ACTIVITY DETECTED",
+                  "resultCount": 5, "sources": ["Google News RSS", "Bluesky"], "scannedAt": "2026-12-28T10:00:00Z",
+                  "background": {"title": "Capybara", "summary": "A large rodent.", "url": "https://en.wikipedia.org/wiki/Capybara"},
+                  "coinConcepts": [{"name": "Capybara Club", "ticker": "CCLUB"}],
+                  "coverageNotice": "Limited public-source coverage."}
+        with mock.patch.object(ar.trend_memecoin, "search_trend_subject", return_value=report) as search:
+            out = ar.command({"text": "trend search capybara"}, self.uid)
+        search.assert_called_once_with("capybara")
+        self.assertEqual(out["intent"], "trend_search")
+        self.assertIn("A large rodent", out["speech"])
+        self.assertIn("Capybara Club", out["speech"])
+        self.assertEqual(out["sources"][0]["state"], "LIVE")
 
     def test_command_center_rejects_wallet_secrets(self):
         self.user()
