@@ -30,6 +30,13 @@ class TrendMemecoinCrawlerTests(unittest.TestCase):
         self.assertEqual(report["coinConcepts"], [])
         self.assertEqual(report["storyStatus"], "BACKGROUND NOT VERIFIED")
 
+    def test_background_only_does_not_claim_a_current_memecoin_trend(self):
+        rows = {"Wikipedia": [{"title": "Capybara", "url": "https://en.wikipedia.org/wiki/Capybara", "summary": "A large rodent.", "source": "Wikipedia", "publishedAt": None, "kind": "BACKGROUND"}]}
+        report = trend_memecoin._build_report("capybara", rows, {})
+        self.assertEqual(report["storyStatus"], "BACKGROUND FOUND")
+        self.assertEqual(report["momentum"], "NO RECENT MOMENTUM VERIFIED")
+        self.assertEqual(report["coinConcepts"], [])
+
     def test_router_path_is_distinct_from_rss_trend_radar(self):
         paths = {route.path for route in trend_memecoin.router.routes}
         self.assertIn("/intelligence/memecoin-search", paths)
