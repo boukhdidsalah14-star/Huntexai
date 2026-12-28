@@ -19,7 +19,7 @@ def parse_intent(text):
     low = t.lower()
     if not t:
         return {"intent": "empty"}
-    trend = re.match(r"(?:trend search|search trend(?: for)?|memecoin idea(?: for)?|meme coin idea(?: for)?|find (?:a )?memecoin trend|trend-to-memecoin)\\s*[:\\-]?\\s*(.{2,200})", t, re.I)
+    trend = re.match(r"(?:trend search|search trend(?: for)?|memecoin idea(?: for)?|meme coin idea(?: for)?|find (?:a )?memecoin trend|trend-to-memecoin)\s*[:\-]?\s*(.{2,200})", t, re.I)
     if trend:
         return {"intent": "trend_search", "query": trend.group(1).strip()}
     web = re.match(r"(?:search (?:the )?web(?: for)?|web search(?: for)?|cherche sur le web|ابحث في الويب عن)\s*:?\s+(.{2,200})", t, re.I)
