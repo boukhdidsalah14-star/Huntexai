@@ -17,7 +17,7 @@ from urllib.request import Request, urlopen
 
 from fastapi import APIRouter, HTTPException, Query
 
-router = APIRouter(tags=["trend-to-memecoin"])
+router = APIRouter(prefix="/intelligence", tags=["trend-to-memecoin"])
 CACHE_TTL_SECONDS = 600
 _cache = {}
 _cache_lock = threading.Lock()
