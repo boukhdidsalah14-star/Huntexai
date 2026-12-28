@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -67,7 +68,7 @@ class ApiSmokeTests(unittest.TestCase):
             status = 200
             def __enter__(self): return self
             def __exit__(self, *args): return False
-        with unittest.mock.patch("app.main.urlopen", return_value=Response()):
+        with patch("app.main.urlopen", return_value=Response()):
             result = _probe_public_provider("dexscreener", "https://example.invalid")
         self.assertEqual(result, {"state": "reachable", "http_status": 200})
         self.assertNotIn("url", result)
