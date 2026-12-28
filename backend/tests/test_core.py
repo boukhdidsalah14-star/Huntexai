@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from fastapi.routing import iter_route_contexts
 from app.crawler import _pair_token, _normalise_profile, _score_token
-from app.main import Base, RiskPolicy, TradeIntent, TradeRecord, _risk_guard, _trial_due_slots, _high_priority_trial_signals, app, health
+from app.main import Base, RiskPolicy, TradeIntent, TradeRecord, _risk_guard, _trial_due_slots, _high_priority_trial_signals, _probe_public_provider, app, health
 
 
 class CrawlerCoreTests(unittest.TestCase):
@@ -61,6 +61,24 @@ class CrawlerCoreTests(unittest.TestCase):
 class ApiSmokeTests(unittest.TestCase):
     def test_health_payload(self):
         self.assertEqual(health(), {"ok": True, "service": "huntx-ai-api"})
+
+    def test_provider_probe_reports_reachability_without_response_data(self):
+        class Response:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+        with unittest.mock.patch("app.main.urlopen", return_value=Response()):
+            result = _probe_public_provider("dexscreener", "https://example.invalid")
+        self.assertEqual(result, {"state": "reachable", "http_status": 200})
+        self.assertNotIn("url", result)
+        self.assertNotIn("body", result)
+
+    def test_provider_probe_reports_safe_error_type(self):
+        with unittest.mock.patch("app.main.urlopen", side_effect=TimeoutError("secret URL detail")):
+            result = _probe_public_provider("dexscreener", "https://example.invalid")
+        self.assertEqual(result, {"state": "unreachable", "error_type": "TimeoutError"})
+        self.assertNotIn("secret URL detail", str(result))
+
 
     def test_important_routes_are_registered(self):
         routes = {
