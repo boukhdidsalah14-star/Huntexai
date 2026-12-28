@@ -17,11 +17,11 @@ const required = {
     ["evidence-first trace label", "EVIDENCE FIRST"],
   ],
   "x-social-crawler.html": [
-    ["independent X crawler identity", "X SOCIAL CRAWLER"],
+    ["independent X crawler identity", "X SOCIAL INTELLIGENCE"],
     ["crawler update hook", "huntxCrawlerSet"],
   ],
   "global-search-crawler.html": [
-    ["independent global crawler identity", "GLOBAL SEARCH CRAWLER"],
+    ["independent global crawler identity", "GLOBAL SEARCH ENGINE"],
     ["crawler update hook", "huntxCrawlerSet"],
   ],
   "wallet-research-crawler.html": [
