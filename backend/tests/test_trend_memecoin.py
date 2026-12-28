@@ -30,6 +30,20 @@ class TrendMemecoinCrawlerTests(unittest.TestCase):
         self.assertEqual(report["coinConcepts"], [])
         self.assertEqual(report["storyStatus"], "BACKGROUND NOT VERIFIED")
 
+    def test_bluesky_parser_returns_real_social_post_evidence(self):
+        payload = {"posts": [{
+            "uri": "at://did:plc:abc/app.bsky.feed.post/3abc",
+            "record": {"text": "The tiny frog is everywhere today", "createdAt": "2026-12-28T10:00:00Z"},
+            "author": {"handle": "frog.example"},
+            "indexedAt": "2026-12-28T10:01:00Z", "likeCount": 14, "repostCount": 3, "replyCount": 2,
+        }]}
+        rows = trend_memecoin._parse_bluesky(payload)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["source"], "Bluesky")
+        self.assertEqual(rows[0]["kind"], "SOCIAL")
+        self.assertIn("frog.example", rows[0]["url"])
+        self.assertIn("14 likes", rows[0]["summary"])
+
     def test_background_only_does_not_claim_a_current_memecoin_trend(self):
         rows = {"Wikipedia": [{"title": "Capybara", "url": "https://en.wikipedia.org/wiki/Capybara", "summary": "A large rodent.", "source": "Wikipedia", "publishedAt": None, "kind": "BACKGROUND"}]}
         report = trend_memecoin._build_report("capybara", rows, {})
