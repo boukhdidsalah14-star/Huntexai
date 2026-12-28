@@ -295,6 +295,7 @@ def health(): return {"ok":True,"service":"huntx-ai-api"}
 
 def _probe_public_provider(url: str) -> dict:
     """Make a small unauthenticated GET probe; never expose URLs, headers, or response bodies."""
+    # Three-second timeout keeps this optional diagnostics route from hanging app startup.
     try:
         request = Request(url, headers={"User-Agent": "HUNTX-AI/1.0 (+provider health check)", "Accept": "application/json"})
         with urlopen(request, timeout=3) as response:
