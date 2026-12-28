@@ -93,6 +93,39 @@ def _fetch_hackernews(query):
     return rows
 
 
+def _parse_bluesky(payload):
+    rows = []
+    for item in payload.get("posts") or []:
+        record = item.get("record") or {}
+        author = item.get("author") or {}
+        handle = _clean(author.get("handle"), 120)
+        uri = str(item.get("uri") or "")
+        rkey = uri.rsplit("/", 1)[-1] if "/" in uri else ""
+        post_text = _clean(record.get("text"), 420)
+        if not handle or not rkey or not post_text:
+            continue
+        likes = int(item.get("likeCount") or 0)
+        reposts = int(item.get("repostCount") or 0)
+        replies = int(item.get("replyCount") or 0)
+        rows.append({
+            "title": post_text[:220],
+            "url": "https://bsky.app/profile/" + quote(handle, safe="") + "/post/" + quote(rkey, safe=""),
+            "summary": f"@{handle} · {likes} likes · {reposts} reposts · {replies} replies",
+            "source": "Bluesky",
+            "publishedAt": item.get("indexedAt") or record.get("createdAt"),
+            "kind": "SOCIAL",
+        })
+    return rows
+
+
+def _fetch_bluesky(query):
+    url = "https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?" + urlencode({
+        "q": query, "limit": 20, "sort": "latest"
+    })
+    data = json.loads(_read_url(url).decode("utf-8"))
+    return _parse_bluesky(data)
+
+
 def _coin_ideas(query):
     words = [word for word in re.sub(r"[^a-z0-9]+", " ", query.lower()).split() if len(word) > 1][:4]
     if not words:
@@ -133,6 +166,7 @@ def _build_report(query, provider_rows, errors):
     background = next((row for row in provider_rows.get("Wikipedia", []) if row.get("summary")), None)
     news_count = len(provider_rows.get("Google News RSS", []))
     discussion_count = len(provider_rows.get("Hacker News", []))
+    social_count = len(provider_rows.get("Bluesky", []))
     momentum = ("INSUFFICIENT DATA" if not results else "RECENT ACTIVITY DETECTED" if recent >= 3
                 else "SOME RECENT ACTIVITY" if recent else "NO RECENT MOMENTUM VERIFIED")
     data_state = "UNAVAILABLE" if not results else "LIVE" if len(sources) >= 2 else "PARTIAL"
@@ -149,9 +183,9 @@ def _build_report(query, provider_rows, errors):
         "storyStatus": "BACKGROUND FOUND" if background else "BACKGROUND NOT VERIFIED",
         "evidence": sorted(results, key=lambda row: row.get("publishedAt") or "", reverse=True)[:30],
         "sourceBreakdown": {"newsArticles": news_count, "communityDiscussions": discussion_count,
-                            "backgroundEntries": len(provider_rows.get("Wikipedia", []))},
-        "coinConcepts": _coin_ideas(query) if (news_count or discussion_count) else [],
-        "coverageNotice": ("Independent crawler using public Google News RSS, Wikipedia and Hacker News. "
+                            "backgroundEntries": len(provider_rows.get("Wikipedia", [])), "socialPosts": social_count},
+        "coinConcepts": _coin_ideas(query) if (news_count or discussion_count or social_count) else [],
+        "coverageNotice": ("Independent crawler using public Google News RSS, Wikipedia, Hacker News and Bluesky public search. "
                            "This is not full social-network coverage. Search-result counts are not unique people, "
                            "market demand, virality, or proof a memecoin will succeed. Coin concepts are creative suggestions, not launch recommendations.")
     }
@@ -165,7 +199,7 @@ def search_trend_subject(query, force_refresh=False):
         cached = _cache.get(key)
         if not force_refresh and cached and now - cached["at"] < CACHE_TTL_SECONDS:
             return {**cached["payload"], "dataState": "CACHED", "cacheHit": True}
-    providers = {"Google News RSS": _fetch_news, "Wikipedia": _fetch_wikipedia, "Hacker News": _fetch_hackernews}
+    providers = {"Google News RSS": _fetch_news, "Wikipedia": _fetch_wikipedia, "Hacker News": _fetch_hackernews, "Bluesky": _fetch_bluesky}
     rows, errors = {}, {}
     with ThreadPoolExecutor(max_workers=3) as pool:
         jobs = {name: pool.submit(fn, normalized) for name, fn in providers.items()}
