@@ -1040,7 +1040,9 @@ async function refreshSpiderWallet(){
      setTrendStatus((data.dataState||"UNKNOWN")+" · "+(data.sourceCount||0)+" sources · "+(data.articleCount||0)+" articles · "+(data.trendCount||0)+" candidates");
    }catch(error){setTrendReport(null);setTrendStatus(String(error.message||"Trend intelligence unavailable."));}
    finally{setTrendBusy(false)}
- }\n async function searchX(){
+ }
+
+ async function searchX(){
    if(!allowed){setXStatus(lockedMessage("Your 10-day trial has ended. Subscribe to restore X research."));return}
    const query=xQuery.trim();
    if(query.length<2){setXStatus("Enter at least two characters.");return}
