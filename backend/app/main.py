@@ -293,9 +293,19 @@ def entitlement(user):
 @app.get("/health")
 def health(): return {"ok":True,"service":"huntx-ai-api"}
 
+def _probe_public_provider(name: str, url: str) -> dict:
+    """Make a small unauthenticated GET probe; never expose URLs, headers, or response bodies."""
+    try:
+        request = Request(url, headers={"User-Agent": "HUNTX-AI/1.0 (+provider health check)", "Accept": "application/json"})
+        with urlopen(request, timeout=3) as response:
+            return {"state": "reachable", "http_status": int(getattr(response, "status", 200))}
+    except Exception as exc:
+        return {"state": "unreachable", "error_type": type(exc).__name__}
+
+
 @app.get("/integrations/status")
-def integrations_status():
-    """Safe readiness overview. Reports presence only; never returns credential values."""
+def integrations_status(probe: bool = Query(False)):
+    """Report credential presence separately from optional live checks of free public providers."""
     def configured(*names):
         return any(bool(os.getenv(name, "").strip()) for name in names)
     items = {
@@ -316,9 +326,22 @@ def integrations_status():
                  "required": False, "env": ["EXPO_PUBLIC_EAS_PROJECT_ID", "FCM/APNs credentials"],
                  "note": "A project ID alone does not prove device delivery; FCM/APNs and real-device testing are required."},
     }
+    # Credentials are never tested here: X/OpenAI probes can consume quota or incur charges.
+    # The opt-in probes below only touch unauthenticated public market endpoints.
+    market_data = {
+        "dexscreener": {"access": "public", "state": "not_checked"},
+        "geckoterminal": {"access": "public", "state": "not_checked"},
+    }
+    if probe:
+        market_data["dexscreener"].update(_probe_public_provider(
+            "dexscreener", "https://api.dexscreener.com/token-profiles/latest/v1"
+        ))
+        market_data["geckoterminal"].update(_probe_public_provider(
+            "geckoterminal", "https://api.geckoterminal.com/api/v2/networks/solana"
+        ))
     return {"ok": True, "service": "huntx-ai-api", "integrations": items,
-            "market_data": {"dexscreener": "public-provider", "geckoterminal": "public-provider"},
-            "warning": "configured means a value is present, not that the provider key is valid or the provider is reachable."}
+            "market_data": market_data, "probe_requested": probe,
+            "warning": "configured means a credential value is present, not that it is valid. Live checks only verify public endpoint reachability; they do not prove full API coverage, quota, or data freshness."}
 
 def authenticated_claims(authorization: str | None = Header(default=None)):
     if not _jwks or not NEON_AUTH_BASE_URL:
