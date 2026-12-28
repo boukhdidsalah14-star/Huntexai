@@ -71,7 +71,7 @@ function SpiderRadar({tokens=[],records=null,mode="token",height=300,status="",b
 function TrendMemecoinRadar({query,status,report,busy}){
  const webRef=useRef(null);
  const [loaded,setLoaded]=useState(false);
- const payload=JSON.stringify(report||null).replace(/</g,"\\\\u003c");
+ const payload=JSON.stringify(report||null).replace(/</g,"\\u003c");
  const send=()=>webRef.current?.injectJavaScript("if(window.huntxTrendCrawlerSet){window.huntxTrendCrawlerSet("+JSON.stringify(query||"")+","+JSON.stringify(busy?"CRAWLING PUBLIC SOURCES…":status||"TREND CRAWLER · STANDBY")+","+payload+");}true;");
  const latest=useRef(send);latest.current=send;
  useEffect(()=>{if(loaded)send()},[loaded,query,status,report,busy]);
