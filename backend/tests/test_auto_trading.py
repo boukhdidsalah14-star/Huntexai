@@ -128,6 +128,24 @@ class WorkerTests(FlowCase):
         m.set_emergency_stop({"active": True}, ME)
         self.assertEqual(self.plan(), [])
 
+    def test_emergency_stop_after_queueing_prevents_signing(self):
+        job = self.plan()[0]
+        m.set_emergency_stop({"active": True}, ME)
+        worker.run_job(job)
+        self.assertEqual((self.jobs(), self.signatures), ([("BUY", "FAILED")], 0))
+
+    def test_emergency_stop_during_signing_prevents_broadcast(self):
+        job = self.plan()[0]
+        def stop_while_signing(organization, wallet, unsigned_b64):
+            signed = self.turnkey_sign(organization, wallet, unsigned_b64)
+            m.set_emergency_stop({"active": True}, ME)
+            return signed
+        with mock.patch.object(turnkey, "sign_solana_transaction", stop_while_signing), \
+             mock.patch.object(worker.sol, "execute_trading_order", side_effect=AssertionError("must not broadcast")):
+            worker.run_job(job)
+        self.assertEqual(self.job().status, "FAILED")
+        self.assertEqual(self.counts(), (0, 0))
+
     def test_pause_after_queueing_prevents_signing(self):
         job = self.plan()[0]
         tr.auto_pause(ME)
