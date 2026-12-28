@@ -87,14 +87,14 @@ class ApiSmokeTests(unittest.TestCase):
             def __enter__(self): return self
             def __exit__(self, *args): return False
         with patch("app.main.urlopen", return_value=Response()):
-            result = _probe_public_provider("dexscreener", "https://example.invalid")
+            result = _probe_public_provider("https://example.invalid")
         self.assertEqual(result, {"state": "reachable", "http_status": 200})
         self.assertNotIn("url", result)
         self.assertNotIn("body", result)
 
     def test_provider_probe_reports_safe_error_type(self):
-        with unittest.mock.patch("app.main.urlopen", side_effect=TimeoutError("secret URL detail")):
-            result = _probe_public_provider("dexscreener", "https://example.invalid")
+        with patch("app.main.urlopen", side_effect=TimeoutError("secret URL detail")):
+            result = _probe_public_provider("https://example.invalid")
         self.assertEqual(result, {"state": "unreachable", "error_type": "TimeoutError"})
         self.assertNotIn("secret URL detail", str(result))
 
