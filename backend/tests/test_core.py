@@ -64,6 +64,7 @@ class ApiSmokeTests(unittest.TestCase):
         self.assertEqual(health(), {"ok": True, "service": "huntx-ai-api"})
 
     def test_integration_status_does_not_claim_live_checks_by_default(self):
+        # Direct calls must receive the plain bool default, not FastAPI's Query metadata object.
         result = integrations_status()
         self.assertFalse(result["probe_requested"])
         self.assertEqual(result["market_data"]["dexscreener"]["state"], "not_checked")
