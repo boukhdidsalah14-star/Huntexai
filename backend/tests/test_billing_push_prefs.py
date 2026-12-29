@@ -139,7 +139,7 @@ class EntitlementGateTests(DbCase):
         self.assertEqual(ctx.exception.status_code, 403)
 
     def test_trial_user_has_standard_but_not_premium(self):
-        self.make_user(trial_days_ago=3)
+        self.make_user(trial_days_ago=1)
         ext._require_standard("u1")
         with self.assertRaises(HTTPException):
             ext._require_premium("u1")

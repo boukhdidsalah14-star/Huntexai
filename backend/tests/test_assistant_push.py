@@ -107,7 +107,7 @@ class RouteCase(unittest.TestCase):
             p.stop()
         self.engine.dispose()
 
-    def user(self, trial_days_ago=2, paid_days=None):
+    def user(self, trial_days_ago=1, paid_days=None):
         with Session(self.engine) as db:
             db.add(m.User(id="u1", email="a@b.c", trial_started_at=datetime.now(timezone.utc) - timedelta(days=trial_days_ago),
                           paid_until=datetime.now(timezone.utc) + timedelta(days=paid_days) if paid_days else None))
