@@ -120,8 +120,8 @@ def market_category(category: str, limit: int = Query(30, ge=1, le=100), identit
         rows = [row for row in rows if row.get("isNew") is True]
         rows.sort(key=lambda row: row.get("ageMinutes") if row.get("ageMinutes") is not None else float("inf"))
     else:
-        rows = [row for row in rows if row.get("volume24h") is not None]
-        rows.sort(key=lambda row: float(row.get("volume24h") or 0), reverse=True)
+        rows = [row for row in rows if mp._num(row.get("volume24h")) is not None]
+        rows.sort(key=lambda row: mp._num(row.get("volume24h")) or 0, reverse=True)
 
     state = scan.get("dataState") or ("LIVE" if rows else "UNAVAILABLE")
     sources = sorted({source for row in rows for source in (row.get("sources") or []) if source})
