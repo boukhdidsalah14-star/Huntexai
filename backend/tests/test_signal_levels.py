@@ -52,5 +52,27 @@ class SignalLevelTests(unittest.TestCase):
         self.assertIn(flagged_label, ("LOW", "MEDIUM", "HIGH"))
 
 
+class SignalFreshnessTests(unittest.TestCase):
+    def test_stale_market_scan_returns_no_signals_without_fetching_candles(self):
+        from unittest.mock import patch
+        from app import crawler
+        with patch.object(crawler, "scan", return_value={"dataState": "DELAYED", "tokens": [{"pairAddress": "pool"}]}), patch.object(crawler, "historical_chart") as chart:
+            result = crawler.live_technical_signals(limit=3, timeframe="1h", premium_user="test")
+        self.assertEqual(result["dataState"], "DELAYED")
+        self.assertEqual(result["signals"], [])
+        chart.assert_not_called()
+
+    def test_stale_candle_payload_is_not_promoted_to_a_signal(self):
+        from unittest.mock import patch
+        from app import crawler
+        token = {"chainId": "solana", "tokenAddress": "mint", "pairAddress": "pool",
+                 "liquidityUsd": 100000, "volume24h": 100000}
+        stale = {"dataState": "DELAYED", "candles": candles(30)}
+        with patch.object(crawler, "scan", return_value={"dataState": "LIVE", "tokens": [token]}), patch.object(crawler, "historical_chart", return_value=stale):
+            result = crawler.live_technical_signals(limit=3, timeframe="1h", premium_user="test")
+        self.assertEqual(result["signals"], [])
+        self.assertEqual(result["count"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
