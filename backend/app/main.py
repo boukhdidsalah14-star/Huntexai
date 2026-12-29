@@ -6,6 +6,8 @@ from fastapi import FastAPI, HTTPException, Header, Depends, Body, Query
 from fastapi.middleware.cors import CORSMiddleware
 from app.crawler import router as crawler_router
 from app.wallet import router as wallet_router
+from app.trend_intelligence import router as trend_intelligence_router
+from app.trend_memecoin import router as trend_memecoin_router
 from sqlalchemy import create_engine, String, DateTime, Boolean, Integer, Float, Numeric, UniqueConstraint, and_, or_
 from sqlalchemy.exc import IntegrityError
 from app.fee_ledger import calculate_execution_fee
@@ -92,6 +94,19 @@ class SignalHistory(Base):
     timeframe=mapped_column(String,nullable=False)
     strategy=mapped_column(String,nullable=True)
     reference_price=mapped_column(Float,nullable=True)
+    entry_price=mapped_column(Float,nullable=True)
+    stop_loss_price=mapped_column(Float,nullable=True)
+    take_profit_price=mapped_column(Float,nullable=True)
+    risk_reward_ratio=mapped_column(Float,nullable=True)
+    atr14=mapped_column(Float,nullable=True)
+    confidence_score=mapped_column(Integer,nullable=True)
+    confidence_label=mapped_column(String,nullable=True)
+    invalidation=mapped_column(String,nullable=True)
+    risk_flags_json=mapped_column(String,nullable=True)
+    market_risk_level=mapped_column(String,nullable=True)
+    data_state=mapped_column(String,nullable=True)
+    source=mapped_column(String,nullable=True)
+    candle_time=mapped_column(String,nullable=True)
     current_price=mapped_column(Float,nullable=True)
     return_percent=mapped_column(Float,nullable=True)
     outcome_status=mapped_column(String,nullable=True)
@@ -248,7 +263,14 @@ def _migrate_risk_policy():
             existing={row[1] for row in conn.exec_driver_sql("PRAGMA table_info(risk_policies)").fetchall()}
             if "user_configured" not in existing: conn.exec_driver_sql("ALTER TABLE risk_policies ADD COLUMN user_configured BOOLEAN")
 def _migrate_signal_history_outcomes():
-    columns={"current_price":"FLOAT","return_percent":"FLOAT","outcome_status":"VARCHAR(40)"}
+    columns={
+        "current_price":"FLOAT","return_percent":"FLOAT","outcome_status":"VARCHAR(40)",
+        "entry_price":"FLOAT","stop_loss_price":"FLOAT","take_profit_price":"FLOAT",
+        "risk_reward_ratio":"FLOAT","atr14":"FLOAT","confidence_score":"INTEGER",
+        "confidence_label":"VARCHAR(16)","invalidation":"VARCHAR(500)",
+        "risk_flags_json":"TEXT","market_risk_level":"VARCHAR(40)",
+        "data_state":"VARCHAR(20)","source":"VARCHAR(200)","candle_time":"VARCHAR(80)",
+    }
     with engine.begin() as conn:
         if engine.dialect.name=="postgresql":
             for name,kind in columns.items():
@@ -272,11 +294,13 @@ app=FastAPI(title="HUNTX AI API",version="0.2.0")
 from app.ratelimit import RateLimitMiddleware, RequestSizeLimitMiddleware
 # Rate limiting must run before request-body buffering to reject abusive callers early.
 app.add_middleware(RequestSizeLimitMiddleware)
+from app.trading_gate import TradingGate
+app.add_middleware(TradingGate)
 app.add_middleware(RateLimitMiddleware)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["GET","POST","PUT","PATCH","DELETE","OPTIONS"], allow_headers=["*"])
 @app.get("/")
 def root(): return {"name":"HUNTX AI API","status":"online","health":"/health","docs":"/docs","version":"0.2.0"}
-TRIAL_DAYS=10
+TRIAL_DAYS=2  # 48 hours
 STANDARD={"spider_search","meme_discovery","wallet_analysis","token_research","market_intelligence","portfolio","standard"}
 PREMIUM={"signals","auto_trading","advanced_trading","premium_analytics"}
 def entitlement(user):
@@ -292,9 +316,20 @@ def entitlement(user):
 @app.get("/health")
 def health(): return {"ok":True,"service":"huntx-ai-api"}
 
+def _probe_public_provider(url: str) -> dict:
+    """Make a small unauthenticated GET probe; never expose URLs, headers, or response bodies."""
+    # Three-second timeout keeps this optional diagnostics route from hanging app startup.
+    try:
+        request = Request(url, headers={"User-Agent": "HUNTX-AI/1.0 (+provider health check)", "Accept": "application/json"})
+        with urlopen(request, timeout=3) as response:
+            return {"state": "reachable", "http_status": int(getattr(response, "status", 200))}
+    except Exception as exc:
+        return {"state": "unreachable", "error_type": type(exc).__name__}
+
+
 @app.get("/integrations/status")
-def integrations_status():
-    """Safe readiness overview. Reports presence only; never returns credential values."""
+def integrations_status(probe: bool = False):
+    """Report credential presence separately from optional live checks of free public providers."""
     def configured(*names):
         return any(bool(os.getenv(name, "").strip()) for name in names)
     items = {
@@ -315,9 +350,18 @@ def integrations_status():
                  "required": False, "env": ["EXPO_PUBLIC_EAS_PROJECT_ID", "FCM/APNs credentials"],
                  "note": "A project ID alone does not prove device delivery; FCM/APNs and real-device testing are required."},
     }
+    # Credentials are never tested here: X/OpenAI probes can consume quota or incur charges.
+    # The opt-in probes below only touch unauthenticated public market endpoints.
+    market_data = {
+        "dexscreener": {"access": "public", "state": "not_checked"},
+        "geckoterminal": {"access": "public", "state": "not_checked"},
+    }
+    if probe:
+        market_data["dexscreener"].update(_probe_public_provider("https://api.dexscreener.com/token-profiles/latest/v1"))
+        market_data["geckoterminal"].update(_probe_public_provider("https://api.geckoterminal.com/api/v2/networks/solana"))
     return {"ok": True, "service": "huntx-ai-api", "integrations": items,
-            "market_data": {"dexscreener": "public-provider", "geckoterminal": "public-provider"},
-            "warning": "configured means a value is present, not that the provider key is valid or the provider is reachable."}
+            "market_data": market_data, "probe_requested": probe,
+            "warning": "configured means a credential value is present, not that it is valid. Live checks only verify public endpoint reachability; they do not prove full API coverage, quota, or data freshness."}
 
 def authenticated_claims(authorization: str | None = Header(default=None)):
     if not _jwks or not NEON_AUTH_BASE_URL:
@@ -376,6 +420,8 @@ def require_standard_access(identity: dict = Depends(current_user)):
 # Public-source intelligence endpoints require a signed-in account and active standard entitlement.
 app.include_router(crawler_router, dependencies=[Depends(require_standard_access)])
 app.include_router(wallet_router, dependencies=[Depends(require_standard_access)])
+app.include_router(trend_intelligence_router, dependencies=[Depends(require_standard_access)])
+app.include_router(trend_memecoin_router, dependencies=[Depends(require_standard_access)])
 
 
 def _trial_due_slots(local_now):
@@ -408,6 +454,17 @@ def _high_priority_trial_signals(payload):
             continue
         if item.get("riskFlags"):
             continue
+        if item.get("confidenceScore") is not None:
+            try:
+                score=float(item.get("confidenceScore"))
+                if score!=score or abs(score)==float("inf") or score<65:
+                    continue
+            except (TypeError,ValueError,OverflowError):
+                continue
+        if item.get("dataState") is not None and str(item.get("dataState")).upper() not in ("LIVE","CACHED"):
+            continue
+        if item.get("entryPrice") is not None and (not item.get("stopLossPrice") or not item.get("takeProfitPrice")):
+            continue
         token_key=_trial_token_key(item)
         if token_key in seen_tokens:
             continue
@@ -433,7 +490,7 @@ def _trial_recommendations_for_user(user_id, timezone_name, scanned=None, now=No
     with Session(engine) as db:
         user=db.get(User,user_id)
         if not user or not entitlement(user)["trial_active"] or entitlement(user)["paid"]:
-            raise HTTPException(403,"Daily trial recommendations are available during the 10-day free trial.")
+            raise HTTPException(403,"Daily trial recommendations are available during the 48-hour free trial.")
         pref=db.get(TrialSignalPreference,user_id)
         if pref:
             pref.timezone_name=timezone_name
@@ -880,7 +937,54 @@ def my_signal_history(limit:int=100, identity:dict=Depends(current_user)):
                 row.outcome_status="PRICE UNAVAILABLE" if not market else "TRACKING"
             changed=True
         if changed: db.commit()
-        return {"ok":True,"count":len(rows),"items":[{"id":r.id,"signal_id":r.signal_id,"symbol":r.symbol,"chain_id":r.chain_id,"token_address":r.token_address,"pool_address":r.pool_address,"setup":r.setup,"timeframe":r.timeframe,"strategy":r.strategy,"reference_price":r.reference_price,"current_price":r.current_price,"return_percent":r.return_percent,"outcome_status":r.outcome_status,"logo":r.logo,"trades":linked.get(r.signal_id,[]),"detected_at":r.detected_at.isoformat() if r.detected_at else None,"created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]}
+        return {"ok":True,"count":len(rows),"items":[{"id":r.id,"signal_id":r.signal_id,"symbol":r.symbol,"chain_id":r.chain_id,"token_address":r.token_address,"pool_address":r.pool_address,"setup":r.setup,"timeframe":r.timeframe,"strategy":r.strategy,"reference_price":r.reference_price,"entry_price":r.entry_price,"stop_loss_price":r.stop_loss_price,"take_profit_price":r.take_profit_price,"risk_reward_ratio":r.risk_reward_ratio,"atr14":r.atr14,"confidence_score":r.confidence_score,"confidence_label":r.confidence_label,"invalidation":r.invalidation,"risk_flags":json.loads(r.risk_flags_json or "[]") if r.risk_flags_json else [],"market_risk_level":r.market_risk_level,"data_state":r.data_state,"source":r.source,"candle_time":r.candle_time,"current_price":r.current_price,"return_percent":r.return_percent,"outcome_status":r.outcome_status,"logo":r.logo,"trades":linked.get(r.signal_id,[]),"detected_at":r.detected_at.isoformat() if r.detected_at else None,"created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]}
+
+def _safe_signal_float(value):
+    try:
+        number=float(value)
+    except (TypeError,ValueError):
+        return None
+    if number!=number or abs(number)==float("inf"):
+        return None
+    return number
+
+
+def _signal_history_snapshot(item):
+    """Persist only bounded, numeric or short text fields from a detected signal."""
+    entry=_safe_signal_float(item.get("entryPrice"))
+    flags=item.get("riskFlags") or []
+    if not isinstance(flags,list):
+        flags=[]
+    flags=[str(flag)[:100] for flag in flags[:10]]
+    try:
+        confidence=int(float(item.get("confidenceScore"))) if item.get("confidenceScore") is not None else None
+    except (TypeError,ValueError,OverflowError):
+        confidence=None
+    if confidence is not None and not 0<=confidence<=100:
+        confidence=None
+    label=str(item.get("confidenceLabel") or "").upper()
+    if label not in ("LOW","MEDIUM","HIGH"):
+        label=None
+    state=str(item.get("dataState") or "").upper()
+    if state not in ("LIVE","CACHED","DELAYED","UNAVAILABLE"):
+        state=None
+    return {
+        "reference_price":entry if entry is not None else _safe_signal_float(item.get("referencePrice")),
+        "entry_price":entry,
+        "stop_loss_price":_safe_signal_float(item.get("stopLossPrice")),
+        "take_profit_price":_safe_signal_float(item.get("takeProfitPrice")),
+        "risk_reward_ratio":_safe_signal_float(item.get("riskRewardRatio")),
+        "atr14":_safe_signal_float(item.get("atr14")),
+        "confidence_score":confidence,
+        "confidence_label":label,
+        "invalidation":str(item.get("invalidation") or "")[:500] or None,
+        "risk_flags_json":json.dumps(flags,separators=(",",":")),
+        "market_risk_level":str(item.get("marketRiskLevel") or "")[:40] or None,
+        "data_state":state,
+        "source":str(item.get("source") or "")[:200] or None,
+        "candle_time":str(item.get("candleTime") or "")[:80] or None,
+    }
+
 
 @app.post("/me/signals/history")
 def save_signal_history(payload:dict=Body(...), identity:dict=Depends(current_user)):
@@ -897,15 +1001,15 @@ def save_signal_history(payload:dict=Body(...), identity:dict=Depends(current_us
             setup=str(item.get("setup") or "")
             if not signal_id or setup not in ("LONG_SETUP","EXIT_SETUP"): continue
             if db.query(SignalHistory).filter_by(user_id=identity["id"],signal_id=signal_id).first(): continue
-            try: price=float(item.get("referencePrice")) if item.get("referencePrice") is not None else None
-            except (TypeError,ValueError): price=None
+            snapshot=_signal_history_snapshot(item)
+            price=snapshot["reference_price"]
             detected=None
             try:
                 if item.get("detectedAt"): detected=datetime.fromisoformat(str(item["detectedAt"]).replace("Z","+00:00"))
             except ValueError: pass
             symbol=str(item.get("symbol") or item.get("name") or "Unknown")[:100]
             timeframe=str(item.get("timeframe") or "")[:12]
-            db.add(SignalHistory(user_id=identity["id"],signal_id=signal_id,symbol=symbol,chain_id=str(item.get("chainId") or "")[:80],token_address=str(item.get("tokenAddress") or "")[:200],pool_address=str(item.get("poolAddress") or "")[:200],setup=setup,timeframe=timeframe,strategy=str(item.get("strategy") or "")[:100],reference_price=price,logo=str(item.get("logo") or "")[:1000] or None,detected_at=detected))
+            db.add(SignalHistory(user_id=identity["id"],signal_id=signal_id,symbol=symbol,chain_id=str(item.get("chainId") or "")[:80],token_address=str(item.get("tokenAddress") or "")[:200],pool_address=str(item.get("poolAddress") or "")[:200],setup=setup,timeframe=timeframe,strategy=str(item.get("strategy") or "")[:100],logo=str(item.get("logo") or "")[:1000] or None,detected_at=detected,**snapshot))
             new_signals.append({"symbol":symbol,"setup":setup,"timeframe":timeframe,"signal_id":signal_id})
             saved+=1
         db.commit()
@@ -1085,4 +1189,6 @@ from app.ai_chat import router as ai_chat_router
 app.include_router(ai_chat_router)
 from app.account import router as account_router
 app.include_router(account_router)
+from app.tron_routes import router as tron_router
+app.include_router(tron_router)
 Base.metadata.create_all(engine)

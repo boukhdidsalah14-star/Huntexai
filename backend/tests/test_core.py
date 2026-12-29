@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -7,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from fastapi.routing import iter_route_contexts
 from app.crawler import _pair_token, _normalise_profile, _score_token
-from app.main import Base, RiskPolicy, TradeIntent, TradeRecord, _risk_guard, _trial_due_slots, _high_priority_trial_signals, app, health
+from app.main import Base, RiskPolicy, TradeIntent, TradeRecord, _risk_guard, _trial_due_slots, _high_priority_trial_signals, _probe_public_provider, integrations_status, app, health
 
 
 class CrawlerCoreTests(unittest.TestCase):
@@ -62,6 +63,44 @@ class ApiSmokeTests(unittest.TestCase):
     def test_health_payload(self):
         self.assertEqual(health(), {"ok": True, "service": "huntx-ai-api"})
 
+    def test_integration_status_does_not_claim_live_checks_by_default(self):
+        # Direct calls must receive the plain bool default, not FastAPI's Query metadata object.
+        self.assertIs(integrations_status.__defaults__[0], False)
+        result = integrations_status()
+        self.assertFalse(result["probe_requested"])
+        self.assertEqual(result["market_data"]["dexscreener"]["state"], "not_checked")
+        self.assertEqual(result["market_data"]["geckoterminal"]["state"], "not_checked")
+        self.assertIn("not prove", result["warning"])
+
+    def test_integration_status_runs_only_the_two_public_market_probes_when_requested(self):
+        with patch("app.main._probe_public_provider", side_effect=[
+            {"state": "reachable", "http_status": 200},
+            {"state": "unreachable", "error_type": "TimeoutError"},
+        ]) as probe:
+            result = integrations_status(probe=True)
+        self.assertTrue(result["probe_requested"])
+        self.assertEqual(probe.call_count, 2)
+        self.assertEqual(result["market_data"]["dexscreener"]["state"], "reachable")
+        self.assertEqual(result["market_data"]["geckoterminal"]["state"], "unreachable")
+
+    def test_provider_probe_reports_reachability_without_response_data(self):
+        class Response:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+        with patch("app.main.urlopen", return_value=Response()):
+            result = _probe_public_provider("https://example.invalid")
+        self.assertEqual(result, {"state": "reachable", "http_status": 200})
+        self.assertNotIn("url", result)
+        self.assertNotIn("body", result)
+
+    def test_provider_probe_reports_safe_error_type(self):
+        with patch("app.main.urlopen", side_effect=TimeoutError("secret URL detail")):
+            result = _probe_public_provider("https://example.invalid")
+        self.assertEqual(result, {"state": "unreachable", "error_type": "TimeoutError"})
+        self.assertNotIn("secret URL detail", str(result))
+
+
     def test_important_routes_are_registered(self):
         routes = {
             (method, route.path)
@@ -72,8 +111,11 @@ class ApiSmokeTests(unittest.TestCase):
             ("GET", "/health"),
             ("GET", "/crawler/scan"),
             ("GET", "/crawler/search"),
+            ("GET", "/crawler/web"),
             ("GET", "/crawler/chart/{chain_id}/{pool_address}"),
             ("GET", "/crawler/signals/live"),
+            ("GET", "/intelligence/trends"),
+            ("GET", "/intelligence/memecoin-search"),
             ("GET", "/me/entitlements"),
             ("GET", "/me/trial/recommendations"),
             ("GET", "/me/risk-settings"),
@@ -103,6 +145,17 @@ class ApiSmokeTests(unittest.TestCase):
         ]}
         picks = _high_priority_trial_signals(payload)
         self.assertEqual([item["symbol"] for item in picks], ["GOOD", "SECOND"])
+
+    def test_trial_recommendations_reject_low_evidence_stale_and_unlevelled_setups(self):
+        base = {"setup":"LONG_SETUP","liquidityUsd":90000,"volume24h":80000,"priceUsd":1.0,"riskFlags":[]}
+        payload = {"signals":[
+            {**base,"symbol":"HIGH","tokenAddress":"high","confidenceScore":78,"dataState":"LIVE","entryPrice":1.0,"stopLossPrice":0.9,"takeProfitPrice":1.2},
+            {**base,"symbol":"LOW","tokenAddress":"low","confidenceScore":64,"dataState":"LIVE","entryPrice":1.0,"stopLossPrice":0.9,"takeProfitPrice":1.2},
+            {**base,"symbol":"STALE","tokenAddress":"stale","confidenceScore":90,"dataState":"DELAYED","entryPrice":1.0,"stopLossPrice":0.9,"takeProfitPrice":1.2},
+            {**base,"symbol":"NOLEVELS","tokenAddress":"no-levels","confidenceScore":90,"dataState":"LIVE","entryPrice":1.0,"stopLossPrice":None,"takeProfitPrice":None},
+        ]}
+        picks = _high_priority_trial_signals(payload)
+        self.assertEqual([item["symbol"] for item in picks], ["HIGH"])
 
     def test_prepared_buy_is_excluded_from_its_own_pending_slot_recheck(self):
         test_engine = create_engine("sqlite://")

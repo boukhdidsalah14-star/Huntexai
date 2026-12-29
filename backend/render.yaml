@@ -33,6 +33,14 @@ services:
         sync: false
       - key: PLAN_DAYS
         sync: false
+      - key: USDT_PLAN_PRICE
+        sync: false
+      - key: USDT_PLAN_DAYS
+        sync: false
+      - key: TRON_PAYMENT_ADDRESS
+        sync: false
+      - key: TRONGRID_API_KEY
+        sync: false
       - key: PAYMENT_WEBHOOK_SECRET
         sync: false
       - key: OPENAI_API_KEY

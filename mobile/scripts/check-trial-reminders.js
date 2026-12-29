@@ -12,4 +12,8 @@ assert.strictEqual(trialReminderTimes(now,now.getTime()+10*86400000).length,20);
 // expo-notifications fires immediately when a trigger has no `type`.
 const app=fs.readFileSync(path.join(__dirname,"..","App.js"),"utf8");
 assert(!/trigger:\{(?!type:)/.test(app),"every notification trigger object needs an explicit type");
-console.log("Trial reminders OK");
+assert(app.includes("48-hour trial"),"mobile trial copy must match the 48-hour backend entitlement");
+assert(!/10-day trial/i.test(app),"stale 10-day trial copy must not be shown");
+const backend=fs.readFileSync(path.join(__dirname,"..","..","backend","app","main.py"),"utf8");
+assert(/TRIAL_DAYS\s*=\s*2\b/.test(backend),"backend trial entitlement must remain 48 hours");
+console.log("Trial reminders and 48-hour entitlement copy OK");

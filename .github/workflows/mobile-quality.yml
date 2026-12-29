@@ -1,0 +1,60 @@
+name: HUNTX Mobile Quality
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "mobile/**"
+      - "web/spider-crawler.html"
+      - "web/trend-to-memecoin-crawler.html"
+      - "web/x-social-crawler.html"
+      - "web/global-search-crawler.html"
+      - "web/wallet-research-crawler.html"
+      - ".github/workflows/mobile-quality.yml"
+  pull_request:
+    paths:
+      - "mobile/**"
+      - "web/spider-crawler.html"
+      - "web/trend-to-memecoin-crawler.html"
+      - "web/x-social-crawler.html"
+      - "web/global-search-crawler.html"
+      - "web/wallet-research-crawler.html"
+      - ".github/workflows/mobile-quality.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  mobile-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: mobile/package.json
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Verify crawler source and generated bundle
+        run: npm run check:crawler
+      - name: Verify independent crawler HTML bundles
+        run: npm run check:research-crawlers
+      - name: Verify React Native JSX text rules
+        run: npm run check:jsx
+      - name: Verify Spider Wallet regression guards
+        run: npm run check:spider-wallet
+      - name: Verify local trial reminder scheduling
+        run: npm run check:trial-reminders
+      - name: Verify multi-chain Rug Shield wiring
+        run: npm run check:rug-shield
+      - name: Verify signal history levels and evidence persistence
+        run: npm run check:signal-history
+      - name: Verify USDT TRC-20 billing wiring
+        run: npm run check:tron-billing
+      - name: Validate Expo configuration
+        run: npx expo config --type public

@@ -96,8 +96,15 @@ class ChatTests(RouteCase):
     def test_no_tool_can_trade_or_change_settings(self):
         names = {t["name"] for t in chat.TOOLS}
         self.assertEqual(names, set(chat.HANDLERS))
-        self.assertTrue(all(n.startswith(("get_", "analyze_")) for n in names))
+        self.assertTrue(all(n.startswith(("get_", "analyze_", "search_")) for n in names))
         self.assertIn("error", json.loads(chat.run_tool("execute_trade", "{}", self.uid)))
+
+    def test_trend_subject_tool_calls_the_public_crawler(self):
+        report = {"query": "viral frog", "dataState": "LIVE", "resultCount": 4}
+        with mock.patch.object(chat, "search_trend_subject", return_value=report) as search:
+            out = json.loads(chat.run_tool("search_trend_subject", json.dumps({"query": "viral frog"}), self.uid))
+        search.assert_called_once_with("viral frog")
+        self.assertEqual(out["dataState"], "LIVE")
 
     def test_retries_then_succeeds(self):
         with self.script(http_error(503), reply("ok")), mock.patch.object(chat.time, "sleep"):

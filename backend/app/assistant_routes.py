@@ -13,6 +13,7 @@ from app import ext_routes as ext
 from app import push as pushmod
 from app import trading_routes as tr
 from app import web_search
+from app import trend_memecoin
 from app.main import AuditLog, EmergencyStop, User, _audit, current_user, engine, entitlement, my_trade_history
 from app.wallet import evm_wallet, solana_wallet
 
@@ -112,6 +113,24 @@ def command(payload: dict = Body(...), identity: dict = Depends(current_user)):
             data = solana_wallet(parsed["address"])
             out["findings"] = data
             out.update(ai.brief_wallet(data))
+        elif intent == "trend_search":
+            data = trend_memecoin.search_trend_subject(parsed["query"])
+            out["findings"] = data
+            background = data.get("background") or {}
+            subject = background.get("title") or data.get("query") or parsed["query"]
+            speech = f"Subject: {subject}. "
+            if background.get("summary"):
+                speech += "Background: " + background["summary"] + " "
+            speech += f"Trend momentum: {data.get('momentum', 'unverified')}. {data.get('resultCount', 0)} public evidence records from {', '.join(data.get('sources') or []) or 'no returned sources'}. "
+            concepts = data.get("coinConcepts") or []
+            if concepts:
+                speech += "Creative coin concepts: " + "; ".join(item["name"] + " (" + item["ticker"] + ")" for item in concepts[:3]) + ". "
+            else:
+                speech += "There is not enough current news or social discussion evidence to suggest a coin concept. "
+            out["speech"] = speech + data.get("coverageNotice", "")
+            out["sources"] = [{"category": "trend discovery", "state": data.get("dataState", "UNAVAILABLE"),
+                               "source": ", ".join(data.get("sources") or []) or "public trend sources",
+                               "fetched_at": data.get("scannedAt")}]
         elif intent == "web_search":
             data = web_search.web_search(parsed["query"], 8)
             out["findings"] = data

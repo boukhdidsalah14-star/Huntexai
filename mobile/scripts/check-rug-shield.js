@@ -1,0 +1,15 @@
+const assert=require("assert");
+const fs=require("fs"),path=require("path");
+const app=fs.readFileSync(path.join(__dirname,"..","App.js"),"utf8");
+const backend=path.join(__dirname,"..","..","backend","app");
+const routes=fs.readFileSync(path.join(backend,"ext_routes.py"),"utf8");
+const security=fs.readFileSync(path.join(backend,"evm_security.py"),"utf8");
+assert(app.includes('/intelligence/token/"+encodeURIComponent(address)'),"Solana Rug Shield route must remain wired");
+assert(app.includes('/intelligence/token/ethereum/'),"Ethereum Rug Shield route must be wired");
+assert(app.includes('/intelligence/token/bsc/'),"BNB Chain Rug Shield route must be wired");
+assert(app.includes("RUN RUG SHIELD"),"Token detail screen must expose the multi-chain Rug Shield action");
+assert(routes.includes('/intelligence/token/{chain}/{address}'),"Backend EVM security route must be registered");
+assert(security.includes('"ethereum": "1"')&&security.includes('"bsc": "56"'),"Backend must map Ethereum and BNB Chain IDs");
+assert(security.includes("GOPLUS_API_TOKEN"),"Optional GoPlus bearer token must stay server-side");
+assert(!/dangerScanBusy\|\|String\(selectedToken\.chainId\)\.toLowerCase\(\)!=="solana"/.test(app),"Rug Shield must not be disabled for EVM tokens");
+console.log("Multi-chain Rug Shield wiring OK");

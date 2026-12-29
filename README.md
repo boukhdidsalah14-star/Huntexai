@@ -5,13 +5,14 @@ HUNTX AI is a cross-platform memecoin research and market-intelligence app for S
 ## Product scope
 
 - Dark interface with purple and light-blue accents.
-- Original spider crawler in `web/spider-crawler.html`, bundled into the mobile app. Preserve this implementation; do not replace it with a redesign.
+- Original memecoin/market spider crawler in `web/spider-crawler.html`, bundled into the mobile app. Preserve this implementation; do not replace it with a redesign.
+- Dedicated independent crawler HTML for X social search, global search, wallet research, and Trend-to-Memecoin discovery. Each is bundled into the mobile app and has its own search results/status presentation; the original Spider Crawler remains separate.
 - Public token discovery and market research using DEX Screener and GeckoTerminal endpoints.
 - Solana, Ethereum and BNB Smart Chain token search, wallet research, portfolio tools and market views where source data is available.
 - Signals, signal history, configurable risk settings and trade-history screens. Signal quality and availability depend on live data and configured services.
 - HUNTX Command Center with selectable HUNTX Neural, JARVIS-inspired and Overlord-inspired presentation, orb/abstract-face display, text commands, native speech recognition and spoken replies. Hosted free-form AI chat requires a buyer-provided OpenAI API key; native voice features require a rebuilt app and real-device testing.
 - Local notifications for supported in-app events. Remote push dispatch is wired for selected events but requires the buyer's EAS project and valid FCM/APNs setup and real-device delivery tests.
-- Trial and premium entitlement logic, plus a USDC-on-Solana invoice, payment-verification, subscription-status and payment-history flow. Billing is not commercially live until the buyer configures their merchant wallet and plan, deploys the correct backend, and completes end-to-end payment tests.
+- Trial and premium entitlement logic, plus a USDT-on-TRON (TRC-20) invoice, payment-verification, subscription-status and payment-history flow. Premium remains locked until the backend verifies the official USDT contract, exact invoice amount, merchant destination, finalized transaction receipt and transaction uniqueness. Billing is not commercially live until the buyer configures and verifies their merchant wallet and plan, deploys the correct backend, and completes end-to-end payment tests.
 - Solana wallet/token research and Step 6 token-risk evidence features. These are research tools, not a guarantee of contract safety.
 - User-configurable trading risk settings. Wallet signing remains user-approved/manual. Unattended automated trading is deliberately not enabled and is not included as a production-ready claim.
 
@@ -65,3 +66,31 @@ Preview: https://huntx-ai-visual-preview.onrender.com
 ## Trading fees
 
 The codebase includes a hybrid-subscription/fee-ledger design. A ledger entry marked `ACCRUED_NOT_COLLECTED` is not proof of an on-chain fee transfer. Review [docs/TRADING_AND_FEES.md](docs/TRADING_AND_FEES.md) and complete a buyer-owned live test before claiming fee collection is active.
+
+
+## Public trend intelligence (new)
+
+The research API also exposes:
+
+- `GET /intelligence/trends?limit=20` — scans a small, explicitly configured set of public RSS feeds and returns article-linked narrative candidates.
+- `GET /intelligence/trends?limit=20&refresh=true` — bypasses the 10-minute in-memory cache and requests the configured feeds again.
+- `GET /intelligence/memecoin-search?q=capybara` — runs the separate Trend-to-Memecoin crawler across public Google News RSS, Wikipedia, Hacker News and Bluesky; returns background, evidence, recent activity, and clearly labelled creative coin concepts.
+
+The Trend-to-Memecoin crawler has its own HTML shell at `web/trend-to-memecoin-crawler.html`, bundled for the mobile app at `mobile/trendMemecoinCrawlerHtml.js`. It is separate from the original Spider Crawler and RSS Trend Radar.
+
+The trend crawler is deliberately independent from token market scanning. It records article titles, source names, links, publication timestamps, source errors, and article-level mention counts. It does not claim full web or social coverage, does not call a trend viral, and does not automatically convert a narrative into a token signal. If feeds fail or do not provide enough repeated evidence, the response is `UNAVAILABLE` or contains no trend candidates rather than invented results.
+
+The mobile app includes a Trend Radar screen under More. Access follows the existing standard-access entitlement.
+
+## Claude Code project skills
+
+Reusable project instructions live under `.claude/skills/`:
+
+- `huntx-design-director` — visual identity, information hierarchy, and mobile-first screen design.
+- `react-native-premium-ui` — Expo/React Native UI implementation and regression-safe refactoring.
+- `spider-crawler-engineer` — preserve the original crawler and synchronize its embedded mobile copy.
+- `crypto-data-engineer` — free provider adapters, rate limits, caching, provenance, and honest data states.
+- `ai-research-engineer` — evidence-backed trends, wallet research, signals, and assistant context.
+- `huntx-quality-control` — CI, security, regression, and release verification.
+
+Root-level `AGENTS.md` defines the project-wide safety and development rules. These skills are instructions for Claude Code-compatible agents; they do not themselves execute code or prove features work.

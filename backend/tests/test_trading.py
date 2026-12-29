@@ -90,7 +90,7 @@ class DbCase(unittest.TestCase):
             p.start()
         self.uid = {"id": "u1"}
         with Session(self.engine) as db:
-            db.add(m.User(id="u1", email="a@b.c", trial_started_at=datetime.now(timezone.utc) - timedelta(days=2)))
+            db.add(m.User(id="u1", email="a@b.c", trial_started_at=datetime.now(timezone.utc) - timedelta(days=1)))
             db.commit()
 
     def tearDown(self):
