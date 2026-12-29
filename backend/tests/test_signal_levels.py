@@ -69,7 +69,7 @@ class SignalFreshnessTests(unittest.TestCase):
                  "liquidityUsd": 100000, "volume24h": 100000}
         stale = {"dataState": "DELAYED", "candles": candles(30)}
         with patch.object(crawler, "scan", return_value={"dataState": "LIVE", "tokens": [token]}), patch.object(crawler, "historical_chart", return_value=stale):
-            result = crawler.live_technical_signals(limit=3, timeframe="1h", premium_user="test")
+            result = crawler.live_technical_signals(limit=3, timeframe="1h", min_liquidity_usd=20000, min_volume_24h=20000, premium_user="test")
         self.assertEqual(result["signals"], [])
         self.assertEqual(result["count"], 0)
 
