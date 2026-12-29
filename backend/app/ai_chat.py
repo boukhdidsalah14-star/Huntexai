@@ -228,6 +228,13 @@ def _analyze_token(args, identity):
     return {"data_state": "UNAVAILABLE", "error": "Unsupported chain."}
 
 
+def _trend_subject(args, identity):
+    query = str(args.get("query") or "").strip()[:120]
+    if len(query) < 2:
+        return {"error": "Enter a subject with at least two characters."}
+    return search_trend_subject(query)
+
+
 HANDLERS = {
     "get_market_snapshot": _market,
     "analyze_token": _analyze_token,
