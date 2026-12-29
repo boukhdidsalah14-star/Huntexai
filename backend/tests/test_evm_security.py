@@ -22,6 +22,13 @@ def clean_report():
     }
 
 
+class EvmSecurityRouteTests(unittest.TestCase):
+    def test_multichain_rug_shield_route_is_registered(self):
+        from app.main import app
+        paths = {getattr(route, "path", None) for route in app.routes}
+        self.assertIn("/intelligence/token/{chain}/{address}", paths)
+
+
 class EvmSecurityReportTests(unittest.TestCase):
     def test_complete_clean_provider_evidence_is_not_called_audit_or_guarantee(self):
         report, holders = evm_security.build_report(clean_report())
