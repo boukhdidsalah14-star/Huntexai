@@ -77,19 +77,20 @@ def build_report(data):
     critical, warnings, unverified = [], [], []
     checks = {}
 
-    def flag(field, label, severity="warning", core=None):
+    def flag(field, label, severity="warning", core=None, bad_value="1"):
         value = data.get(field)
         if value not in ("0", "1", 0, 1, True, False):
             checks[field] = {"state": "UNVERIFIED", "value": None}
             if core and core not in unverified:
                 unverified.append(core)
             return
-        enabled = str(value) == "1" or value is True
-        checks[field] = {"state": "FLAGGED" if enabled else "CLEAR", "value": enabled}
-        if enabled:
+        actual = "1" if value is True else "0" if value is False else str(value)
+        flagged = actual == bad_value
+        checks[field] = {"state": "FLAGGED" if flagged else "CLEAR", "value": actual == "1"}
+        if flagged:
             (critical if severity == "critical" else warnings).append(label)
 
-    flag("is_open_source", "Contract source is not verified", "critical")
+    flag("is_open_source", "Contract source is not verified", "critical", bad_value="0")
     if "is_open_source" not in data:
         unverified.append("Contract source")
     flag("is_honeypot", "GoPlus flags this token as a honeypot", "critical", "Sellability")
