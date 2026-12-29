@@ -146,6 +146,17 @@ class ApiSmokeTests(unittest.TestCase):
         picks = _high_priority_trial_signals(payload)
         self.assertEqual([item["symbol"] for item in picks], ["GOOD", "SECOND"])
 
+    def test_trial_recommendations_reject_low_evidence_stale_and_unlevelled_setups(self):
+        base = {"setup":"LONG_SETUP","liquidityUsd":90000,"volume24h":80000,"priceUsd":1.0,"riskFlags":[]}
+        payload = {"signals":[
+            {**base,"symbol":"HIGH","tokenAddress":"high","confidenceScore":78,"dataState":"LIVE","entryPrice":1.0,"stopLossPrice":0.9,"takeProfitPrice":1.2},
+            {**base,"symbol":"LOW","tokenAddress":"low","confidenceScore":64,"dataState":"LIVE","entryPrice":1.0,"stopLossPrice":0.9,"takeProfitPrice":1.2},
+            {**base,"symbol":"STALE","tokenAddress":"stale","confidenceScore":90,"dataState":"DELAYED","entryPrice":1.0,"stopLossPrice":0.9,"takeProfitPrice":1.2},
+            {**base,"symbol":"NOLEVELS","tokenAddress":"no-levels","confidenceScore":90,"dataState":"LIVE","entryPrice":1.0,"stopLossPrice":None,"takeProfitPrice":None},
+        ]}
+        picks = _high_priority_trial_signals(payload)
+        self.assertEqual([item["symbol"] for item in picks], ["HIGH"])
+
     def test_prepared_buy_is_excluded_from_its_own_pending_slot_recheck(self):
         test_engine = create_engine("sqlite://")
         Base.metadata.create_all(test_engine)
