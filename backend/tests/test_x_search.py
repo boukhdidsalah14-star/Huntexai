@@ -2,17 +2,18 @@ import os
 import unittest
 from unittest.mock import patch
 
+from fastapi import HTTPException
+
 from app.crawler import _normalise_x_posts, x_social_search
 
 
 class XSearchTests(unittest.TestCase):
-    def test_missing_authorised_token_returns_explicit_unavailable_state(self):
+    def test_missing_authorised_token_returns_http_error_not_false_live_empty_results(self):
         with patch.dict(os.environ, {"X_BEARER_TOKEN": ""}):
-            result = x_social_search("pepe", 20)
-        self.assertFalse(result["ok"])
-        self.assertEqual(result["dataState"], "UNAVAILABLE")
-        self.assertEqual(result["posts"], [])
-        self.assertIn("X_BEARER_TOKEN", result["sourceErrors"]["x"])
+            with self.assertRaises(HTTPException) as ctx:
+                x_social_search("pepe", 20)
+        self.assertEqual(ctx.exception.status_code, 503)
+        self.assertIn("X_BEARER_TOKEN", ctx.exception.detail)
 
     def test_normalises_official_x_posts_and_author_metrics(self):
         payload = {
