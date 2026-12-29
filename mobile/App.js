@@ -1290,7 +1290,7 @@ async function refreshSpiderWallet(){
    <Text style={s.mutedSmall}>Pool: {String(selectedToken.pool||selectedToken.pairAddress||"Not supplied")}</Text>
    {String(selectedToken.chainId).toLowerCase()==="solana"&&<Pressable onPress={()=>loadSolanaTokenDetails(selectedToken)} style={{marginTop:10,padding:11,borderRadius:9,backgroundColor:"#171030",borderWidth:1,borderColor:"#38bdf8"}}><Text style={{color:"#7dd3fc",fontSize:10,fontWeight:"900",textAlign:"center"}}>LOAD LIVE SOLANA TOKEN DETAILS</Text></Pressable>}
    {!!tokenOnchainStatus&&<Text style={s.scanStatus}>{tokenOnchainStatus}</Text>}
-   <Pressable disabled={dangerScanBusy} onPress={()=>runTokenDangerScan(selectedToken)} style={{marginTop:9,padding:11,borderRadius:9,backgroundColor:"#171030",borderWidth:1,borderColor:"#9d5cff",opacity:dangerScanBusy?0.6:1}}><Text style={{color:"#d9ccff",fontSize:10,fontWeight:"900",textAlign:"center"}}>{dangerScanBusy?"SCANNING…":"RUN TOKEN DANGER + SMART-WALLET SCAN"}</Text></Pressable>
+   <Pressable disabled={dangerScanBusy} onPress={()=>runTokenDangerScan(selectedToken)} style={{marginTop:9,padding:11,borderRadius:9,backgroundColor:"#171030",borderWidth:1,borderColor:"#9d5cff",opacity:dangerScanBusy?0.6:1}}><Text style={{color:"#d9ccff",fontSize:10,fontWeight:"900",textAlign:"center"}}>{dangerScanBusy?"SCANNING…":"RUN RUG SHIELD · "+String(selectedToken.chainId||"").toUpperCase()}</Text></Pressable>
    <Text style={s.scanStatus}>{dangerScanStatus}</Text>
    {dangerScan&&dangerScan.token?.tokenAddress===selectedToken.tokenAddress&&<View style={{marginTop:9,padding:10,borderRadius:9,backgroundColor:"#0e0a1c",borderWidth:1,borderColor:"#7a70a8"}}>
     <Text style={s.section}>TOKEN DANGER REPORT · {dangerScan.danger?.level||"UNKNOWN"}</Text>
