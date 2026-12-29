@@ -52,5 +52,7 @@ jobs:
         run: npm run check:trial-reminders
       - name: Verify multi-chain Rug Shield wiring
         run: npm run check:rug-shield
+      - name: Verify signal history levels and evidence persistence
+        run: npm run check:signal-history
       - name: Validate Expo configuration
         run: npx expo config --type public
