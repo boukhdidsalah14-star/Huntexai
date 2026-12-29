@@ -24,8 +24,9 @@ def clean_report():
 
 class EvmSecurityRouteTests(unittest.TestCase):
     def test_multichain_rug_shield_route_is_registered(self):
+        from fastapi.routing import iter_route_contexts
         from app.main import app
-        paths = {getattr(route, "path", None) for route in app.routes}
+        paths = {getattr(route, "path", None) for route in iter_route_contexts(app.routes)}
         self.assertIn("/intelligence/token/{chain}/{address}", paths)
 
 
