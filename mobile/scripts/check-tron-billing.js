@@ -8,4 +8,8 @@ assert(app.includes("USDT ON TRON (TRC-20)")&&app.includes("TRON transaction has
 assert(tron.includes('os.getenv("TRON_PAYMENT_ADDRESS", "").strip()'),"merchant receiver must be explicitly configured");
 assert(!tron.includes("DEFAULT_RECEIVER"),"production must not fall back to a hardcoded merchant wallet");
 assert(routes.includes("TRON (TRC-20)")&&routes.includes("exactly"),"backend invoice must identify exact TRC-20 payment instructions");
-console.log("USDT TRC-20 billing wiring and closed-by-default guard OK");
+
+assert(app.includes("exact USDT transfer on TRON (TRC-20)"),"account access copy must describe the actual USDT TRC-20 payment rail");
+assert(app.includes("one-time USDT invoices on TRON (TRC-20)"),"account copy must not describe legacy Solana USDC billing");
+assert(!app.includes("finalized USDC payment on Solana")&&!app.includes("one-time USDC invoices on Solana"),"stale Solana USDC subscription copy must not remain");
+console.log("USDT TRC-20 billing wiring, account copy and closed-by-default guard OK");
