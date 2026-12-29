@@ -1,0 +1,12 @@
+const assert=require("assert");
+const fs=require("fs"),path=require("path");
+const app=fs.readFileSync(path.join(__dirname,"..","App.js"),"utf8");
+const backend=path.join(__dirname,"..","..","backend","app","main.py");
+const api=fs.readFileSync(backend,"utf8");
+assert(app.includes("/me/signals/history"),"mobile must sync saved signal history");
+assert(app.includes("item.entry_price")&&app.includes("item.stop_loss_price")&&app.includes("item.take_profit_price"),"history cards must display persisted entry, stop and target levels");
+assert(app.includes("item.confidence_score")&&app.includes("item.risk_flags"),"history cards must display evidence score and risk flags");
+assert(api.includes("entry_price=mapped_column")&&api.includes("stop_loss_price=mapped_column")&&api.includes("take_profit_price=mapped_column"),"backend history model must persist all signal levels");
+assert(api.includes('"risk_flags_json":"TEXT"')&&api.includes('"confidence_score":"INTEGER"'),"additive history migration must preserve evidence metadata");
+assert(api.includes('def _signal_history_snapshot(item):'),"history writes must validate and bound signal metadata");
+console.log("Signal history levels and evidence persistence OK");
