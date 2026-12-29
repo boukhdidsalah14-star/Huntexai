@@ -14,7 +14,7 @@ from app import push as pushmod
 from app import trading_routes as tr
 from app import web_search
 from app import trend_memecoin
-from app.main import AuditLog, EmergencyStop, TrialSignalDelivery, User, _audit, current_user, engine, entitlement, my_trade_history
+from app.main import AuditLog, EmergencyStop, TrialSignalDelivery, User, _audit, current_user, engine, entitlement, my_signal_history, my_trade_history
 from app.wallet import evm_wallet, solana_wallet
 
 router = APIRouter(tags=["assistant"])
@@ -118,7 +118,7 @@ def command(payload: dict = Body(...), identity: dict = Depends(current_user)):
             out.update(ai.brief_wallet(data))
         elif intent == "signals":
             if ent["premium_access"]:
-                data = m.my_signal_history(20, identity)
+                data = my_signal_history(20, identity)
                 records = list(data.get("items") or [])
                 plan = "premium"
             else:
