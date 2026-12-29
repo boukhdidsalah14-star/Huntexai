@@ -184,9 +184,14 @@ def resolve(cache, key, providers, clock=time.time):
 
 
 def sort_movers(rows, direction="gain", min_liquidity=5000):
-    """Gainers/losers from real 24h change. Rows without change data or thin liquidity are excluded, not guessed."""
-    ok = [r for r in rows if r.get("change24h") is not None and (r.get("liquidityUsd") or 0) >= min_liquidity]
-    return sorted(ok, key=lambda r: r["change24h"], reverse=(direction == "gain"))
+    """Gainers/losers from real 24h change. Coerce provider strings safely; unknown values are excluded."""
+    ok = []
+    for row in rows:
+        change = _num(row.get("change24h"))
+        liquidity = _num(row.get("liquidityUsd"))
+        if change is not None and liquidity is not None and liquidity >= min_liquidity:
+            ok.append(row)
+    return sorted(ok, key=lambda row: _num(row.get("change24h")), reverse=(direction == "gain"))
 
 
 def dedupe(rows):
