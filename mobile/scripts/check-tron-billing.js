@@ -1,0 +1,11 @@
+const assert=require("assert");
+const fs=require("fs"),path=require("path");
+const app=fs.readFileSync(path.join(__dirname,"..","App.js"),"utf8");
+const tron=fs.readFileSync(path.join(__dirname,"..","..","backend","app","tron.py"),"utf8");
+const routes=fs.readFileSync(path.join(__dirname,"..","..","backend","app","tron_routes.py"),"utf8");
+assert(app.includes("/billing/tron/plan")&&app.includes("/billing/tron/invoice")&&app.includes("/billing/tron/submit"),"mobile subscription UI must use the USDT TRC-20 endpoints");
+assert(app.includes("USDT ON TRON (TRC-20)")&&app.includes("TRON transaction hash"),"mobile must clearly identify the payment asset and network");
+assert(tron.includes('os.getenv("TRON_PAYMENT_ADDRESS", "").strip()'),"merchant receiver must be explicitly configured");
+assert(!tron.includes("DEFAULT_RECEIVER"),"production must not fall back to a hardcoded merchant wallet");
+assert(routes.includes("TRON (TRC-20)")&&routes.includes("exactly"),"backend invoice must identify exact TRC-20 payment instructions");
+console.log("USDT TRC-20 billing wiring and closed-by-default guard OK");
