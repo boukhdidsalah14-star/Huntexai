@@ -261,10 +261,7 @@ def x_social_search(q: str = Query(..., min_length=2, max_length=120),
     """Official X recent search. No scraping or access-control bypass; requires an authorised bearer token."""
     token = os.getenv("X_BEARER_TOKEN", "").strip()
     if not token:
-        return {"ok": False, "provider": "X API v2", "dataState": "UNAVAILABLE",
-                "query": q.strip(), "count": 0, "posts": [],
-                "sourceErrors": {"x": "X_BEARER_TOKEN is not configured"},
-                "notice": "Official X search is unavailable until an authorised X API bearer token is configured. No posts are fabricated."}
+        raise HTTPException(503, "Official X search is unavailable: configure an authorised X_BEARER_TOKEN. No posts are fabricated.")
     params = urlencode({"query": q.strip(), "max_results": max(10, min(100, limit)),
                         "tweet.fields": "created_at,lang,public_metrics,author_id",
                         "expansions": "author_id", "user.fields": "name,username,profile_image_url"})
@@ -275,16 +272,15 @@ def x_social_search(q: str = Query(..., min_length=2, max_length=120),
         with urlopen(request, timeout=12) as response:
             payload = json.loads(response.read(2_000_000).decode("utf-8"))
     except HTTPError as exc:
-        state = "RATE_LIMITED" if exc.code == 429 else "AUTH_ERROR" if exc.code in (401, 403) else "UNAVAILABLE"
-        return {"ok": False, "provider": "X API v2", "dataState": state, "query": q.strip(),
-                "count": 0, "posts": [], "sourceErrors": {"x": "X API returned HTTP " + str(exc.code)},
-                "notice": "X search could not be completed. Check authorised API access, plan limits and quota."}
+        if exc.code == 429:
+            raise HTTPException(429, "X search rate limit reached. Wait before trying again.")
+        if exc.code in (401, 403):
+            raise HTTPException(503, "X API rejected the bearer token or its access tier does not include recent search.")
+        raise HTTPException(502, "X API returned HTTP " + str(exc.code) + ".")
     except Exception as exc:
-        return {"ok": False, "provider": "X API v2", "dataState": "UNAVAILABLE", "query": q.strip(),
-                "count": 0, "posts": [], "sourceErrors": {"x": type(exc).__name__},
-                "notice": "X search is temporarily unavailable. No posts are fabricated."}
+        raise HTTPException(502, "X search is temporarily unavailable (" + type(exc).__name__ + ").")
     posts = _normalise_x_posts(payload, limit)
-    return {"ok": True, "provider": "X API v2", "dataState": "LIVE" if posts else "UNAVAILABLE",
+    return {"ok": True, "provider": "X API v2", "dataState": "LIVE",
             "query": q.strip(), "count": len(posts), "posts": posts,
             "sourceErrors": {}, "scannedAt": datetime.now(timezone.utc).isoformat(),
             "notice": "Official X recent-search results. Coverage and recency depend on the authorised X API plan and query."}
