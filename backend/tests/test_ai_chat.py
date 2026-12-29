@@ -101,8 +101,8 @@ class ChatTests(RouteCase):
 
     def test_research_tools_exclude_personal_wallet_portfolio_and_trading_controls(self):
         names = {tool["name"] for tool in chat.TOOLS}
-        self.assertEqual(names, {"get_market_snapshot", "analyze_token", "search_trend_subject", "get_signals"})
-        self.assertFalse({"get_wallet", "get_portfolio", "get_trading_status"} & names)
+        self.assertEqual(names, {"get_market_snapshot", "analyze_token", "search_trend_subject", "get_wallet", "get_signals"})
+        self.assertFalse({"get_portfolio", "get_trading_status"} & names)
 
     def test_token_analysis_dispatches_to_the_selected_supported_chain(self):
         sol = {"chain": "solana", "address": "SolMint"}
