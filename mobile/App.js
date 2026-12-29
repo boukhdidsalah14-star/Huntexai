@@ -227,9 +227,9 @@ function AlertLevels({authToken,paid,trade}){
  </View>;
 }
 
-// USDC subscription checkout using the backend's finalized Solana Pay invoice verification.
+// USDT TRC-20 subscription checkout. The backend verifies the exact TRON transfer before granting premium.
 function SubscriptionControls({authToken,paid}){
- const [plan,setPlan]=useState(null),[subscription,setSubscription]=useState(null),[history,setHistory]=useState([]),[invoice,setInvoice]=useState(null),[busy,setBusy]=useState(false),[status,setStatus]=useState("");
+ const [plan,setPlan]=useState(null),[subscription,setSubscription]=useState(null),[history,setHistory]=useState([]),[invoice,setInvoice]=useState(null),[txHash,setTxHash]=useState(""),[busy,setBusy]=useState(false),[status,setStatus]=useState("");
  async function call(path,method="GET",body){
   const response=await fetch(API+path,{method,headers:{Authorization:"Bearer "+authToken,Accept:"application/json","Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});
   const data=await response.json().catch(()=>({}));
@@ -238,49 +238,59 @@ function SubscriptionControls({authToken,paid}){
  }
  async function refresh(){
   if(!authToken)return;
-  const results=await Promise.allSettled([call("/billing/plan"),call("/billing/subscription"),call("/billing/history")]);
+  const results=await Promise.allSettled([call("/billing/tron/plan"),call("/billing/subscription"),call("/billing/history")]);
   if(results[0].status==="fulfilled")setPlan(results[0].value);
   if(results[1].status==="fulfilled")setSubscription(results[1].value);
   if(results[2].status==="fulfilled")setHistory(results[2].value.items||[]);
   const failed=results.find(x=>x.status==="rejected");
   if(failed)setStatus(String(failed.reason?.message||"Could not load billing status."));
  }
- useEffect(()=>{setPlan(null);setSubscription(null);setHistory([]);setInvoice(null);setStatus("");refresh();},[authToken]);
+ useEffect(()=>{setPlan(null);setSubscription(null);setHistory([]);setInvoice(null);setTxHash("");setStatus("");refresh();},[authToken]);
  async function createInvoice(){
-  setBusy(true);setStatus("Creating a USDC invoice…");
-  try{const value=await call("/billing/invoice","POST",{});setInvoice(value);setStatus("Invoice ready. Pay the exact USDC amount on Solana, including the reference.");}
+  setBusy(true);setStatus("Creating a USDT TRC-20 invoice…");
+  try{const value=await call("/billing/tron/invoice","POST",{});setInvoice(value);setTxHash("");setStatus("Invoice ready. Send the exact USDT amount on TRON (TRC-20) only.");}
   catch(error){setStatus(String(error.message));}
   finally{setBusy(false);}
  }
- async function openWallet(){
+ async function sharePaymentDetails(){
   if(!invoice)return;
-  try{await Linking.openURL(invoice.payment_url);setStatus("Wallet opened. Complete the payment there, then return here and verify it.");}
-  catch(error){try{await Share.share({message:"HUNTX Premium · "+invoice.amount+" USDC\nPay to: "+invoice.pay_to+"\nReference: "+invoice.reference+"\nSolana Pay: "+invoice.payment_url});}catch(_e){}setStatus("If no wallet opened, use the invoice details shared above in a Solana Pay-compatible wallet.");}
+  const message="HUNTX Premium · "+invoice.amount+" USDT\nNetwork: TRON (TRC-20)\nRecipient: "+invoice.pay_to+"\nUSDT contract: "+invoice.token_contract+"\nReference: "+invoice.reference+"\nExpires: "+invoice.expires_at+"\n"+invoice.instructions+"\nNever send USDT on ERC-20, BEP-20 or another network.";
+  try{await Share.share({message});setStatus("Payment details shared. Complete the transfer on TRON (TRC-20), then paste its transaction hash below.");}
+  catch(error){setStatus(String(error.message||"Could not open the share sheet. Use the selectable invoice details above."));}
  }
  async function verifyPayment(){
   if(!invoice)return;
-  setBusy(true);setStatus("Checking finalized Solana payment…");
-  try{const result=await call("/billing/verify","POST",{reference:invoice.reference});setStatus(result.status==="PAID"?"Payment verified. Premium access is active.":(result.message||"Payment is not finalized yet. Try again shortly."));if(result.status==="PAID"){setInvoice(null);await refresh();}}
-  catch(error){setStatus(String(error.message));}
+  if(!/^[0-9a-fA-F]{64}$/.test(txHash.trim().replace(/^0x/i,""))){setStatus("Enter the 64-character TRON transaction hash.");return;}
+  setBusy(true);setStatus("VERIFYING FINALIZED TRON TRANSFER…");
+  try{
+   const result=await call("/billing/tron/submit","POST",{reference:invoice.reference,tx_hash:txHash.trim()});
+   setStatus(result.status==="PAID"?"USDT payment verified. Premium access is active.":(result.message||"Payment has not been verified. Check the transaction and try again."));
+   if(result.status==="PAID"){setInvoice(null);setTxHash("");await refresh();}
+  }catch(error){setStatus(String(error.message));}
   finally{setBusy(false);}
  }
  if(!authToken)return null;
  return <View style={[s.statusPanel,{marginTop:12}]}>
-  <Text style={s.statusEyebrow}>HUNTX PREMIUM · USDC ON SOLANA</Text>
+  <Text style={s.statusEyebrow}>HUNTX PREMIUM · USDT ON TRON (TRC-20)</Text>
   <Text style={s.statusTitle}>{subscription?.active?"PREMIUM ACTIVE · "+Number(subscription.days_left||0).toFixed(1)+" DAYS LEFT":plan?.configured===false?"PAYMENTS NOT CONFIGURED":"SUBSCRIPTION CHECKOUT"}</Text>
-  <Text style={s.mutedSmall}>{plan?.configured?("Plan: "+plan.amount+" USDC for "+plan.days+" days. One-time payment; no automatic charges."):plan?.message||"Checking the configured subscription plan…"}</Text>
-  {subscription?.active&&<Text style={s.mutedSmall}>Access until {subscription.paid_until?new Date(subscription.paid_until).toLocaleString(): "the recorded expiry"}.</Text>}
+  <Text style={s.mutedSmall}>{plan?.configured?("Plan: "+plan.price+" USDT for "+plan.days+" days · "+plan.network+". One-time payment; no automatic charges."):plan?.message||"Checking the configured USDT TRC-20 subscription plan…"}</Text>
+  {subscription?.active&&<Text style={s.mutedSmall}>Access until {subscription.paid_until?new Date(subscription.paid_until).toLocaleString():"the recorded expiry"}.</Text>}
   {invoice?<View style={{marginTop:10,padding:10,borderRadius:9,borderWidth:1,borderColor:"#7a70a8",backgroundColor:"#0e0a1c"}}>
-   <Text style={s.feature}>INVOICE · {invoice.amount} USDC</Text>
+   <Text style={s.feature}>INVOICE · {invoice.amount} USDT</Text>
+   <Text style={s.mutedSmall}>Network: TRON (TRC-20) only</Text>
    <Text selectable style={s.mutedSmall}>Recipient: {invoice.pay_to}</Text>
+   <Text selectable style={s.mutedSmall}>USDT contract: {invoice.token_contract}</Text>
    <Text selectable style={s.mutedSmall}>Reference: {invoice.reference}</Text>
-   <Text style={s.mutedSmall}>Send exactly the invoice amount using Solana Pay and include the reference. Premium is activated only after finalized on-chain verification.</Text>
-   <Pressable disabled={busy} style={[s.button,{marginTop:8}]} onPress={openWallet}><Text style={s.btnText}>OPEN WALLET PAYMENT</Text></Pressable>
-   <Pressable disabled={busy} style={[s.button,{marginTop:6,backgroundColor:"#171030"}]} onPress={verifyPayment}><Text style={[s.btnText,{color:"#7dd3fc"}]}>{busy?"CHECKING…":"I PAID · VERIFY PAYMENT"}</Text></Pressable>
-  </View>:<Pressable disabled={busy||plan?.configured!==true} style={[s.button,{marginTop:10,opacity:busy||plan?.configured!==true?0.45:1}]} onPress={createInvoice}><Text style={s.btnText}>{busy?"PLEASE WAIT…":subscription?.active?"CREATE RENEWAL INVOICE":"GET PREMIUM · CREATE INVOICE"}</Text></Pressable>}
+   <Text style={s.mutedSmall}>Expires: {invoice.expires_at}</Text>
+   <Text style={s.mutedSmall}>{invoice.instructions}</Text>
+   <Text style={{color:"#ffb36b",fontSize:10,fontWeight:"800",marginTop:6}}>Do not use ERC-20, BEP-20, Solana or another network. HUNTX verifies only the exact TRC-20 transfer.</Text>
+   <Pressable disabled={busy} style={[s.button,{marginTop:8}]} onPress={sharePaymentDetails}><Text style={s.btnText}>SHARE PAYMENT DETAILS</Text></Pressable>
+   <TextInput value={txHash} onChangeText={setTxHash} autoCapitalize="none" autoCorrect={false} placeholder="Paste TRON transaction hash (64 characters)" placeholderTextColor="#7a70a8" style={[s.input,{marginTop:10}]}/>
+   <Pressable disabled={busy||!txHash.trim()} style={[s.button,{marginTop:6,backgroundColor:"#171030",opacity:busy||!txHash.trim()?0.5:1}]} onPress={verifyPayment}><Text style={[s.btnText,{color:"#7dd3fc"}]}>{busy?"VERIFYING…":"I PAID · VERIFY TRON HASH"}</Text></Pressable>
+  </View>:<Pressable disabled={busy||plan?.configured!==true} style={[s.button,{marginTop:10,opacity:busy||plan?.configured!==true?0.45:1}]} onPress={createInvoice}><Text style={s.btnText}>{busy?"PLEASE WAIT…":subscription?.active?"CREATE RENEWAL INVOICE":"GET PREMIUM · CREATE USDT INVOICE"}</Text></Pressable>}
   <Pressable disabled={busy} onPress={refresh} style={{alignSelf:"flex-start",paddingVertical:9}}><Text style={{color:"#7dd3fc",fontSize:10,fontWeight:"900"}}>REFRESH BILLING STATUS</Text></Pressable>
   <Text style={s.scanStatus}>{status}</Text>
-  {!!history.length&&<View style={{marginTop:8}}><Text style={s.statusEyebrow}>PAYMENT HISTORY</Text>{history.slice(0,5).map((item,i)=><View key={item.reference||i} style={{paddingVertical:6,borderTopWidth:1,borderTopColor:"#2e2054"}}><Text style={s.feature}>{item.amount} USDC · {item.status}</Text><Text selectable style={s.mutedSmall}>{item.reference}</Text></View>)}</View>}
+  {!!history.length&&<View style={{marginTop:8}}><Text style={s.statusEyebrow}>PAYMENT HISTORY</Text>{history.slice(0,5).map((item,i)=><View key={item.reference||i} style={{paddingVertical:6,borderTopWidth:1,borderTopColor:"#2e2054"}}><Text style={s.feature}>{item.amount} {item.currency||"USDT"} · {item.status}</Text><Text style={s.mutedSmall}>{item.network||"Payment network"} · {item.reference}</Text></View>)}</View>}
   <Text style={s.mutedSmall}>Never send a seed phrase or private key. HUNTX does not charge automatically. Do not pay an invoice twice; verify its status first.</Text>
  </View>;
 }
