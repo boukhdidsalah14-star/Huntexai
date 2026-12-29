@@ -992,10 +992,25 @@ def save_signal_history(payload:dict=Body(...), identity:dict=Depends(current_us
     if not isinstance(items,list) or len(items)>50: raise HTTPException(400,"Send at most 50 signal records.")
     saved=0
     new_signals=[]
+    daily_limit=20
     with Session(engine) as db:
         user=db.get(User,identity["id"])
         if not user or not entitlement(user)["premium_access"]: raise HTTPException(403,"Saving signal history requires an active premium subscription.")
+        # Count against the user's saved local timezone when available; otherwise use UTC.
+        now=datetime.now(timezone.utc)
+        pref=db.get(TrialSignalPreference,identity["id"])
+        try:
+            local_now=now.astimezone(ZoneInfo(pref.timezone_name)) if pref else now
+        except (ZoneInfoNotFoundError,ValueError):
+            local_now=now
+        local_start=local_now.replace(hour=0,minute=0,second=0,microsecond=0)
+        day_start=local_start.astimezone(timezone.utc)
+        daily_count=db.query(SignalHistory).filter(
+            SignalHistory.user_id==identity["id"], SignalHistory.created_at>=day_start
+        ).count()
+        remaining=max(0,daily_limit-daily_count)
         for item in items:
+            if saved>=remaining: break
             if not isinstance(item,dict): continue
             signal_id=str(item.get("id") or "")
             setup=str(item.get("setup") or "")
@@ -1026,7 +1041,7 @@ def save_signal_history(payload:dict=Body(...), identity:dict=Depends(current_us
     notifications={"attempted":sum(int(x.get("attempted") or 0) for x in notification_results),
                    "accepted":sum(int(x.get("accepted") or 0) for x in notification_results),
                    "errors":[e for x in notification_results for e in (x.get("errors") or [])][:10]}
-    return {"ok":True,"saved":saved,"notifications":notifications}
+    return {"ok":True,"saved":saved,"daily_limit":daily_limit,"notifications":notifications}
 
 @app.get("/me/trades")
 def my_trade_history(limit:int=100, identity:dict=Depends(current_user)):

@@ -85,19 +85,34 @@ class ChatTests(RouteCase):
         with mock.patch.dict(os.environ, {"OPENAI_MODEL": "a", "OPENAI_MODEL_OVERLORD": "b"}):
             self.assertEqual((chat.model_for("JARVIS"), chat.model_for("OVERLORD")), ("a", "b"))
 
-    def test_tool_result_goes_back_to_the_model_for_this_user_only(self):
-        with self.script(call("get_portfolio", {}), reply("Empty portfolio")):
-            out = self.send("what do I hold")
-        self.assertIn(("tool", {"name": "get_portfolio"}), out)
+    def test_signal_history_tool_returns_only_this_users_recommendations(self):
+        with self.script(call("get_signals", {}), reply("No signal history yet")):
+            out = self.send("show my HUNTX signals")
+        self.assertIn(("tool", {"name": "get_signals"}), out)
         result = self.sent[1]["input"][-1]
         self.assertEqual(result["type"], "function_call_output")
-        self.assertEqual(json.loads(result["output"])["count"], 0)
+        self.assertEqual(json.loads(result["output"])["plan"], "trial")
 
     def test_no_tool_can_trade_or_change_settings(self):
         names = {t["name"] for t in chat.TOOLS}
         self.assertEqual(names, set(chat.HANDLERS))
         self.assertTrue(all(n.startswith(("get_", "analyze_", "search_")) for n in names))
         self.assertIn("error", json.loads(chat.run_tool("execute_trade", "{}", self.uid)))
+
+    def test_research_tools_exclude_personal_wallet_portfolio_and_trading_controls(self):
+        names = {tool["name"] for tool in chat.TOOLS}
+        self.assertEqual(names, {"get_market_snapshot", "analyze_token", "search_trend_subject", "get_wallet", "get_signals"})
+        self.assertFalse({"get_portfolio", "get_trading_status"} & names)
+
+    def test_token_analysis_dispatches_to_the_selected_supported_chain(self):
+        sol = {"chain": "solana", "address": "SolMint"}
+        eth = {"chain": "ethereum", "address": "0x" + "a" * 40}
+        with mock.patch.object(chat.ext, "token_intelligence", return_value={"chain": "solana"}) as sol_check:
+            self.assertEqual(json.loads(chat.run_tool("analyze_token", json.dumps(sol), self.uid))["chain"], "solana")
+        sol_check.assert_called_once_with("SolMint", "CONFIRMED_OPPORTUNITY", self.uid)
+        with mock.patch.object(chat.ext, "evm_token_intelligence", return_value={"chain": "ethereum"}) as evm_check:
+            self.assertEqual(json.loads(chat.run_tool("analyze_token", json.dumps(eth), self.uid))["chain"], "ethereum")
+        evm_check.assert_called_once_with("ethereum", eth["address"], self.uid)
 
     def test_trend_subject_tool_calls_the_public_crawler(self):
         report = {"query": "viral frog", "dataState": "LIVE", "resultCount": 4}

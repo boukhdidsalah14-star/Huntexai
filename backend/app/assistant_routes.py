@@ -14,7 +14,7 @@ from app import push as pushmod
 from app import trading_routes as tr
 from app import web_search
 from app import trend_memecoin
-from app.main import AuditLog, EmergencyStop, User, _audit, current_user, engine, entitlement, my_trade_history
+from app.main import AuditLog, EmergencyStop, TrialSignalDelivery, User, _audit, current_user, engine, entitlement, my_signal_history, my_trade_history
 from app.wallet import evm_wallet, solana_wallet
 
 router = APIRouter(tags=["assistant"])
@@ -42,6 +42,9 @@ def _market_snapshot(category, uid):
     if category == "gainers":
         items = [x for x in items if x.get("change24h") is not None and _metric(x, "change24h") > 0 and _metric(x, "liquidityUsd") >= 5000]
         items.sort(key=lambda x: _metric(x, "change24h"), reverse=True)
+    elif category == "losers":
+        items = [x for x in items if x.get("change24h") is not None and _metric(x, "change24h") < 0 and _metric(x, "liquidityUsd") >= 5000]
+        items.sort(key=lambda x: _metric(x, "change24h"))
     elif category == "new":
         items = [x for x in items if x.get("isNew") is True or (x.get("ageMinutes") is not None and _metric(x, "ageMinutes") <= 1440)]
         items.sort(key=lambda x: _metric(x, "ageMinutes"))
@@ -93,7 +96,7 @@ def command(payload: dict = Body(...), identity: dict = Depends(current_user)):
         if intent == "empty":
             out["speech"] = "I did not catch a command."
         elif intent == "unknown":
-            out["speech"] = "I can scan the market, find new launches, analyze a token address, check a wallet address, or show your positions."
+            out["speech"] = "I can scan the market, find new launches, analyze a token, research a trend, search the web, or show your signal history."
         elif intent == "refuse_trade":
             out["speech"] = "I cannot place trades from voice or chat. Open the Auto Trader or paper trading screen and confirm there."
             out["requires_confirmation"] = True
@@ -113,6 +116,30 @@ def command(payload: dict = Body(...), identity: dict = Depends(current_user)):
             data = solana_wallet(parsed["address"])
             out["findings"] = data
             out.update(ai.brief_wallet(data))
+        elif intent == "signals":
+            if ent["premium_access"]:
+                data = my_signal_history(20, identity)
+                records = list(data.get("items") or [])
+                plan = "premium"
+            else:
+                with Session(engine) as db:
+                    rows = db.query(TrialSignalDelivery).filter_by(user_id=uid).order_by(TrialSignalDelivery.id.desc()).limit(10).all()
+                records = [{"slot": row.slot, "date": row.local_date, "signal": json.loads(row.signal_json)} for row in rows]
+                plan = "trial"
+            out["findings"] = {"plan": plan, "items": records}
+            if not records:
+                out["speech"] = "No qualifying HUNTX signals have been recorded for your account yet. Signals are only saved when live market evidence meets the screening rules."
+            else:
+                summaries = []
+                for record in records[:5]:
+                    signal = record.get("signal") if isinstance(record.get("signal"), dict) else record
+                    symbol = signal.get("symbol") or signal.get("name") or "Unknown token"
+                    chain = signal.get("chainId") or signal.get("chain_id") or "chain unverified"
+                    setup = str(signal.get("setup") or "signal").replace("_", " ").lower()
+                    summaries.append(f"{symbol} ({chain}): {setup}")
+                out["speech"] = "Recent HUNTX signals: " + "; ".join(summaries) + ". These are evidence-based observations, not profit guarantees."
+            out["sources"] = [{"category": "signals", "state": "CACHED" if records else "UNAVAILABLE",
+                               "source": "HUNTX saved signal history", "fetched_at": None}]
         elif intent == "trend_search":
             data = trend_memecoin.search_trend_subject(parsed["query"])
             out["findings"] = data

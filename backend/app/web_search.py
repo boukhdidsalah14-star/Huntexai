@@ -1,7 +1,6 @@
 """Web search mode of the spider crawler. Real results only, each with its source link.
 
-Full web coverage needs BRAVE_SEARCH_API_KEY or SEARXNG_URL. Without one, keyless public APIs give
-limited coverage (encyclopedia and tech-news results), and the response says so.
+Full web coverage needs BRAVE_SEARCH_API_KEY or SEARXNG_URL. Without one, keyless public APIs give limited coverage (news RSS, encyclopedia and tech-news results), and the response says so.
 """
 import html
 import json
@@ -9,6 +8,7 @@ import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote, urlencode
+import xml.etree.ElementTree as ET
 from urllib.request import Request, urlopen
 
 from fastapi import APIRouter, Query
@@ -41,6 +41,22 @@ def searxng(q):
     return [_row(x.get("title"), x.get("url"), x.get("content"), "SearXNG") for x in data.get("results") or []]
 
 
+def google_news(q):
+    """Keyless public news search via Google News RSS; this is news coverage, not full-web indexing."""
+    url = "https://news.google.com/rss/search?" + urlencode({"q": q, "hl": "en-US", "gl": "US", "ceid": "US:en"})
+    request = Request(url, headers={"Accept": "application/rss+xml, application/xml", "User-Agent": "HUNTX-AI/1.0"})
+    with urlopen(request, timeout=10) as response:
+        root = ET.fromstring(response.read(1_500_000))
+    rows = []
+    for item in root.findall(".//item")[:12]:
+        source = item.findtext("source") or "Google News RSS"
+        row = _row(item.findtext("title"), item.findtext("link"),
+                   item.findtext("description") or item.findtext("pubDate"), "Google News RSS · " + _clean(source))
+        if row["url"].startswith(("https://", "http://")):
+            rows.append(row)
+    return rows
+
+
 def wikipedia(q):
     data = _get("https://en.wikipedia.org/w/api.php?" + urlencode({"action": "query", "list": "search", "format": "json", "srsearch": q, "srlimit": 8}))
     return [_row(x.get("title"), "https://en.wikipedia.org/wiki/" + quote(str(x.get("title")).replace(" ", "_")), x.get("snippet"), "Wikipedia")
@@ -55,7 +71,9 @@ def hackernews(q):
 
 def _providers():
     configured = [fn for env, fn in (("BRAVE_SEARCH_API_KEY", brave), ("SEARXNG_URL", searxng)) if os.getenv(env, "").strip()]
-    return (configured, "WEB") if configured else ([wikipedia, hackernews], "LIMITED_KEYLESS")
+    free_sources = [google_news, wikipedia, hackernews]
+    # Keep free sources as fallbacks even when a configured search provider is down.
+    return (configured + free_sources, "WEB") if configured else (free_sources, "LIMITED_KEYLESS")
 
 
 @router.get("/crawler/web")
@@ -72,7 +90,10 @@ def web_search(q: str = Query(..., min_length=2, max_length=200), limit: int = Q
                     results.append(row)
         except Exception as exc:
             errors[name] = type(exc).__name__
-    notice = ("Results from public web search." if coverage == "WEB" else
-              "Limited coverage: only Wikipedia and Hacker News. Full web search needs a search provider configured on the server.")
-    return {"ok": len(errors) < len(providers), "query": q.strip(), "coverage": coverage, "count": len(results[:limit]),
+    configured_names = {"brave", "searxng"}
+    configured_success = any(name in configured_names and name not in errors for name, _ in jobs)
+    effective_coverage = "WEB" if coverage == "WEB" and configured_success else "LIMITED_KEYLESS"
+    notice = ("Results include a configured web-search provider plus public feeds." if effective_coverage == "WEB" else
+              "Limited coverage: Google News RSS, Wikipedia and Hacker News only. Full web search needs a working search provider configured on the server.")
+    return {"ok": len(errors) < len(providers), "query": q.strip(), "coverage": effective_coverage, "count": len(results[:limit]),
             "results": results[:limit], "sourceErrors": errors, "notice": notice}

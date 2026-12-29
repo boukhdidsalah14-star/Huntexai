@@ -45,16 +45,24 @@ def _num(v):
         return None
 
 
+SUPPORTED_DEX_CHAINS = {"solana", "ethereum", "bsc"}
+DEX_CHAIN_ALIASES = {"eth": "ethereum", "bnb": "bsc", "binance-smart-chain": "bsc"}
+
+
 def normalise_dexscreener_pair(pair):
-    """Map a DexScreener pair to HUNTX's token shape. Missing fields stay None; nothing is invented."""
-    if not isinstance(pair, dict) or pair.get("chainId") != "solana":
+    """Map supported-chain DexScreener pairs to HUNTX's token shape without inventing fields."""
+    if not isinstance(pair, dict):
+        return None
+    chain = str(pair.get("chainId") or "").strip().lower()
+    chain = DEX_CHAIN_ALIASES.get(chain, chain)
+    if chain not in SUPPORTED_DEX_CHAINS:
         return None
     base = pair.get("baseToken") or {}
     if not base.get("address") or not pair.get("pairAddress"):
         return None
     created = _num(pair.get("pairCreatedAt"))
     return {
-        "chainId": "solana", "tokenAddress": base["address"], "symbol": base.get("symbol"), "name": base.get("name"),
+        "chainId": chain, "tokenAddress": base["address"], "symbol": base.get("symbol"), "name": base.get("name"),
         "pairAddress": pair["pairAddress"], "pool": pair["pairAddress"], "dex": pair.get("dexId"),
         "priceUsd": _num(pair.get("priceUsd")), "liquidityUsd": _num((pair.get("liquidity") or {}).get("usd")),
         "volume24h": _num((pair.get("volume") or {}).get("h24")), "marketCap": _num(pair.get("marketCap") or pair.get("fdv")),
@@ -93,13 +101,23 @@ class DexScreenerProvider:
 
     def new_launches(self):
         profiles = self.fetch("https://api.dexscreener.com/token-profiles/latest/v1")
-        addrs = [p["tokenAddress"] for p in profiles if isinstance(p, dict) and p.get("chainId") == "solana" and p.get("tokenAddress")][:30]
-        if not addrs:
-            return []
-        data = self.fetch("https://api.dexscreener.com/tokens/v1/solana/" + ",".join(addrs))
-        pairs = data if isinstance(data, list) else (data.get("pairs") or [])
-        rows = [normalise_dexscreener_pair(p) for p in pairs]
-        return sorted([r for r in rows if r], key=lambda r: r["createdAt"] or 0, reverse=True)
+        by_chain = {}
+        for profile in profiles if isinstance(profiles, list) else []:
+            if not isinstance(profile, dict) or not profile.get("tokenAddress"):
+                continue
+            chain = DEX_CHAIN_ALIASES.get(str(profile.get("chainId") or "").lower(), str(profile.get("chainId") or "").lower())
+            if chain in SUPPORTED_DEX_CHAINS:
+                by_chain.setdefault(chain, [])
+                if profile["tokenAddress"] not in by_chain[chain] and len(by_chain[chain]) < 30:
+                    by_chain[chain].append(profile["tokenAddress"])
+        rows = []
+        for chain, addresses in by_chain.items():
+            if not addresses:
+                continue
+            data = self.fetch("https://api.dexscreener.com/tokens/v1/" + chain + "/" + ",".join(addresses))
+            pairs = data if isinstance(data, list) else (data.get("pairs") or [])
+            rows.extend(normalise_dexscreener_pair(pair) for pair in pairs)
+        return sorted([row for row in rows if row], key=lambda row: row["createdAt"] or 0, reverse=True)
 
 
 class BirdeyeProvider:
@@ -166,9 +184,14 @@ def resolve(cache, key, providers, clock=time.time):
 
 
 def sort_movers(rows, direction="gain", min_liquidity=5000):
-    """Gainers/losers from real 24h change. Rows without change data or thin liquidity are excluded, not guessed."""
-    ok = [r for r in rows if r.get("change24h") is not None and (r.get("liquidityUsd") or 0) >= min_liquidity]
-    return sorted(ok, key=lambda r: r["change24h"], reverse=(direction == "gain"))
+    """Gainers/losers from real 24h change. Coerce provider strings safely; unknown values are excluded."""
+    ok = []
+    for row in rows:
+        change = _num(row.get("change24h"))
+        liquidity = _num(row.get("liquidityUsd"))
+        if change is not None and liquidity is not None and liquidity >= min_liquidity:
+            ok.append(row)
+    return sorted(ok, key=lambda row: _num(row.get("change24h")), reverse=(direction == "gain"))
 
 
 def dedupe(rows):

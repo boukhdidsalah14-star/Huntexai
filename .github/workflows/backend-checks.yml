@@ -6,10 +6,12 @@ on:
     paths:
       - "backend/**"
       - ".github/workflows/backend-checks.yml"
+      - ".github/workflows/alerts-scheduler.yml"
   pull_request:
     paths:
       - "backend/**"
       - ".github/workflows/backend-checks.yml"
+      - ".github/workflows/alerts-scheduler.yml"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}

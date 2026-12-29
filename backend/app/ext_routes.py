@@ -102,20 +102,40 @@ def _require_premium(user_id):
 # ---------- market ----------
 @router.get("/market/{category}", tags=["market"])
 def market_category(category: str, limit: int = Query(30, ge=1, le=100), identity: dict = Depends(current_user)):
+    """Return one market category from the shared three-chain live crawler, not a Solana-only search."""
     _require_standard(identity["id"])
     if category not in ("gainers", "losers", "new", "trending"):
         raise HTTPException(404, "Unknown market category.")
-    if category == "new":
-        providers = [("dexscreener", _dex.new_launches)]
-    elif category == "trending":
-        providers = ([("birdeye", _birdeye.trending)] if _birdeye.configured else []) + [("dexscreener", lambda: _dex.search("solana"))]
+
+    # Import lazily: crawler is also mounted by main.py and owns the canonical chain/pool normalisation.
+    from app import crawler as crawler_service
+    scan = crawler_service.scan(limit=150, chain="all", q="", sort="")
+    rows = mp.dedupe(scan.get("tokens") or [])
+
+    if category == "gainers":
+        rows = mp.sort_movers(rows, "gain", min_liquidity=5000)
+    elif category == "losers":
+        rows = mp.sort_movers(rows, "loss", min_liquidity=5000)
+    elif category == "new":
+        rows = [row for row in rows if row.get("isNew") is True]
+        rows.sort(key=lambda row: row.get("ageMinutes") if row.get("ageMinutes") is not None else float("inf"))
     else:
-        providers = [("dexscreener", lambda: _dex.search("solana"))]
-    result = mp.resolve(_cache, "market:" + category, providers)
-    if category in ("gainers", "losers"):
-        result.data = mp.sort_movers(mp.dedupe(result.data), "gain" if category == "gainers" else "loss")
-    result.data = mp.dedupe(result.data)[:limit]
-    return result.as_dict()
+        rows = [row for row in rows if mp._num(row.get("volume24h")) is not None]
+        rows.sort(key=lambda row: mp._num(row.get("volume24h")) or 0, reverse=True)
+
+    state = scan.get("dataState") or ("LIVE" if rows else "UNAVAILABLE")
+    sources = sorted({source for row in rows for source in (row.get("sources") or []) if source})
+    return {
+        "state": state,
+        "source": ", ".join(sources) if sources else "DexScreener / GeckoTerminal public feeds",
+        "fetched_at": scan.get("scannedAt"),
+        "count": len(rows[:limit]),
+        "items": rows[:limit],
+        "errors": [{"source": name, "error": error} for name, error in (scan.get("sourceErrors") or {}).items()],
+        "dataState": state,
+        "supportedChains": scan.get("networkCoverage", {}).get("supportedChains", ["ethereum", "solana", "bsc"]),
+        "notice": scan.get("notice"),
+    }
 
 
 # ---------- launch radar ----------

@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from urllib.request import Request, urlopen
 from urllib.error import URLError, HTTPError
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 import math
 import re
 from fastapi import APIRouter, Query, Header, Depends, HTTPException
@@ -228,6 +228,63 @@ def crawler_status():
         "DexScreener token profiles, boosts and pair search (filtered to Ethereum, Solana and BNB Smart Chain)",
         "GeckoTerminal newest and trending pools on Ethereum, Solana and BNB Smart Chain"
     ], "supportedChains": list(_CHAIN_ORDER), "mode": "live scan on request", "lastScan": None}
+
+def _normalise_x_posts(payload, limit=20):
+    """Convert official X API v2 recent-search data into a stable, source-labelled shape."""
+    users = {str(user.get("id")): user for user in (payload.get("includes") or {}).get("users", [])
+             if isinstance(user, dict) and user.get("id")}
+    posts = []
+    for post in payload.get("data") or []:
+        if not isinstance(post, dict) or not post.get("id") or not post.get("text"):
+            continue
+        author = users.get(str(post.get("author_id")), {})
+        metrics = post.get("public_metrics") or {}
+        posts.append({
+            "id": str(post["id"]),
+            "text": str(post["text"])[:4000],
+            "createdAt": post.get("created_at"),
+            "language": post.get("lang"),
+            "author": {"id": author.get("id"), "name": author.get("name"),
+                       "username": author.get("username"), "profileImageUrl": author.get("profile_image_url")},
+            "metrics": {"likes": metrics.get("like_count"), "reposts": metrics.get("retweet_count"),
+                        "replies": metrics.get("reply_count"), "quotes": metrics.get("quote_count")},
+            "url": "https://x.com/" + str(author.get("username") or "i") + "/status/" + str(post["id"]),
+            "source": "X API v2",
+            "platform": "x",
+        })
+    return posts[:limit]
+
+
+@router.get("/x-search")
+def x_social_search(q: str = Query(..., min_length=2, max_length=120),
+                    limit: int = Query(20, ge=1, le=100)):
+    """Official X recent search. No scraping or access-control bypass; requires an authorised bearer token."""
+    token = os.getenv("X_BEARER_TOKEN", "").strip()
+    if not token:
+        raise HTTPException(503, "Official X search is unavailable: configure an authorised X_BEARER_TOKEN. No posts are fabricated.")
+    params = urlencode({"query": q.strip(), "max_results": max(10, min(100, limit)),
+                        "tweet.fields": "created_at,lang,public_metrics,author_id",
+                        "expansions": "author_id", "user.fields": "name,username,profile_image_url"})
+    request = Request("https://api.x.com/2/tweets/search/recent?" + params,
+                      headers={"Authorization": "Bearer " + token, "Accept": "application/json",
+                               "User-Agent": "HUNTX-AI/1.0"})
+    try:
+        with urlopen(request, timeout=12) as response:
+            payload = json.loads(response.read(2_000_000).decode("utf-8"))
+    except HTTPError as exc:
+        if exc.code == 429:
+            raise HTTPException(429, "X search rate limit reached. Wait before trying again.")
+        if exc.code in (401, 403):
+            raise HTTPException(503, "X API rejected the bearer token or its access tier does not include recent search.")
+        raise HTTPException(502, "X API returned HTTP " + str(exc.code) + ".")
+    except Exception as exc:
+        raise HTTPException(502, "X search is temporarily unavailable (" + type(exc).__name__ + ").")
+    posts = _normalise_x_posts(payload, limit)
+    return {"ok": True, "provider": "X API v2", "dataState": "LIVE",
+            "query": q.strip(), "count": len(posts), "posts": posts,
+            "sourceErrors": {}, "scannedAt": datetime.now(timezone.utc).isoformat(),
+            "notice": "Official X recent-search results. Coverage and recency depend on the authorised X API plan and query."}
+
 
 @router.get("/scan")
 def scan(limit: int = Query(60, ge=10, le=150), chain: str = Query("all"), q: str = Query(""), sort: str = Query("")):
