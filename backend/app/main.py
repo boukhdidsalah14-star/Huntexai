@@ -944,10 +944,10 @@ def _signal_history_snapshot(item):
     flags=item.get("riskFlags") or []
     if not isinstance(flags,list):
         flags=[]
-    flags=[str(flag)[:160] for flag in flags[:20]]
+    flags=[str(flag)[:100] for flag in flags[:10]]
     try:
         confidence=int(float(item.get("confidenceScore"))) if item.get("confidenceScore") is not None else None
-    except (TypeError,ValueError):
+    except (TypeError,ValueError,OverflowError):
         confidence=None
     if confidence is not None and not 0<=confidence<=100:
         confidence=None
@@ -967,7 +967,7 @@ def _signal_history_snapshot(item):
         "confidence_score":confidence,
         "confidence_label":label,
         "invalidation":str(item.get("invalidation") or "")[:500] or None,
-        "risk_flags_json":json.dumps(flags,separators=(",",":"))[:2000],
+        "risk_flags_json":json.dumps(flags,separators=(",",":")),
         "market_risk_level":str(item.get("marketRiskLevel") or "")[:40] or None,
         "data_state":state,
         "source":str(item.get("source") or "")[:200] or None,
