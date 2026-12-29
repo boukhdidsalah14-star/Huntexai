@@ -454,6 +454,16 @@ def _high_priority_trial_signals(payload):
             continue
         if item.get("riskFlags"):
             continue
+        if item.get("confidenceScore") is not None:
+            try:
+                if float(item.get("confidenceScore"))<65:
+                    continue
+            except (TypeError,ValueError,OverflowError):
+                continue
+        if item.get("dataState") is not None and str(item.get("dataState")).upper() not in ("LIVE","CACHED"):
+            continue
+        if item.get("entryPrice") is not None and (not item.get("stopLossPrice") or not item.get("takeProfitPrice")):
+            continue
         token_key=_trial_token_key(item)
         if token_key in seen_tokens:
             continue
