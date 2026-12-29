@@ -51,7 +51,7 @@ Free-tier availability, quotas, terms and eligibility can change. Re-check the p
 | `CRON_SECRET` in Render and GitHub; `ALERTS_SCHEDULER_ENABLED=true` repository variable | Scheduled worker authentication and activation | Background signal notifications when the app is not open. The scheduler workflow must be on the default branch. |
 | `PHANTOM_SDK_KEY` GitHub Actions secret | Phantom React Native SDK | Enables the in-app Solana wallet connection in release builds. |
 | Reown Project ID (buyer-owned) | Optional native EVM WalletConnect integration | Native ETH/BNB wallet connection; current ETH/BNB execution uses a secure wallet-browser signing handoff. |
-| `PAYMENT_WALLET_ADDRESS`, `PLAN_PRICE_USDC` | Merchant billing configuration | Enable the seller/buyer’s own subscription revenue collection. |
+| `TRON_PAYMENT_ADDRESS`, `USDT_PLAN_PRICE`, optional `USDT_PLAN_DAYS` | USDT TRC-20 merchant billing configuration | The current mobile subscription flow. Billing stays closed until the buyer configures a valid TRON mainnet merchant address and price, then completes a real payment test. |
 
 ## Secure buyer setup
 
@@ -59,7 +59,7 @@ Free-tier availability, quotas, terms and eligibility can change. Re-check the p
 2. Buyer adds secrets only in the hosting provider's secret/environment-variable settings. Never commit them to Git, embed server secrets in the mobile app, or send them in chat.
 3. Buyer runs `GET /integrations/status` after deployment. This endpoint reports variable presence only; it does not validate credentials or prove connectivity.
 4. Buyer performs provider-specific integration tests, then tests on real Android/iOS devices.
-5. Buyer sets their own payment wallet and plan price before enabling billing.
+5. Buyer sets their own TRON mainnet merchant address and USDT plan price before enabling billing. The mobile app uses USDT on TRON (TRC-20); legacy Solana USDC routes remain only for compatibility.
 
 ## Important release caveats
 
