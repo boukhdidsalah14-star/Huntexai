@@ -228,6 +228,16 @@ def _analyze_token(args, identity):
     return {"data_state": "UNAVAILABLE", "error": "Unsupported chain."}
 
 
+def _signals(args, identity):
+    uid = identity["id"]
+    if _access(uid)["premium_access"]:
+        return m.my_signal_history(20, identity)
+    with Session(m.engine) as db:
+        rows = db.query(m.TrialSignalDelivery).filter_by(user_id=uid).order_by(m.TrialSignalDelivery.id.desc()).limit(10).all()
+        return {"plan": "trial", "delivered_recommendations":
+                [{"date": row.local_date, "slot": row.slot, "signal": json.loads(row.signal_json)} for row in rows]}
+
+
 def _trend_subject(args, identity):
     query = str(args.get("query") or "").strip()[:120]
     if len(query) < 2:
