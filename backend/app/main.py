@@ -94,6 +94,19 @@ class SignalHistory(Base):
     timeframe=mapped_column(String,nullable=False)
     strategy=mapped_column(String,nullable=True)
     reference_price=mapped_column(Float,nullable=True)
+    entry_price=mapped_column(Float,nullable=True)
+    stop_loss_price=mapped_column(Float,nullable=True)
+    take_profit_price=mapped_column(Float,nullable=True)
+    risk_reward_ratio=mapped_column(Float,nullable=True)
+    atr14=mapped_column(Float,nullable=True)
+    confidence_score=mapped_column(Integer,nullable=True)
+    confidence_label=mapped_column(String,nullable=True)
+    invalidation=mapped_column(String,nullable=True)
+    risk_flags_json=mapped_column(String,nullable=True)
+    market_risk_level=mapped_column(String,nullable=True)
+    data_state=mapped_column(String,nullable=True)
+    source=mapped_column(String,nullable=True)
+    candle_time=mapped_column(String,nullable=True)
     current_price=mapped_column(Float,nullable=True)
     return_percent=mapped_column(Float,nullable=True)
     outcome_status=mapped_column(String,nullable=True)
@@ -250,7 +263,14 @@ def _migrate_risk_policy():
             existing={row[1] for row in conn.exec_driver_sql("PRAGMA table_info(risk_policies)").fetchall()}
             if "user_configured" not in existing: conn.exec_driver_sql("ALTER TABLE risk_policies ADD COLUMN user_configured BOOLEAN")
 def _migrate_signal_history_outcomes():
-    columns={"current_price":"FLOAT","return_percent":"FLOAT","outcome_status":"VARCHAR(40)"}
+    columns={
+        "current_price":"FLOAT","return_percent":"FLOAT","outcome_status":"VARCHAR(40)",
+        "entry_price":"FLOAT","stop_loss_price":"FLOAT","take_profit_price":"FLOAT",
+        "risk_reward_ratio":"FLOAT","atr14":"FLOAT","confidence_score":"INTEGER",
+        "confidence_label":"VARCHAR(16)","invalidation":"VARCHAR(500)",
+        "risk_flags_json":"TEXT","market_risk_level":"VARCHAR(40)",
+        "data_state":"VARCHAR(20)","source":"VARCHAR(200)","candle_time":"VARCHAR(80)",
+    }
     with engine.begin() as conn:
         if engine.dialect.name=="postgresql":
             for name,kind in columns.items():
