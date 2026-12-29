@@ -456,7 +456,8 @@ def _high_priority_trial_signals(payload):
             continue
         if item.get("confidenceScore") is not None:
             try:
-                if float(item.get("confidenceScore"))<65:
+                score=float(item.get("confidenceScore"))
+                if score!=score or abs(score)==float("inf") or score<65:
                     continue
             except (TypeError,ValueError,OverflowError):
                 continue
