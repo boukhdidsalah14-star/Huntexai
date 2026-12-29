@@ -12,7 +12,8 @@
     "check:research-crawlers": "node scripts/check-research-crawlers.js",
     "check:jsx": "node scripts/check-jsx.js",
     "check:spider-wallet": "node scripts/check-spider-wallet.js",
-    "check:trial-reminders": "node scripts/check-trial-reminders.js"
+    "check:trial-reminders": "node scripts/check-trial-reminders.js",
+    "check:rug-shield": "node scripts/check-rug-shield.js"
   },
   "dependencies": {
     "expo": "~52.0.0",
