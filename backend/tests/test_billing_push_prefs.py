@@ -159,13 +159,15 @@ class EntitlementGateTests(DbCase):
 
 
 class MarketRouteTests(DbCase):
-    def test_unavailable_when_providers_fail_and_no_cache(self):
+    def test_unavailable_when_multichain_market_providers_fail_and_no_cache(self):
         self.make_user()
-        ext._cache._store.clear()
-        with mock.patch.object(ext._dex, "search", side_effect=RuntimeError("down")):
+        unavailable = {"dataState": "UNAVAILABLE", "tokens": [], "scannedAt": None,
+                       "sourceErrors": {"dexscreener": "down", "geckoterminal": "down"}}
+        with mock.patch("app.crawler.scan", return_value=unavailable):
             out = ext.market_category("gainers", 10, self.uid)
         self.assertEqual(out["state"], "UNAVAILABLE")
         self.assertEqual(out["items"], [])
+        self.assertEqual(out["supportedChains"], ["ethereum", "solana", "bsc"])
 
     def test_unknown_category_404(self):
         self.make_user()
