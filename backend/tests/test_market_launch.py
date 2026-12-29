@@ -21,8 +21,13 @@ class ProviderTests(unittest.TestCase):
         self.assertIsNone(row["marketCap"])
         self.assertIsNone(row["logo"])
 
-    def test_non_solana_and_incomplete_pairs_are_dropped(self):
-        self.assertIsNone(p.normalise_dexscreener_pair({**PAIR, "chainId": "ethereum"}))
+    def test_supported_evm_pairs_are_normalised_and_unknown_chains_dropped(self):
+        eth = p.normalise_dexscreener_pair({**PAIR, "chainId": "ethereum"})
+        bsc = p.normalise_dexscreener_pair({**PAIR, "chainId": "bsc"})
+        self.assertEqual(eth["chainId"], "ethereum")
+        self.assertEqual(bsc["chainId"], "bsc")
+        self.assertEqual(eth["pool"], "Pool1")
+        self.assertIsNone(p.normalise_dexscreener_pair({**PAIR, "chainId": "base"}))
         self.assertIsNone(p.normalise_dexscreener_pair({**PAIR, "pairAddress": None}))
 
     def test_live_then_cached_then_delayed_then_unavailable(self):
@@ -61,13 +66,22 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual([r["tokenAddress"] for r in p.sort_movers(rows, "gain")], ["a", "d"])
         self.assertEqual([r["tokenAddress"] for r in p.sort_movers(rows, "loss")], ["d", "a"])
 
-    def test_new_launches_sorted_newest_first(self):
+    def test_new_launches_group_profiles_and_fetch_each_supported_chain(self):
+        urls = []
         def fetch(url, **k):
+            urls.append(url)
             if "token-profiles" in url:
-                return [{"chainId": "solana", "tokenAddress": "A"}, {"chainId": "solana", "tokenAddress": "B"}]
-            return [{**PAIR, "baseToken": {"address": "A"}, "pairCreatedAt": 1000}, {**PAIR, "baseToken": {"address": "B"}, "pairCreatedAt": 5000}]
+                return [{"chainId": "solana", "tokenAddress": "S"},
+                        {"chainId": "ethereum", "tokenAddress": "E"},
+                        {"chainId": "bsc", "tokenAddress": "B"},
+                        {"chainId": "base", "tokenAddress": "X"}]
+            chain = url.split("/tokens/v1/")[1].split("/")[0]
+            address = {"solana": "S", "ethereum": "E", "bsc": "B"}[chain]
+            return [{**PAIR, "chainId": chain, "baseToken": {"address": address}, "pairCreatedAt": 5000}]
         rows = p.DexScreenerProvider(fetch).new_launches()
-        self.assertEqual([r["tokenAddress"] for r in rows], ["B", "A"])
+        self.assertEqual({r["chainId"] for r in rows}, {"solana", "ethereum", "bsc"})
+        self.assertEqual({r["tokenAddress"] for r in rows}, {"S", "E", "B"})
+        self.assertEqual(sum("/tokens/v1/" in url for url in urls), 3)
 
 
 GOOD = {"mint_authority_active": False, "freeze_authority_active": False, "sellable": True, "tax_percent": 0, "top10_holder_percent": 25,
