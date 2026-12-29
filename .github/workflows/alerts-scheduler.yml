@@ -1,8 +1,7 @@
-name: Price Alert Scheduler
+name: HUNTX Signal Scheduler
 
-# Runs only from the default branch, and only after the repository variable
-# ALERTS_SCHEDULER_ENABLED is set to "true" and the CRON_SECRET secret matches the server's.
-# Every run counts against the account's GitHub Actions minutes.
+# Runs only from the default branch after SIGNALS_SCHEDULER_ENABLED is true and
+# CRON_SECRET matches the backend. This workflow only dispatches HUNTX signal scans.
 on:
   workflow_dispatch:
   schedule:
@@ -12,18 +11,15 @@ permissions: {}
 
 jobs:
   run-alerts:
-    if: vars.ALERTS_SCHEDULER_ENABLED == 'true'
+    if: vars.SIGNALS_SCHEDULER_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Ask the backend to check open positions
+      - name: Ask the backend to generate and deliver eligible signals
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           test -n "$CRON_SECRET" || { echo "Set the CRON_SECRET repository secret."; exit 1; }
-          printf 'X-Cron-Secret: %s\n' "$CRON_SECRET" |
-            curl --fail --silent --show-error --max-time 120 --retry 2 -X POST -H @- \
-              https://huntx-ai-api.onrender.com/internal/alerts/run
           printf 'X-Cron-Secret: %s\n' "$CRON_SECRET" |
             curl --fail --silent --show-error --max-time 120 --retry 2 -X POST -H @- \
               https://huntx-ai-api.onrender.com/internal/signals/run
