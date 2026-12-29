@@ -42,8 +42,8 @@ def parse_intent(text):
         return {"intent": "token", "mint": addr.group(0)}
     if addr:
         return {"intent": "token", "mint": addr.group(0)}
-    if re.search(r"\b(signals?|signal history|recommendations)\b", low)
-            or any(x in low for x in ("historique des signaux", "mes signaux", "الإشارات", "سجل الإشارات")):
+    if (re.search(r"\b(signals?|signal history|recommendations)\b", low)
+            or any(x in low for x in ("historique des signaux", "mes signaux", "الإشارات", "سجل الإشارات"))):
         return {"intent": "signals"}
     if re.search(r"\b(position|portfolio|holding)s?\b", low) or any(x in low for x in ("portefeuille", "mes positions", "محفظتي", "مراكزي")):
         return {"intent": "positions"}
