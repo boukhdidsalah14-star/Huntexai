@@ -308,10 +308,15 @@ def billing_verify(payload: dict = Body(...), identity: dict = Depends(current_u
 
 @router.get("/billing/history", tags=["billing"])
 def billing_history(identity: dict = Depends(current_user)):
+    from app import tron
     with Session(engine) as db:
         rows = db.query(PaymentInvoice).filter_by(user_id=identity["id"]).order_by(PaymentInvoice.id.desc()).limit(50).all()
-        return {"items": [{"reference": r.reference, "amount": r.amount, "status": r.status, "tx_signature": r.tx_signature,
-                           "created_at": r.created_at.isoformat() if r.created_at else None} for r in rows]}
+        return {"items": [{
+            "reference": r.reference, "amount": r.amount, "status": r.status, "tx_signature": r.tx_signature,
+            "currency": "USDT" if r.mint == tron.USDT_CONTRACT else "USDC",
+            "network": "TRON (TRC-20)" if r.mint == tron.USDT_CONTRACT else "Solana",
+            "created_at": r.created_at.isoformat() if r.created_at else None
+        } for r in rows]}
 
 
 # ---------- push tokens ----------
