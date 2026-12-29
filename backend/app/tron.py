@@ -11,7 +11,6 @@ from decimal import Decimal, InvalidOperation
 from urllib.request import Request, urlopen
 
 USDT_CONTRACT = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"  # Tether's TRC-20 contract on TRON mainnet
-DEFAULT_RECEIVER = "TFfadk17pMvWTJzUrNpAR8b93JPve4HGzg"
 TRANSFER_TOPIC = "ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
 TXID = re.compile(r"[0-9a-f]{64}")
 _B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
@@ -36,7 +35,7 @@ def address_to_hex(address):
 
 def config():
     """Plan settings, or None (payments closed) until the owner sets a price."""
-    wallet = os.getenv("TRON_PAYMENT_ADDRESS", DEFAULT_RECEIVER).strip()
+    wallet = os.getenv("TRON_PAYMENT_ADDRESS", "").strip()
     try:
         price = Decimal(os.getenv("USDT_PLAN_PRICE", "").strip())
         days = int(os.getenv("USDT_PLAN_DAYS", "30"))
