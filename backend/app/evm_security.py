@@ -103,6 +103,15 @@ def build_report(data):
     flag("slippage_modifiable", "Trading tax may be modifiable", "warning")
     flag("cannot_buy", "GoPlus reports that the token cannot be bought", "warning")
     flag("cannot_sell_all", "Contract may prevent selling the full balance", "warning")
+    flag("is_proxy", "Token uses a proxy contract whose implementation may be upgradeable", "warning")
+    flag("can_take_back_ownership", "Ownership may be reclaimable", "warning")
+    flag("external_call", "Contract can call external contracts during token operations", "warning")
+    flag("gas_abuse", "GoPlus reports possible gas abuse", "critical")
+    flag("is_whitelisted", "Contract includes address whitelisting controls", "warning")
+    flag("is_anti_whale", "Contract enforces anti-whale transaction or balance limits", "warning")
+    flag("anti_whale_modifiable", "Anti-whale limits may be changed by an administrator", "warning")
+    flag("trading_cooldown", "Contract enforces a trading cooldown", "warning")
+    flag("personal_slippage_modifiable", "Tax may be configured differently for individual wallets", "warning")
 
     sell_tax = _number(data.get("sell_tax"))
     buy_tax = _number(data.get("buy_tax"))
@@ -123,10 +132,25 @@ def build_report(data):
     elif buy_tax >= 0.05:
         warnings.append("Reported buy tax is " + str(round(buy_tax * 100, 2)) + "%")
 
+    transfer_tax = _number(data.get("transfer_tax"))
+    if transfer_tax is None:
+        checks["transfer_tax"] = {"state": "UNVERIFIED", "value": None}
+    elif transfer_tax >= 0.90:
+        checks["transfer_tax"] = {"state": "FLAGGED", "value_percent": round(transfer_tax * 100, 4)}
+        critical.append("Reported transfer tax is at least 90%")
+    elif transfer_tax >= 0.05:
+        checks["transfer_tax"] = {"state": "FLAGGED", "value_percent": round(transfer_tax * 100, 4)}
+        warnings.append("Reported transfer tax is " + str(round(transfer_tax * 100, 2)) + "%")
+    else:
+        checks["transfer_tax"] = {"state": "CLEAR", "value_percent": round(transfer_tax * 100, 4)}
+
     is_in_dex = data.get("is_in_dex")
     dex_rows = data.get("dex") if isinstance(data.get("dex"), list) else []
     if is_in_dex in ("1", 1, True) and dex_rows:
-        checks["liquidity"] = {"state": "PRESENT", "pools_reported": len(dex_rows)}
+        pool_liquidities = [_number(pool.get("liquidity")) for pool in dex_rows if isinstance(pool, dict)]
+        known_liquidities = [value for value in pool_liquidities if value is not None and value >= 0]
+        checks["liquidity"] = {"state": "PRESENT", "pools_reported": len(dex_rows),
+                               "reported_liquidity_usd": round(sum(known_liquidities), 2) if known_liquidities else None}
     elif is_in_dex in ("0", 0, False):
         checks["liquidity"] = {"state": "NOT_FOUND", "pools_reported": 0}
         warnings.append("GoPlus did not find a supported DEX trading pair")
@@ -153,6 +177,30 @@ def build_report(data):
         checks["holder_concentration"] = {"state": "UNVERIFIED"}
         unverified.append("Holder concentration")
 
+    lp_holders = data.get("lp_holders") if isinstance(data.get("lp_holders"), list) else []
+    if lp_holders:
+        lp_values = [_number(row.get("percent")) for row in lp_holders if isinstance(row, dict)]
+        lp_values = [value for value in lp_values if value is not None and value >= 0]
+        locked_values = [_number(row.get("percent")) for row in lp_holders
+                         if isinstance(row, dict) and str(row.get("is_locked") or "0") == "1"]
+        locked_values = [value for value in locked_values if value is not None and value >= 0]
+        reported_lp = min(100.0, sum(lp_values) * 100)
+        locked_lp = min(100.0, sum(locked_values) * 100)
+        locked_share = (locked_lp / reported_lp * 100) if reported_lp > 0 else None
+        checks["lp_lock_evidence"] = {
+            "state": "LOCKED_HOLDERS_REPORTED" if locked_lp > 0 else "NO_RECOGNISED_LOCKED_TOP_HOLDERS",
+            "top10_lp_percent": round(reported_lp, 3),
+            "top10_lp_locked_percent": round(locked_lp, 3),
+            "locked_share_of_reported_top10": round(locked_share, 3) if locked_share is not None else None,
+        }
+        if locked_lp <= 0:
+            warnings.append("No recognised locked or burn LP holders appear in GoPlus top-ten LP data")
+        elif locked_share is not None and locked_share < 50:
+            warnings.append("Less than half of the reported top-ten LP holdings are marked locked")
+    else:
+        checks["lp_lock_evidence"] = {"state": "UNVERIFIED"}
+        unverified.append("Liquidity lock evidence")
+
     owner_percent = _number(data.get("owner_percent"))
     if owner_percent is not None and owner_percent > 0:
         owner_pct = owner_percent * 100
@@ -161,6 +209,21 @@ def build_report(data):
             critical.append("Contract owner holds at least 20% of supply")
         elif owner_pct >= 5:
             warnings.append("Contract owner holds at least 5% of supply")
+
+    creator_percent = _number(data.get("creator_percent"))
+    if creator_percent is not None and creator_percent > 0:
+        creator_pct = creator_percent * 100
+        checks["creator_concentration"] = {"state": "PRESENT", "percent": round(creator_pct, 3)}
+        if creator_pct >= 20:
+            critical.append("Token creator holds at least 20% of supply")
+        elif creator_pct >= 5:
+            warnings.append("Token creator holds at least 5% of supply")
+
+    holder_count = _number(data.get("holder_count"))
+    if holder_count is not None and holder_count >= 0:
+        checks["holder_count"] = {"state": "PRESENT", "count": int(holder_count)}
+    else:
+        checks["holder_count"] = {"state": "UNVERIFIED"}
 
     fake = data.get("fake_token")
     if isinstance(fake, dict) and str(fake.get("value")) == "1":
@@ -187,19 +250,24 @@ def build_report(data):
         "checks": checks,
         "score_basis": "Transparent rule-based flags from GoPlus fields; not a probability, audit, guarantee or proof of safety.",
     }
-    holder_rows = []
-    for holder in holders[:10]:
-        if not isinstance(holder, dict):
-            continue
+    def _holder_view(holder):
         percent = _number(holder.get("percent"))
-        holder_rows.append({
+        locked = str(holder.get("is_locked") or "0") == "1"
+        details = holder.get("locked_detail") if isinstance(holder.get("locked_detail"), list) else []
+        return {
             "wallet_address": holder.get("address"),
             "label": holder.get("tag") or "Unlabelled holder",
             "token_percent": round(percent * 100, 4) if percent is not None else None,
-            "is_locked": str(holder.get("is_locked") or "0") == "1",
+            "is_locked": locked,
+            "lock_details": [{"amount": str(item.get("amount") or "")[:60],
+                              "end_time": str(item.get("end_time") or "")[:40]}
+                             for item in details[:5] if isinstance(item, dict)],
             "source": "GoPlus Security API",
-        })
-    return report, holder_rows
+        }
+
+    holder_rows = [_holder_view(holder) for holder in holders[:10] if isinstance(holder, dict)]
+    lp_holder_rows = [_holder_view(holder) for holder in lp_holders[:10] if isinstance(holder, dict)]
+    return report, holder_rows, lp_holder_rows
 
 
 def token_security(chain, address):
@@ -225,7 +293,7 @@ def token_security(chain, address):
         fetched_at, state = now, "LIVE"
         _CACHE[key] = {"at": now, "data": row}
 
-    report, holder_rows = build_report(row)
+    report, holder_rows, lp_holder_rows = build_report(row)
     chain_name = CHAIN_NAMES[chain_id]
     return {
         "token": {"chainId": chain_name, "tokenAddress": address, "symbol": row.get("token_symbol"),
@@ -237,10 +305,11 @@ def token_security(chain, address):
         "report": report,
         "holder_intelligence": {
             "holders": holder_rows,
+            "lp_holders": lp_holder_rows,
             "smart_wallet_matches": [],
             "smart_wallet_labels_configured": False,
             "state": "LIVE" if holder_rows else "UNAVAILABLE",
-            "notice": "Top-holder tags and lock indicators are provider metadata, not verified beneficial ownership. No wallet is labelled smart money unless a separate trusted label source is configured.",
+            "notice": "Top-holder tags and lock indicators are provider metadata, not verified beneficial ownership. GoPlus only recognises supported lock and burn addresses; missing lock evidence does not prove liquidity is unlocked. No wallet is labelled smart money unless a separate trusted label source is configured.",
         },
         "notice": "Read-only contract and holder screening. Provider coverage may be incomplete, and a clean report does not prove a token is safe or liquid.",
     }
