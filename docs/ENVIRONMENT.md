@@ -9,6 +9,7 @@ Never commit values. Set them in the Render dashboard.
 | `SOLANA_RPC_URL` | required before production transaction verification | Dedicated Solana RPC endpoint (buyer-owned provider such as Helius/QuickNode). If unset, the backend falls back to Solana shared public RPC for development/testing; it is rate-limited and not a production guarantee. |
 | `JUPITER_API_KEY` | recommended | Jupiter swap API rate limits. |
 | `BIRDEYE_API_KEY` | optional | Enables Birdeye as a trending provider. Without it Birdeye reports itself unavailable. |
+| `GOPLUS_API_TOKEN` | optional | Bearer token for GoPlus token security if the public request is rejected. GoPlus documents a free 30-calls/minute tier; HUNTX caches results and caps requests locally. Used for read-only Ethereum and BNB Chain Rug Shield scans. |
 | `HUNTX_SMART_WALLET_LABELS_JSON` | optional | JSON object mapping public Solana wallet addresses to source-backed labels for the Step 6 scanner. Leave unset until the label source and maintenance process are verified. |
 | `X_BEARER_TOKEN` | optional | Official X API search. |
 | `OPENAI_API_KEY` | optional | Hosted AI assistant responses. ChatGPT subscriptions do not include API usage. |
