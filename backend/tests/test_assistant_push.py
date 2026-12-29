@@ -70,6 +70,20 @@ class IntentTests(unittest.TestCase):
         self.assertIn("unavailable", s)  # missing volume is stated, not guessed
 
 
+class PremiumSignalLimitTests(RouteCase):
+    def test_premium_signal_history_is_capped_at_twenty_per_local_day(self):
+        self.user(paid_days=30)
+        items = [{"id": f"signal-{i}", "setup": "LONG_SETUP", "symbol": f"T{i}",
+                  "chainId": "solana", "detectedAt": datetime.now(timezone.utc).isoformat()}
+                 for i in range(20)]
+        with mock.patch.object(ext, "notify_user", return_value={"attempted": 0, "accepted": 0, "errors": [], "invalid_tokens": []}):
+            first = m.save_signal_history({"items": items}, self.uid)
+            second = m.save_signal_history({"items": [{"id": "signal-20", "setup": "LONG_SETUP", "symbol": "T20"}]}, self.uid)
+        self.assertEqual(first["saved"], 20)
+        self.assertEqual(first["daily_limit"], 20)
+        self.assertEqual(second["saved"], 0)
+
+
 class PushTests(unittest.TestCase):
     def test_preferences_filter_with_opt_out_semantics(self):
         devices = [("A", {}), ("B", {"signals": False}), ("C", {"signals": True})]
