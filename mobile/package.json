@@ -13,7 +13,8 @@
     "check:jsx": "node scripts/check-jsx.js",
     "check:spider-wallet": "node scripts/check-spider-wallet.js",
     "check:trial-reminders": "node scripts/check-trial-reminders.js",
-    "check:rug-shield": "node scripts/check-rug-shield.js"
+    "check:rug-shield": "node scripts/check-rug-shield.js",
+    "check:signal-history": "node scripts/check-signal-history.js"
   },
   "dependencies": {
     "expo": "~52.0.0",
