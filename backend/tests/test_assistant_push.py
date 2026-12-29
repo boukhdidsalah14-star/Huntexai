@@ -1,3 +1,4 @@
+import json
 import os
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -137,6 +138,32 @@ class CommandRouteTests(RouteCase):
         scan.assert_called_once_with(limit=120, chain="all", q="")
         self.assertEqual([x["symbol"] for x in result["items"]], ["ETHMEME", "SOLMEME"])
         self.assertEqual(result["source"], "dexscreener, geckoterminal")
+
+    def test_signal_history_intent_and_trial_signal_lookup(self):
+        self.user()
+        self.assertEqual(ai.parse_intent("show my HUNTX signals")["intent"], "signals")
+        with Session(self.engine) as db:
+            db.add(m.TrialSignalDelivery(
+                user_id="u1", local_date="2026-12-29", slot="10:00",
+                timezone_name="Africa/Algiers",
+                signal_json=json.dumps({"symbol": "PEPE", "chainId": "ethereum", "setup": "LONG_SETUP"})
+            ))
+            db.commit()
+        out = ar.command({"text": "show my HUNTX signals"}, self.uid)
+        self.assertEqual(out["intent"], "signals")
+        self.assertIn("PEPE (ethereum)", out["speech"])
+        self.assertEqual(out["findings"]["plan"], "trial")
+
+    def test_market_snapshot_supports_losers(self):
+        self.user()
+        data = {"dataState": "LIVE", "scannedAt": "2026-12-29T00:00:00Z", "tokens": [
+            {"chainId": "ethereum", "symbol": "DOWN1", "change24h": -18, "liquidityUsd": 12000, "volume24h": 40000, "sources": ["dexscreener"]},
+            {"chainId": "solana", "symbol": "UP1", "change24h": 12, "liquidityUsd": 9000, "volume24h": 20000, "sources": ["geckoterminal"]},
+            {"chainId": "bsc", "symbol": "DOWN2", "change24h": -8, "liquidityUsd": 9000, "volume24h": 20000, "sources": ["geckoterminal"]}
+        ]}
+        with mock.patch.object(ar.crawlermod, "scan", return_value=data):
+            result = ar._market_snapshot("losers", "u1")
+        self.assertEqual([x["symbol"] for x in result["items"]], ["DOWN1", "DOWN2"])
 
     def test_trend_search_command_uses_public_evidence_and_returns_concepts(self):
         self.user()
