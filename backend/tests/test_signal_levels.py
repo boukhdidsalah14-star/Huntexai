@@ -37,7 +37,8 @@ class SignalLevelTests(unittest.TestCase):
     def test_incomplete_or_invalid_candles_produce_no_levels(self):
         self.assertIsNone(_signal_levels(candles(10), "LONG_SETUP"))
         broken = candles()
-        broken[-1]["high"] = 0.01
+        for row in broken:
+            row["high"] = 0.01
         self.assertIsNone(_signal_levels(broken, "LONG_SETUP"))
 
     def test_evidence_score_is_bounded_and_risk_flags_reduce_it(self):
