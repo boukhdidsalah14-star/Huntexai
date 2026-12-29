@@ -14,9 +14,10 @@ import app.ext_routes as ext
 from app import tron, tron_routes
 
 TX = "ab" * 32
+TEST_RECEIVER = "TFfadk17pMvWTJzUrNpAR8b93JPve4HGzg"
 
 
-def receipt(amount, when=None, to=tron.DEFAULT_RECEIVER, contract=tron.USDT_CONTRACT, result="SUCCESS", txid=TX):
+def receipt(amount, when=None, to=TEST_RECEIVER, contract=tron.USDT_CONTRACT, result="SUCCESS", txid=TX):
     when = when or datetime.now(timezone.utc) + timedelta(seconds=5)
     return {"id": txid, "blockTimeStamp": int(when.timestamp() * 1000), "receipt": {"result": result},
             "log": [{"address": tron.address_to_hex(contract),
@@ -30,7 +31,7 @@ class TronPaymentTests(unittest.TestCase):
         m.Base.metadata.create_all(self.engine)
         for patch in (mock.patch.object(m, "engine", self.engine), mock.patch.object(ext, "engine", self.engine),
                       mock.patch.object(ext, "notify_user"),
-                      mock.patch.dict(os.environ, {"USDT_PLAN_PRICE": "20", "USDT_PLAN_DAYS": "30"})):
+                      mock.patch.dict(os.environ, {"TRON_PAYMENT_ADDRESS": TEST_RECEIVER, "USDT_PLAN_PRICE": "20", "USDT_PLAN_DAYS": "30"})):
             patch.start()
             self.addCleanup(patch.stop)
         with Session(self.engine) as db:
@@ -80,14 +81,16 @@ class TronPaymentTests(unittest.TestCase):
         for status, info in cases.items():
             self.assertEqual(self.submit("a", invoice, info)["status"], status)
         other = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"
-        for info in (receipt(amount, to=other), receipt(amount, contract=tron.DEFAULT_RECEIVER)):
+        for info in (receipt(amount, to=other), receipt(amount, contract=TEST_RECEIVER)):
             self.assertEqual(self.submit("a", invoice, info)["status"], "WRONG_DESTINATION")
         self.assertFalse(self.paid("a"))
 
-    def test_closed_without_a_price_or_with_a_bad_address(self):
+    def test_closed_without_an_explicit_wallet_or_price_or_with_a_bad_address(self):
+        with mock.patch.dict(os.environ, {"TRON_PAYMENT_ADDRESS": ""}):
+            self.assertIsNone(tron.config())
         with mock.patch.dict(os.environ, {"USDT_PLAN_PRICE": ""}):
             self.assertIsNone(tron.config())
-        with mock.patch.dict(os.environ, {"TRON_PAYMENT_ADDRESS": tron.DEFAULT_RECEIVER[:-1] + "h"}):
+        with mock.patch.dict(os.environ, {"TRON_PAYMENT_ADDRESS": TEST_RECEIVER[:-1] + "h"}):
             self.assertIsNone(tron.config())
 
     def test_trial_lasts_48_hours(self):
