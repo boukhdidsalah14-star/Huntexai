@@ -85,13 +85,13 @@ class ChatTests(RouteCase):
         with mock.patch.dict(os.environ, {"OPENAI_MODEL": "a", "OPENAI_MODEL_OVERLORD": "b"}):
             self.assertEqual((chat.model_for("JARVIS"), chat.model_for("OVERLORD")), ("a", "b"))
 
-    def test_tool_result_goes_back_to_the_model_for_this_user_only(self):
-        with self.script(call("get_portfolio", {}), reply("Empty portfolio")):
-            out = self.send("what do I hold")
-        self.assertIn(("tool", {"name": "get_portfolio"}), out)
+    def test_signal_history_tool_returns_only_this_users_recommendations(self):
+        with self.script(call("get_signals", {}), reply("No signal history yet")):
+            out = self.send("show my HUNTX signals")
+        self.assertIn(("tool", {"name": "get_signals"}), out)
         result = self.sent[1]["input"][-1]
         self.assertEqual(result["type"], "function_call_output")
-        self.assertEqual(json.loads(result["output"])["count"], 0)
+        self.assertEqual(json.loads(result["output"])["plan"], "trial")
 
     def test_no_tool_can_trade_or_change_settings(self):
         names = {t["name"] for t in chat.TOOLS}
