@@ -34,22 +34,6 @@ def _number(value):
     return result if result == result and abs(result) != float("inf") else None
 
 
-def _flag(data, field, label, critical=None, warning=None, unverified=None):
-    value = data.get(field)
-    if value not in ("0", "1", 0, 1, True, False):
-        if unverified is not None:
-            unverified.append(unverified)
-        return "UNKNOWN"
-    enabled = str(value) == "1" or value is True
-    if enabled and critical is not None:
-        critical.append(label)
-        return "CRITICAL"
-    if enabled and warning is not None:
-        warning.append(label)
-        return "WARNING"
-    return "PRESENT"
-
-
 def _rate_limit():
     now = time.monotonic()
     with _RATE_LOCK:
@@ -106,6 +90,8 @@ def build_report(data):
             (critical if severity == "critical" else warnings).append(label)
 
     flag("is_open_source", "Contract source is not verified", "critical")
+    if "is_open_source" not in data:
+        unverified.append("Contract source")
     flag("is_honeypot", "GoPlus flags this token as a honeypot", "critical", "Sellability")
     flag("is_mintable", "Token contract has a mint function", "warning", "Mint authority")
     flag("owner_change_balance", "Owner can change holder balances", "critical")
@@ -114,7 +100,7 @@ def build_report(data):
     flag("transfer_pausable", "Owner may be able to pause transfers", "warning", "Freeze authority")
     flag("is_blacklisted", "Contract has a blacklist function", "warning")
     flag("slippage_modifiable", "Trading tax may be modifiable", "warning")
-    flag("cannot_buy", "GoPlus reports that the token cannot be bought", "critical")
+    flag("cannot_buy", "GoPlus reports that the token cannot be bought", "warning")
     flag("cannot_sell_all", "Contract may prevent selling the full balance", "warning")
 
     sell_tax = _number(data.get("sell_tax"))
@@ -191,7 +177,7 @@ def build_report(data):
     if "Sellability" not in unverified and "is_honeypot" not in data and sell_tax is None:
         unverified.append("Sellability")
 
-    score = max(0, min(100, 100 - len(critical) * 30 - len(warnings) * 10))
+    score = max(0, min(100, 100 - len(critical) * 30 - len(warnings) * 10 - len(set(unverified)) * 5))
     report = {
         "score": score,
         "critical": list(dict.fromkeys(critical)),
