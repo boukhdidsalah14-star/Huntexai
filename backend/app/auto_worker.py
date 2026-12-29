@@ -381,6 +381,10 @@ def main():
     interval = max(10, int(os.getenv("AUTO_WORKER_INTERVAL_SEC", "30")))
     log.info("HUNTX auto worker started (interval %ss, trading switch %s)", interval,
              "ON" if os.getenv("AUTO_TRADING_ENABLED", "").lower() == "true" else "OFF")
+    from app.trading_gate import trading_enabled
+    if not trading_enabled():
+        log.warning("Trading is closed in this release (TRADING_ENABLED is not true); worker exiting.")
+        return
     while True:
         try:
             run_once()

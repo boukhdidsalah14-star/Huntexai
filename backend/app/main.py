@@ -274,11 +274,13 @@ app=FastAPI(title="HUNTX AI API",version="0.2.0")
 from app.ratelimit import RateLimitMiddleware, RequestSizeLimitMiddleware
 # Rate limiting must run before request-body buffering to reject abusive callers early.
 app.add_middleware(RequestSizeLimitMiddleware)
+from app.trading_gate import TradingGate
+app.add_middleware(TradingGate)
 app.add_middleware(RateLimitMiddleware)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["GET","POST","PUT","PATCH","DELETE","OPTIONS"], allow_headers=["*"])
 @app.get("/")
 def root(): return {"name":"HUNTX AI API","status":"online","health":"/health","docs":"/docs","version":"0.2.0"}
-TRIAL_DAYS=10
+TRIAL_DAYS=2  # 48 hours
 STANDARD={"spider_search","meme_discovery","wallet_analysis","token_research","market_intelligence","portfolio","standard"}
 PREMIUM={"signals","auto_trading","advanced_trading","premium_analytics"}
 def entitlement(user):
@@ -457,7 +459,7 @@ def _trial_recommendations_for_user(user_id, timezone_name, scanned=None, now=No
     with Session(engine) as db:
         user=db.get(User,user_id)
         if not user or not entitlement(user)["trial_active"] or entitlement(user)["paid"]:
-            raise HTTPException(403,"Daily trial recommendations are available during the 10-day free trial.")
+            raise HTTPException(403,"Daily trial recommendations are available during the 48-hour free trial.")
         pref=db.get(TrialSignalPreference,user_id)
         if pref:
             pref.timezone_name=timezone_name
@@ -1109,4 +1111,6 @@ from app.ai_chat import router as ai_chat_router
 app.include_router(ai_chat_router)
 from app.account import router as account_router
 app.include_router(account_router)
+from app.tron_routes import router as tron_router
+app.include_router(tron_router)
 Base.metadata.create_all(engine)
