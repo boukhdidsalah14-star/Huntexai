@@ -1631,8 +1631,8 @@ async function refreshSpiderWallet(){
  {!allowed&&!!authToken&&<View style={s.lock}><Text style={s.h2}>Trial ended</Text><Text style={s.muted}>Subscribe to restore standard access and unlock premium trading tools.</Text></View>}
  <Text style={s.section}>TRADING PREMIUM</Text>
  {premium.map(x=><View style={s.row} key={x}><Text style={s.check}>✦</Text><Text style={s.feature}>{x}</Text><Text style={s.status}>{x==="Automatic Trading"?"NOT AVAILABLE YET":paid?"ACTIVE":"PAID"}</Text></View>)}
- <Text style={s.mutedSmall}>Premium access is granted only after the backend verifies a finalized USDC payment on Solana.</Text>
- <Text style={s.foot}>The 48-hour trial is tracked by the HUNTX backend after verified email sign-in. Subscription billing uses one-time USDC invoices on Solana. Wallet-approved Jupiter swaps are available after Phantom SDK setup. Automatic trading is a separate, delegated-wallet feature; its live status is shown on the Automation tab.</Text>
+ <Text style={s.mutedSmall}>Premium access is granted only after the backend verifies the exact USDT transfer on TRON (TRC-20).</Text>
+ <Text style={s.foot}>The 48-hour trial is tracked by the HUNTX backend after verified email sign-in. Subscription billing uses one-time USDT invoices on TRON (TRC-20), verified against the official token contract and finalized transaction receipt. Wallet-approved Solana swaps are a separate feature and require Phantom SDK setup plus real-device verification. Automatic trading remains disabled until its delegated-wallet security and execution checks are complete.</Text>
 
 </>}
 
