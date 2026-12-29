@@ -113,7 +113,7 @@ class HttpIntegrationTests(RouteCase):
             return [(r.input_tokens, r.output_tokens, r.status) for r in db.query(chat.AiUsage).all()]
 
     def test_tool_round_trip_request_format_and_accounting(self):
-        item = {"type": "function_call", "name": "get_portfolio", "call_id": "call_1", "arguments": "{}"}
+        item = {"type": "function_call", "name": "get_signals", "call_id": "call_1", "arguments": "{}"}
         StandIn.queue = [ok({"type": "response.output_item.done", "item": item}, completed()),
                          ok(delta("FIXTURE "), delta("TEXT é"), completed())]
         out = self.send()
