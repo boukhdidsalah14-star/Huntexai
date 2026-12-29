@@ -211,7 +211,7 @@ def build_report(data):
     if owner_percent is None:
         checks["owner_concentration"] = {"state": "UNVERIFIED"}
         unverified.append("Owner concentration")
-    elif owner_percent > 0:
+    else:
         owner_pct = owner_percent * 100
         checks["owner_concentration"] = {"state": "PRESENT", "percent": round(owner_pct, 3)}
         if owner_pct >= 20:
@@ -223,7 +223,7 @@ def build_report(data):
     if creator_percent is None:
         checks["creator_concentration"] = {"state": "UNVERIFIED"}
         unverified.append("Creator concentration")
-    elif creator_percent > 0:
+    else:
         creator_pct = creator_percent * 100
         checks["creator_concentration"] = {"state": "PRESENT", "percent": round(creator_pct, 3)}
         if creator_pct >= 20:
