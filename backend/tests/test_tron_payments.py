@@ -93,6 +93,17 @@ class TronPaymentTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"TRON_PAYMENT_ADDRESS": TEST_RECEIVER[:-1] + "h"}):
             self.assertIsNone(tron.config())
 
+    def test_billing_history_labels_tron_invoice_currency_and_network(self):
+        invoice = tron_routes.invoice({"id": "a"})
+        history = ext.billing_history({"id": "a"})
+        self.assertEqual(history["items"][0]["reference"], invoice["reference"])
+        self.assertEqual(history["items"][0]["currency"], "USDT")
+        self.assertEqual(history["items"][0]["network"], "TRON (TRC-20)")
+
+    def test_tron_plan_stays_closed_without_owner_wallet_configuration(self):
+        with mock.patch.dict(os.environ, {"TRON_PAYMENT_ADDRESS": ""}):
+            self.assertFalse(tron_routes.plan({"id": "a"})["configured"])
+
     def test_trial_lasts_48_hours(self):
         now = datetime.now(timezone.utc)
         for hours, active in ((47, True), (49, False)):
