@@ -926,7 +926,54 @@ def my_signal_history(limit:int=100, identity:dict=Depends(current_user)):
                 row.outcome_status="PRICE UNAVAILABLE" if not market else "TRACKING"
             changed=True
         if changed: db.commit()
-        return {"ok":True,"count":len(rows),"items":[{"id":r.id,"signal_id":r.signal_id,"symbol":r.symbol,"chain_id":r.chain_id,"token_address":r.token_address,"pool_address":r.pool_address,"setup":r.setup,"timeframe":r.timeframe,"strategy":r.strategy,"reference_price":r.reference_price,"current_price":r.current_price,"return_percent":r.return_percent,"outcome_status":r.outcome_status,"logo":r.logo,"trades":linked.get(r.signal_id,[]),"detected_at":r.detected_at.isoformat() if r.detected_at else None,"created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]}
+        return {"ok":True,"count":len(rows),"items":[{"id":r.id,"signal_id":r.signal_id,"symbol":r.symbol,"chain_id":r.chain_id,"token_address":r.token_address,"pool_address":r.pool_address,"setup":r.setup,"timeframe":r.timeframe,"strategy":r.strategy,"reference_price":r.reference_price,"entry_price":r.entry_price,"stop_loss_price":r.stop_loss_price,"take_profit_price":r.take_profit_price,"risk_reward_ratio":r.risk_reward_ratio,"atr14":r.atr14,"confidence_score":r.confidence_score,"confidence_label":r.confidence_label,"invalidation":r.invalidation,"risk_flags":json.loads(r.risk_flags_json or "[]") if r.risk_flags_json else [],"market_risk_level":r.market_risk_level,"data_state":r.data_state,"source":r.source,"candle_time":r.candle_time,"current_price":r.current_price,"return_percent":r.return_percent,"outcome_status":r.outcome_status,"logo":r.logo,"trades":linked.get(r.signal_id,[]),"detected_at":r.detected_at.isoformat() if r.detected_at else None,"created_at":r.created_at.isoformat() if r.created_at else None} for r in rows]}
+
+def _safe_signal_float(value):
+    try:
+        number=float(value)
+    except (TypeError,ValueError):
+        return None
+    if number!=number or abs(number)==float("inf"):
+        return None
+    return number
+
+
+def _signal_history_snapshot(item):
+    """Persist only bounded, numeric or short text fields from a detected signal."""
+    entry=_safe_signal_float(item.get("entryPrice"))
+    flags=item.get("riskFlags") or []
+    if not isinstance(flags,list):
+        flags=[]
+    flags=[str(flag)[:160] for flag in flags[:20]]
+    try:
+        confidence=int(float(item.get("confidenceScore"))) if item.get("confidenceScore") is not None else None
+    except (TypeError,ValueError):
+        confidence=None
+    if confidence is not None and not 0<=confidence<=100:
+        confidence=None
+    label=str(item.get("confidenceLabel") or "").upper()
+    if label not in ("LOW","MEDIUM","HIGH"):
+        label=None
+    state=str(item.get("dataState") or "").upper()
+    if state not in ("LIVE","CACHED","DELAYED","UNAVAILABLE"):
+        state=None
+    return {
+        "reference_price":entry if entry is not None else _safe_signal_float(item.get("referencePrice")),
+        "entry_price":entry,
+        "stop_loss_price":_safe_signal_float(item.get("stopLossPrice")),
+        "take_profit_price":_safe_signal_float(item.get("takeProfitPrice")),
+        "risk_reward_ratio":_safe_signal_float(item.get("riskRewardRatio")),
+        "atr14":_safe_signal_float(item.get("atr14")),
+        "confidence_score":confidence,
+        "confidence_label":label,
+        "invalidation":str(item.get("invalidation") or "")[:500] or None,
+        "risk_flags_json":json.dumps(flags,separators=(",",":"))[:2000],
+        "market_risk_level":str(item.get("marketRiskLevel") or "")[:40] or None,
+        "data_state":state,
+        "source":str(item.get("source") or "")[:200] or None,
+        "candle_time":str(item.get("candleTime") or "")[:80] or None,
+    }
+
 
 @app.post("/me/signals/history")
 def save_signal_history(payload:dict=Body(...), identity:dict=Depends(current_user)):
@@ -943,15 +990,15 @@ def save_signal_history(payload:dict=Body(...), identity:dict=Depends(current_us
             setup=str(item.get("setup") or "")
             if not signal_id or setup not in ("LONG_SETUP","EXIT_SETUP"): continue
             if db.query(SignalHistory).filter_by(user_id=identity["id"],signal_id=signal_id).first(): continue
-            try: price=float(item.get("referencePrice")) if item.get("referencePrice") is not None else None
-            except (TypeError,ValueError): price=None
+            snapshot=_signal_history_snapshot(item)
+            price=snapshot["reference_price"]
             detected=None
             try:
                 if item.get("detectedAt"): detected=datetime.fromisoformat(str(item["detectedAt"]).replace("Z","+00:00"))
             except ValueError: pass
             symbol=str(item.get("symbol") or item.get("name") or "Unknown")[:100]
             timeframe=str(item.get("timeframe") or "")[:12]
-            db.add(SignalHistory(user_id=identity["id"],signal_id=signal_id,symbol=symbol,chain_id=str(item.get("chainId") or "")[:80],token_address=str(item.get("tokenAddress") or "")[:200],pool_address=str(item.get("poolAddress") or "")[:200],setup=setup,timeframe=timeframe,strategy=str(item.get("strategy") or "")[:100],reference_price=price,logo=str(item.get("logo") or "")[:1000] or None,detected_at=detected))
+            db.add(SignalHistory(user_id=identity["id"],signal_id=signal_id,symbol=symbol,chain_id=str(item.get("chainId") or "")[:80],token_address=str(item.get("tokenAddress") or "")[:200],pool_address=str(item.get("poolAddress") or "")[:200],setup=setup,timeframe=timeframe,strategy=str(item.get("strategy") or "")[:100],logo=str(item.get("logo") or "")[:1000] or None,detected_at=detected,**snapshot))
             new_signals.append({"symbol":symbol,"setup":setup,"timeframe":timeframe,"signal_id":signal_id})
             saved+=1
         db.commit()
