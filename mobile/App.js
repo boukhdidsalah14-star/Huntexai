@@ -386,7 +386,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
   const [trialRecommendations,setTrialRecommendations]=useState([]),[trialSignalStatus,setTrialSignalStatus]=useState("TWO DAILY LOCAL-TIME SLOTS · 10:00 AM AND 7:00 PM");
  const [reauth,setReauth]=useState(false);
  const [authOpen,setAuthOpen]=useState(false),[authUrl,setAuthUrl]=useState("https://huntx-ai-visual-preview.onrender.com/auth.html");
- const [authToken,setAuthToken]=useState(""),[authUser,setAuthUser]=useState(null),[authStatus,setAuthStatus]=useState("Sign in to start your secure 10-day research trial.");
+ const [authToken,setAuthToken]=useState(""),[authUser,setAuthUser]=useState(null),[authStatus,setAuthStatus]=useState("Sign in to start your secure 48-hour research trial.");
  const [assistantIdentity,setAssistantIdentity]=useState("HUNTX_NEURAL");
  const [assistantAvatar,setAssistantAvatar]=useState("face");
  const [assistantLanguage,setAssistantLanguage]=useState("en");
@@ -759,7 +759,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  }
  
  async function addPortfolioAsset(){
-   if(!allowed){setPortfolioStatus(lockedMessage("Your 10-day trial has ended. Subscribe to restore portfolio access."));return}
+   if(!allowed){setPortfolioStatus(lockedMessage("Your 48-hour trial has ended. Subscribe to restore portfolio access."));return}
    const query=portfolioSymbol.trim(),amount=Number(portfolioAmount);
    if(!query||!Number.isFinite(amount)||amount<=0){setPortfolioStatus("Enter a token name or contract and a positive holding amount.");return}
    setPortfolioBusy(true);setPortfolioStatus("Finding the token's live market pair…");
@@ -776,7 +776,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
    finally{setPortfolioBusy(false)}
  }
  async function refreshPortfolio(){
-   if(!allowed){setPortfolioStatus(lockedMessage("Your 10-day trial has ended. Subscribe to restore portfolio access."));return}
+   if(!allowed){setPortfolioStatus(lockedMessage("Your 48-hour trial has ended. Subscribe to restore portfolio access."));return}
    if(!portfolio.length)return;
    setPortfolioBusy(true);setPortfolioStatus("Refreshing market prices…");
    try{
@@ -919,7 +919,7 @@ async function refreshSpiderWallet(){
    }finally{setSpiderTradeBusy(false);}
  }
  async function analyzeWallet(overrideAddress=null){
-   if(!allowed){setWalletStatus(lockedMessage("Your 10-day trial has ended. Subscribe to restore wallet analysis."));return}
+   if(!allowed){setWalletStatus(lockedMessage("Your 48-hour trial has ended. Subscribe to restore wallet analysis."));return}
    const address=String(overrideAddress||walletAddress).trim();
    if(!address){setWalletStatus("Enter a public Solana wallet address.");return}
    if(overrideAddress)setWalletAddress(address);
@@ -962,7 +962,7 @@ async function refreshSpiderWallet(){
  }
 
  async function runTokenBacktest(token){
-   if(!allowed){setBacktestResults(old=>({...old,[String(token.chainId)+":"+String(token.pairAddress||"")]:lockedMessage("Your 10-day trial has ended. Subscribe to restore research tools.")}));return}
+   if(!allowed){setBacktestResults(old=>({...old,[String(token.chainId)+":"+String(token.pairAddress||"")]:lockedMessage("Your 48-hour trial has ended. Subscribe to restore research tools.")}));return}
    const key=String(token.chainId)+":"+String(token.pairAddress||"");
    if(!token.pairAddress){setBacktestResults(old=>({...old,[key]:"No indexed pool address is available for this token."}));return}
    setBacktestBusy(old=>({...old,[key]:true}));
@@ -1065,7 +1065,7 @@ async function refreshSpiderWallet(){
  }
 
  async function searchGlobal(overrideQuery=null){
-   if(!allowed){setGlobalStatus(lockedMessage("Your 10-day trial has ended. Subscribe to restore global search."));return}
+   if(!allowed){setGlobalStatus(lockedMessage("Your 48-hour trial has ended. Subscribe to restore global search."));return}
    const query=String(overrideQuery||globalQuery).trim();if(query.length<2){setGlobalStatus("Enter at least two characters.");return}
    if(overrideQuery)setGlobalQuery(query);
    setGlobalBusy(true);setGlobalStatus("Searching token markets, public web, X and wallet records…");setGlobalResults([]);
@@ -1098,7 +1098,7 @@ async function refreshSpiderWallet(){
  }
 
  async function refreshTrends(force=false){
-   if(!allowed){setTrendStatus(lockedMessage("Your 10-day trial has ended. Subscribe to restore trend intelligence."));return}
+   if(!allowed){setTrendStatus(lockedMessage("Your 48-hour trial has ended. Subscribe to restore trend intelligence."));return}
    setTrendBusy(true);setTrendStatus("Scanning permitted public RSS sources…");
    try{
      const response=await apiFetch(API+"/intelligence/trends?limit=30"+(force?"&refresh=true":""));
@@ -1111,7 +1111,7 @@ async function refreshSpiderWallet(){
  }
 
  async function searchTrendSubject(force=false,overrideQuery=null){
-   if(!allowed){setTrendSubjectStatus(lockedMessage("Your 10-day trial has ended. Subscribe to restore Trend-to-Memecoin research."));return}
+   if(!allowed){setTrendSubjectStatus(lockedMessage("Your 48-hour trial has ended. Subscribe to restore Trend-to-Memecoin research."));return}
    const query=String(overrideQuery||trendSubjectQuery).trim();
    if(query.length<2){setTrendSubjectStatus("Enter at least two characters to start a subject crawl.");return}
    if(overrideQuery)setTrendSubjectQuery(query);
@@ -1131,7 +1131,7 @@ async function refreshSpiderWallet(){
  }
 
  async function searchX(overrideQuery=null){
-   if(!allowed){setXStatus(lockedMessage("Your 10-day trial has ended. Subscribe to restore X research."));return}
+   if(!allowed){setXStatus(lockedMessage("Your 48-hour trial has ended. Subscribe to restore X research."));return}
    const query=String(overrideQuery||xQuery).trim();
    if(query.length<2){setXStatus("Enter at least two characters.");return}
    if(overrideQuery)setXQuery(query);
@@ -1157,7 +1157,7 @@ async function refreshSpiderWallet(){
 
  async function scanSpider(modeOverride){
    const activeMode=modeOverride||marketMode;
-   if(!allowed){setCrawlerStatus(lockedMessage("Your 10-day trial has ended. Subscribe to restore spider search."));return}
+   if(!allowed){setCrawlerStatus(lockedMessage("Your 48-hour trial has ended. Subscribe to restore spider search."));return}
    if(crawlerBusy){pendingScanRef.current=true;return}
    setCrawlerBusy(true);setCrawlerStatus("Connecting to HUNTX live discovery API…");
    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),45000);
@@ -1218,7 +1218,7 @@ async function refreshSpiderWallet(){
    .catch(e=>{if(!stale)setPerformanceStatus(String(e.message||"Trade performance unavailable"))});
   return()=>{stale=true};
  },[walletMode,activeTab,authToken,paid]);
- const trialPanel=trial&&!paid?<View style={[s.statusPanel,{marginTop:12,marginBottom:14,borderColor:"#9d5cff"}]}><Text style={s.statusEyebrow}>YOUR 10-DAY TRIAL · DAILY SIGNALS</Text><Text style={s.statusTitle}>10:00 AM + 7:00 PM LOCAL TIME</Text><Text style={s.mutedSmall}>Two daily high-priority market-signal slots. HUNTX uses your device time zone and only shows real, liquid, unflagged technical setups. A slot may remain empty when no setup qualifies.</Text><Text style={s.scanStatus}>{trialSignalStatus}</Text>{trialRecommendations.map(item=><View key={item.slot} style={{paddingVertical:8,borderBottomWidth:1,borderBottomColor:"#2e2054"}}><Text style={s.feature}>{item.slot} · {item.signal?.symbol||"No qualifying signal"}</Text><Text style={s.mutedSmall}>{item.signal?String(item.signal.setup||"").replace("_"," ")+" · "+String(item.signal.timeframe||"1h")+" · Liquidity $"+Number(item.signal.liquidityUsd||0).toLocaleString():"No verified high-priority setup was available at the last check."}</Text></View>)}</View>:null;
+ const trialPanel=trial&&!paid?<View style={[s.statusPanel,{marginTop:12,marginBottom:14,borderColor:"#9d5cff"}]}><Text style={s.statusEyebrow}>YOUR 48-HOUR TRIAL · DAILY SIGNALS</Text><Text style={s.statusTitle}>10:00 AM + 7:00 PM LOCAL TIME</Text><Text style={s.mutedSmall}>Two daily high-priority market-signal slots. HUNTX uses your device time zone and only shows real, liquid, unflagged technical setups. A slot may remain empty when no setup qualifies.</Text><Text style={s.scanStatus}>{trialSignalStatus}</Text>{trialRecommendations.map(item=><View key={item.slot} style={{paddingVertical:8,borderBottomWidth:1,borderBottomColor:"#2e2054"}}><Text style={s.feature}>{item.slot} · {item.signal?.symbol||"No qualifying signal"}</Text><Text style={s.mutedSmall}>{item.signal?String(item.signal.setup||"").replace("_"," ")+" · "+String(item.signal.timeframe||"1h")+" · Liquidity $"+Number(item.signal.liquidityUsd||0).toLocaleString():"No verified high-priority setup was available at the last check."}</Text></View>)}</View>:null;
  return <SafeAreaView style={s.root}><LinearGradient pointerEvents="none" colors={G.screen} style={s.ambient}/><View style={{flex:1,minHeight:0}}><ScrollView key={activeTab} horizontal={false} directionalLockEnabled={true} nestedScrollEnabled={true} showsHorizontalScrollIndicator={false} contentContainerStyle={[s.pad,{width:"100%",alignSelf:"stretch"}]}>
  <View style={s.brandHeader}><View style={{flex:1}}><BrandLogo/><Text style={s.sub}>MULTI-CHAIN INTELLIGENCE · MOBILE</Text></View><Pressable testID="open-assistant" accessibilityRole="button" accessibilityLabel="Open the AI assistant" onPress={()=>setActiveTab("command")} style={s.aiHeaderButton}><Icon name="robot-happy-outline" size={20} color="#7dd3fc"/><Text style={s.aiHeaderLabel}>AI CHAT</Text></Pressable></View>
  {activeTab!=="home"&&<View style={s.pageHeader}>
@@ -1463,7 +1463,7 @@ async function refreshSpiderWallet(){
 {activeTab==="signals"&&<View style={s.hero}>
   {trialPanel}
   <Text style={s.h2}>Trading Signals</Text><Text style={s.muted}>Live technical setups from public DEX market data and real GeckoTerminal candles. The engine checks SMA 9/21 crossovers on completed public candles. Choose a timeframe; live scans refresh every five minutes while this screen is open. It does not predict returns.</Text>
-  <View style={s.statusPanel}><Text style={s.statusEyebrow}>SIGNAL ENGINE</Text><Text style={s.statusTitle}>{paid?"LIVE SCAN AVAILABLE":"PREMIUM LOCKED"}</Text><Text style={s.mutedSmall}>{paid?"Only confirmed technical crossovers are listed. No setup is also a valid result.":"Signals unlock after verified premium subscription. The 10-day trial covers research features only."}</Text></View>
+  <View style={s.statusPanel}><Text style={s.statusEyebrow}>SIGNAL ENGINE</Text><Text style={s.statusTitle}>{paid?"LIVE SCAN AVAILABLE":"PREMIUM LOCKED"}</Text><Text style={s.mutedSmall}>{paid?"Only confirmed technical crossovers are listed. No setup is also a valid result.":"Signals unlock after verified premium subscription. The 48-hour trial covers research features only."}</Text></View>
   <View style={{flexDirection:"row",flexWrap:"wrap",gap:7,marginVertical:10}}>{["15m","1h","4h","1d"].map(tf=><Pressable key={tf} onPress={()=>setSignalTimeframe(tf)} style={{paddingVertical:8,paddingHorizontal:13,borderRadius:9,borderWidth:1,borderColor:signalTimeframe===tf?"#d9ccff":"#2e2054",backgroundColor:signalTimeframe===tf?"#2e2054":"#0e0a1c"}}><Text style={{color:signalTimeframe===tf?"#f6f3ff":"#7dd3fc",fontSize:11,fontWeight:"900"}}>{tf.toUpperCase()}</Text></Pressable>)}</View>
   <Pressable disabled={!paid||signalBusy} onPress={refreshLiveSignals} style={[s.button,(!paid||signalBusy)&&{opacity:.5}]}><Text style={s.btnText}>{signalBusy?"SCANNING…":"SCAN LIVE TECHNICAL SETUPS"}</Text></Pressable>
   <Text style={s.scanStatus}>{signalStatus}</Text>
@@ -1594,7 +1594,7 @@ async function refreshSpiderWallet(){
    <Text style={s.scanStatus}>{providerHealthStatus}</Text>
    <Text style={s.mutedSmall}>X search and AI chat are shown as credential configuration only; their account access, quota and billing are not verified here.</Text>
   </View>
-  <View style={s.statusPanel}><Text style={s.statusEyebrow}>ACCOUNT ACCESS</Text><Text style={s.statusTitle}>{authStatus}</Text><Text style={s.mutedSmall}>{paid?"All standard and premium features are enabled.":trial?"Your 10-day trial includes discovery, research, portfolio tools and two daily high-priority signal recommendations at 10:00 AM and 7:00 PM in your local time zone. Full signal feed and trading remain premium.":"Sign in to check your account entitlement."}</Text></View>
+  <View style={s.statusPanel}><Text style={s.statusEyebrow}>ACCOUNT ACCESS</Text><Text style={s.statusTitle}>{authStatus}</Text><Text style={s.mutedSmall}>{paid?"All standard and premium features are enabled.":trial?"Your 48-hour trial includes discovery, research, portfolio tools and two daily high-priority signal recommendations at 10:00 AM and 7:00 PM in your local time zone. Full signal feed and trading remain premium.":"Sign in to check your account entitlement."}</Text></View>
   <Pressable style={s.button} onPress={()=>{setAuthUrl("https://huntx-ai-visual-preview.onrender.com/auth.html");setAuthOpen(true)}}><Text style={s.btnText}>{authUser?"MANAGE ACCOUNT / SIGN OUT":"SIGN IN / CREATE ACCOUNT"}</Text></Pressable>
   <SubscriptionControls authToken={authToken} paid={paid}/>
   {!!authToken&&<DeleteAccount token={authToken} onDeleted={onAccountDeleted}/>}
@@ -1607,7 +1607,7 @@ async function refreshSpiderWallet(){
  <Text style={s.section}>TRADING PREMIUM</Text>
  {premium.map(x=><View style={s.row} key={x}><Text style={s.check}>✦</Text><Text style={s.feature}>{x}</Text><Text style={s.status}>{x==="Automatic Trading"?"NOT AVAILABLE YET":paid?"ACTIVE":"PAID"}</Text></View>)}
  <Text style={s.mutedSmall}>Premium access is granted only after the backend verifies a finalized USDC payment on Solana.</Text>
- <Text style={s.foot}>The 10-day trial is tracked by the HUNTX backend after verified email sign-in. Subscription billing uses one-time USDC invoices on Solana. Wallet-approved Jupiter swaps are available after Phantom SDK setup. Automatic trading is a separate, delegated-wallet feature; its live status is shown on the Automation tab.</Text>
+ <Text style={s.foot}>The 48-hour trial is tracked by the HUNTX backend after verified email sign-in. Subscription billing uses one-time USDC invoices on Solana. Wallet-approved Jupiter swaps are available after Phantom SDK setup. Automatic trading is a separate, delegated-wallet feature; its live status is shown on the Automation tab.</Text>
 
 </>}
 
