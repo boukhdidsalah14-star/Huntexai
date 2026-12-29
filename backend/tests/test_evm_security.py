@@ -66,7 +66,7 @@ class EvmSecurityReportTests(unittest.TestCase):
     def test_high_sell_tax_is_flagged(self):
         row = clean_report()
         row["sell_tax"] = "0.95"
-        report, _ = evm_security.build_report(row)
+        report, _, _ = evm_security.build_report(row)
         self.assertTrue(any("sell tax" in item.lower() for item in report["critical"]))
 
     def test_unlocked_or_unrecognised_lp_holders_are_not_called_locked(self):
