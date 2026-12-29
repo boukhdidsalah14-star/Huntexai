@@ -1,7 +1,6 @@
 """Web search mode of the spider crawler. Real results only, each with its source link.
 
-Full web coverage needs BRAVE_SEARCH_API_KEY or SEARXNG_URL. Without one, keyless public APIs give
-limited coverage (encyclopedia and tech-news results), and the response says so.
+Full web coverage needs BRAVE_SEARCH_API_KEY or SEARXNG_URL. Without one, keyless public APIs give limited coverage (news RSS, encyclopedia and tech-news results), and the response says so.
 """
 import html
 import json
@@ -91,7 +90,10 @@ def web_search(q: str = Query(..., min_length=2, max_length=200), limit: int = Q
                     results.append(row)
         except Exception as exc:
             errors[name] = type(exc).__name__
-    notice = ("Results from public web search." if coverage == "WEB" else
-              "Limited coverage: only Wikipedia and Hacker News. Full web search needs a search provider configured on the server.")
-    return {"ok": len(errors) < len(providers), "query": q.strip(), "coverage": coverage, "count": len(results[:limit]),
+    configured_names = {"brave", "searxng"}
+    configured_success = any(name in configured_names and name not in errors for name, _ in jobs)
+    effective_coverage = "WEB" if coverage == "WEB" and configured_success else "LIMITED_KEYLESS"
+    notice = ("Results include a configured web-search provider plus public feeds." if effective_coverage == "WEB" else
+              "Limited coverage: Google News RSS, Wikipedia and Hacker News only. Full web search needs a working search provider configured on the server.")
+    return {"ok": len(errors) < len(providers), "query": q.strip(), "coverage": effective_coverage, "count": len(results[:limit]),
             "results": results[:limit], "sourceErrors": errors, "notice": notice}
