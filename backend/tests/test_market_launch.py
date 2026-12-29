@@ -66,6 +66,13 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual([r["tokenAddress"] for r in p.sort_movers(rows, "gain")], ["a", "d"])
         self.assertEqual([r["tokenAddress"] for r in p.sort_movers(rows, "loss")], ["d", "a"])
 
+    def test_movers_sort_provider_numeric_strings_numerically(self):
+        rows = [{"tokenAddress": "a", "change24h": "9.5", "liquidityUsd": "9000"},
+                {"tokenAddress": "b", "change24h": "12.0", "liquidityUsd": "12000"},
+                {"tokenAddress": "c", "change24h": "-2.5", "liquidityUsd": "15000"}]
+        self.assertEqual([r["tokenAddress"] for r in p.sort_movers(rows, "gain")], ["b", "a", "c"])
+        self.assertEqual([r["tokenAddress"] for r in p.sort_movers(rows, "loss")], ["c", "a", "b"])
+
     def test_new_launches_group_profiles_and_fetch_each_supported_chain(self):
         urls = []
         def fetch(url, **k):
