@@ -57,7 +57,7 @@ class SignalFreshnessTests(unittest.TestCase):
         from unittest.mock import patch
         from app import crawler
         with patch.object(crawler, "scan", return_value={"dataState": "DELAYED", "tokens": [{"pairAddress": "pool"}]}), patch.object(crawler, "historical_chart") as chart:
-            result = crawler.live_technical_signals(limit=3, timeframe="1h", premium_user="test")
+            result = crawler.live_technical_signals(limit=3, timeframe="1h", min_liquidity_usd=20000, min_volume_24h=20000, premium_user="test")
         self.assertEqual(result["dataState"], "DELAYED")
         self.assertEqual(result["signals"], [])
         chart.assert_not_called()
