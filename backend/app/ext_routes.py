@@ -217,6 +217,14 @@ def token_intelligence(mint: str, mode: str = Query("CONFIRMED_OPPORTUNITY"), id
     }
 
 
+@router.get("/intelligence/token/{chain}/{address}", tags=["intelligence"])
+def evm_token_intelligence(chain: str, address: str, identity: dict = Depends(current_user)):
+    """Read-only GoPlus security screening for Ethereum and BNB Smart Chain tokens."""
+    _require_standard(identity["id"])
+    from app.evm_security import token_security
+    return token_security(chain, address)
+
+
 # ---------- payments ----------
 def settle_invoice(db, inv, signature, tx):
     """Activate or extend premium from a finalized payment, at most once per invoice and signature."""
