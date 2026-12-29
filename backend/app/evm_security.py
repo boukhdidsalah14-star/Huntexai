@@ -81,8 +81,9 @@ def build_report(data):
         value = data.get(field)
         if value not in ("0", "1", 0, 1, True, False):
             checks[field] = {"state": "UNVERIFIED", "value": None}
-            if core and core not in unverified:
-                unverified.append(core)
+            unknown = core or field.replace("_", " ").title()
+            if unknown not in unverified:
+                unverified.append(unknown)
             return
         actual = "1" if value is True else "0" if value is False else str(value)
         flagged = actual == bad_value
@@ -90,9 +91,7 @@ def build_report(data):
         if flagged:
             (critical if severity == "critical" else warnings).append(label)
 
-    flag("is_open_source", "Contract source is not verified", "critical", bad_value="0")
-    if "is_open_source" not in data:
-        unverified.append("Contract source")
+    flag("is_open_source", "Contract source is not verified", "critical", core="Contract source", bad_value="0")
     flag("is_honeypot", "GoPlus flags this token as a honeypot", "critical", "Sellability")
     flag("is_mintable", "Token contract has a mint function", "warning", "Mint authority")
     flag("owner_change_balance", "Owner can change holder balances", "critical")
@@ -127,6 +126,7 @@ def build_report(data):
             warnings.append("Reported sell tax is " + str(round(sell_tax * 100, 2)) + "%")
     if buy_tax is None:
         checks["buy_tax"] = {"state": "UNVERIFIED", "value": None}
+        unverified.append("Buy tax")
     elif buy_tax >= 0.50:
         critical.append("Reported buy tax is at least 50%")
     elif buy_tax >= 0.05:
@@ -135,6 +135,7 @@ def build_report(data):
     transfer_tax = _number(data.get("transfer_tax"))
     if transfer_tax is None:
         checks["transfer_tax"] = {"state": "UNVERIFIED", "value": None}
+        unverified.append("Transfer tax")
     elif transfer_tax >= 0.90:
         checks["transfer_tax"] = {"state": "FLAGGED", "value_percent": round(transfer_tax * 100, 4)}
         critical.append("Reported transfer tax is at least 90%")
@@ -181,28 +182,36 @@ def build_report(data):
     if lp_holders:
         lp_values = [_number(row.get("percent")) for row in lp_holders if isinstance(row, dict)]
         lp_values = [value for value in lp_values if value is not None and value >= 0]
-        locked_values = [_number(row.get("percent")) for row in lp_holders
-                         if isinstance(row, dict) and str(row.get("is_locked") or "0") == "1"]
+        lock_rows = [row for row in lp_holders if isinstance(row, dict) and row.get("is_locked") in ("0", "1", 0, 1, True, False)]
+        locked_values = [_number(row.get("percent")) for row in lock_rows
+                         if str(row.get("is_locked")) == "1" or row.get("is_locked") is True]
         locked_values = [value for value in locked_values if value is not None and value >= 0]
         reported_lp = min(100.0, sum(lp_values) * 100)
         locked_lp = min(100.0, sum(locked_values) * 100)
         locked_share = (locked_lp / reported_lp * 100) if reported_lp > 0 else None
-        checks["lp_lock_evidence"] = {
-            "state": "LOCKED_HOLDERS_REPORTED" if locked_lp > 0 else "NO_RECOGNISED_LOCKED_TOP_HOLDERS",
-            "top10_lp_percent": round(reported_lp, 3),
-            "top10_lp_locked_percent": round(locked_lp, 3),
-            "locked_share_of_reported_top10": round(locked_share, 3) if locked_share is not None else None,
-        }
-        if locked_lp <= 0:
-            warnings.append("No recognised locked or burn LP holders appear in GoPlus top-ten LP data")
-        elif locked_share is not None and locked_share < 50:
-            warnings.append("Less than half of the reported top-ten LP holdings are marked locked")
+        if not lock_rows:
+            checks["lp_lock_evidence"] = {"state": "UNVERIFIED", "top10_lp_percent": round(reported_lp, 3)}
+            unverified.append("Liquidity lock evidence")
+        else:
+            checks["lp_lock_evidence"] = {
+                "state": "LOCKED_HOLDERS_REPORTED" if locked_lp > 0 else "NO_RECOGNISED_LOCKED_TOP_HOLDERS",
+                "top10_lp_percent": round(reported_lp, 3),
+                "top10_lp_locked_percent": round(locked_lp, 3),
+                "locked_share_of_reported_top10": round(locked_share, 3) if locked_share is not None else None,
+            }
+            if locked_lp <= 0:
+                warnings.append("No recognised locked or burn LP holders appear in GoPlus top-ten LP data")
+            elif locked_share is not None and locked_share < 50:
+                warnings.append("Less than half of the reported top-ten LP holdings are marked locked")
     else:
         checks["lp_lock_evidence"] = {"state": "UNVERIFIED"}
         unverified.append("Liquidity lock evidence")
 
     owner_percent = _number(data.get("owner_percent"))
-    if owner_percent is not None and owner_percent > 0:
+    if owner_percent is None:
+        checks["owner_concentration"] = {"state": "UNVERIFIED"}
+        unverified.append("Owner concentration")
+    elif owner_percent > 0:
         owner_pct = owner_percent * 100
         checks["owner_concentration"] = {"state": "PRESENT", "percent": round(owner_pct, 3)}
         if owner_pct >= 20:
@@ -211,7 +220,10 @@ def build_report(data):
             warnings.append("Contract owner holds at least 5% of supply")
 
     creator_percent = _number(data.get("creator_percent"))
-    if creator_percent is not None and creator_percent > 0:
+    if creator_percent is None:
+        checks["creator_concentration"] = {"state": "UNVERIFIED"}
+        unverified.append("Creator concentration")
+    elif creator_percent > 0:
         creator_pct = creator_percent * 100
         checks["creator_concentration"] = {"state": "PRESENT", "percent": round(creator_pct, 3)}
         if creator_pct >= 20:
@@ -224,6 +236,7 @@ def build_report(data):
         checks["holder_count"] = {"state": "PRESENT", "count": int(holder_count)}
     else:
         checks["holder_count"] = {"state": "UNVERIFIED"}
+        unverified.append("Holder count")
 
     fake = data.get("fake_token")
     if isinstance(fake, dict) and str(fake.get("value")) == "1":
@@ -252,7 +265,8 @@ def build_report(data):
     }
     def _holder_view(holder):
         percent = _number(holder.get("percent"))
-        locked = str(holder.get("is_locked") or "0") == "1"
+        lock_value = holder.get("is_locked")
+        locked = True if lock_value in ("1", 1, True) else False if lock_value in ("0", 0, False) else None
         details = holder.get("locked_detail") if isinstance(holder.get("locked_detail"), list) else []
         return {
             "wallet_address": holder.get("address"),
