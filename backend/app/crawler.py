@@ -835,6 +835,84 @@ def historical_chart(
         raise HTTPException(502, "Live candle provider temporarily unavailable: " + str(exc)[:100])
 
 
+def _signal_levels(candles, direction):
+    """Derive transparent levels from actual OHLC candles; return None when inputs are incomplete."""
+    rows = []
+    for candle in (candles or [])[-30:]:
+        try:
+            opened, high, low, close = (float(candle[k]) for k in ("open", "high", "low", "close"))
+        except (KeyError, TypeError, ValueError):
+            continue
+        values = (opened, high, low, close)
+        if not all(math.isfinite(value) and value > 0 for value in values):
+            continue
+        if high < max(opened, close, low) or low > min(opened, close):
+            continue
+        rows.append({"open": opened, "high": high, "low": low, "close": close})
+    if len(rows) < 22:
+        return None
+
+    entry = rows[-1]["close"]
+    result = {"entryPrice": round(entry, 12), "stopLossPrice": None, "takeProfitPrice": None,
+              "riskRewardRatio": None,
+              "invalidation": "A completed candle reverses the SMA 9/21 crossover. EXIT_SETUP is a momentum warning, not a short-sale instruction."}
+    if direction != "LONG_SETUP":
+        return result
+
+    true_ranges = []
+    for index in range(max(1, len(rows) - 14), len(rows)):
+        current = rows[index]
+        previous_close = rows[index - 1]["close"]
+        true_ranges.append(max(current["high"] - current["low"],
+                               abs(current["high"] - previous_close),
+                               abs(current["low"] - previous_close)))
+    if not true_ranges:
+        return None
+    atr = sum(true_ranges) / len(true_ranges)
+    swing_low = min(row["low"] for row in rows[-9:])
+    stop = min(swing_low, entry - max(atr * 1.5, entry * 0.005))
+    risk = entry - stop
+    if not math.isfinite(stop) or stop <= 0 or risk <= 0:
+        return None
+    target = entry + risk * 2
+    if not math.isfinite(target) or target <= entry:
+        return None
+    result.update({"stopLossPrice": round(stop, 12), "takeProfitPrice": round(target, 12),
+                   "riskRewardRatio": 2.0, "atr14": round(atr, 12),
+                   "invalidation": "A completed candle closes at or below the stop-loss, or SMA 9 crosses back below SMA 21."})
+    return result
+
+
+def _signal_confidence(token, closes, fast_sma, slow_sma):
+    """Heuristic evidence score, never a probability or claimed win rate."""
+    score = 40
+    liquidity = _number(token.get("liquidityUsd")) or 0
+    volume = _number(token.get("volume24h")) or 0
+    flags = list(token.get("riskFlags") or [])
+    if liquidity >= 100000:
+        score += 15
+    elif liquidity >= 50000:
+        score += 10
+    if volume >= 100000:
+        score += 15
+    elif volume >= 50000:
+        score += 10
+    if len(closes) >= 50:
+        score += 10
+    if slow_sma > 0:
+        spread_pct = (fast_sma - slow_sma) / slow_sma * 100
+        if 0 < spread_pct <= 1:
+            score += 10
+        elif 0 < spread_pct <= 3:
+            score += 5
+        elif spread_pct > 3:
+            score -= 5
+    score -= min(30, len(flags) * 10)
+    score = max(0, min(100, int(round(score))))
+    label = "HIGH" if score >= 75 else ("MEDIUM" if score >= 55 else "LOW")
+    return score, label
+
+
 @router.get("/signals/live")
 def live_technical_signals(
     limit: int = Query(12, ge=3, le=30),
@@ -845,6 +923,12 @@ def live_technical_signals(
 ):
     """Scan real OHLCV data for a recent SMA 9/21 crossover; this is not a forecast."""
     market = scan(limit=150, chain="all", q="", sort="")
+    market_state = str(market.get("dataState") or "UNAVAILABLE").upper()
+    if market_state in ("UNAVAILABLE", "DELAYED"):
+        return {"ok": True, "strategy": "SMA 9/21 crossover on completed public OHLCV candles",
+                "timeframe": timeframe, "scannedCandidates": 0, "signals": [], "count": 0,
+                "scannedAt": datetime.now(timezone.utc).isoformat(), "dataState": market_state,
+                "notice": "Market data is unavailable or stale. No signals were generated."}
     candidates = []
     for token in market.get("tokens", []):
         try:
@@ -869,6 +953,9 @@ def live_technical_signals(
                 timeframe,
                 100,
             )
+            chart_state = str(chart.get("dataState") or "UNAVAILABLE").upper()
+            if chart_state in ("UNAVAILABLE", "DELAYED"):
+                return None
             candles = chart.get("candles") or []
             closes = [float(c.get("close")) for c in candles if c.get("close") is not None]
             if len(closes) < 24:
@@ -882,6 +969,11 @@ def live_technical_signals(
             )
             if not direction:
                 return None
+            levels = _signal_levels(candles, direction)
+            if not levels:
+                return None
+            evidence_score, evidence_label = _signal_confidence(token, closes, fast_now, slow_now)
+            data_state = "CACHED" if market_state == "CACHED" or chart.get("cacheHit") else "LIVE"
             return {
                 "id": str(token.get("chainId")) + ":" + str(token.get("tokenAddress")),
                 "chainId": token.get("chainId"),
@@ -891,6 +983,15 @@ def live_technical_signals(
                 "name": token.get("name"),
                 "logo": token.get("logo"),
                 "priceUsd": token.get("priceUsd"),
+                "entryPrice": levels["entryPrice"],
+                "stopLossPrice": levels["stopLossPrice"],
+                "takeProfitPrice": levels["takeProfitPrice"],
+                "riskRewardRatio": levels["riskRewardRatio"],
+                "atr14": levels.get("atr14"),
+                "invalidation": levels["invalidation"],
+                "confidenceScore": evidence_score,
+                "confidenceLabel": evidence_label,
+                "confidenceDisclaimer": "Evidence score is a heuristic ranking, not a probability of profit or a win-rate estimate.",
                 "change24h": token.get("change24h"),
                 "liquidityUsd": token.get("liquidityUsd"),
                 "volume24h": token.get("volume24h"),
@@ -901,6 +1002,8 @@ def live_technical_signals(
                 "fastSma": round(fast_now, 12),
                 "slowSma": round(slow_now, 12),
                 "riskFlags": token.get("riskFlags") or [],
+                "marketRiskLevel": token.get("marketRiskLevel") or "market-data-only",
+                "dataState": data_state,
                 "source": "GeckoTerminal OHLCV + public DEX market data",
             }
         except Exception:
@@ -918,7 +1021,8 @@ def live_technical_signals(
         "signals": signals,
         "count": len(signals),
         "scannedAt": datetime.now(timezone.utc).isoformat(),
-        "notice": "A technical setup is not a prediction or recommendation. Public DEX data can be delayed, incomplete or manipulated. No win rate is implied; verify liquidity, contract risks and execution conditions independently. EXIT_SETUP is not a short-sale instruction.",
+        "dataState": "CACHED" if market_state == "CACHED" else "LIVE",
+        "notice": "Entry, stop and target levels are derived from observed OHLC candles, not guarantees. Evidence scores are heuristic rankings, not probabilities. Public DEX data can be delayed, incomplete or manipulated; verify contract risks and execution conditions independently. EXIT_SETUP is not a short-sale instruction.",
     }
 
 
