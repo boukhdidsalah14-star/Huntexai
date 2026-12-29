@@ -50,5 +50,7 @@ jobs:
         run: npm run check:spider-wallet
       - name: Verify local trial reminder scheduling
         run: npm run check:trial-reminders
+      - name: Verify multi-chain Rug Shield wiring
+        run: npm run check:rug-shield
       - name: Validate Expo configuration
         run: npx expo config --type public
