@@ -354,7 +354,7 @@ def _indexed_evm_wallet(chain, address):
             "to": item.get("to"), "tokenSymbol": token.get("symbol"),
             "value": item.get("value"), "success": True, "status": "INDEXED",
         })
-    native = info.get("ETH") or {}
+    native = info.get("ETH") or info.get("BNB") or {}
     native_balance = native.get("balance")
     if native_balance is None and native.get("rawBalance") is not None:
         native_balance = str(Decimal(str(native["rawBalance"])) / (Decimal(10) ** 18))
@@ -368,7 +368,7 @@ def _indexed_evm_wallet(chain, address):
         "dataState": "LIVE", "indexer": "Ethplorer" if chain == "ethereum" else "Binplorer",
         "scannedAt": datetime.now(timezone.utc).isoformat(),
         "notice": "Live indexed EVM wallet data from " + ("Ethplorer" if chain == "ethereum" else "Binplorer") +
-                  ". Token holdings are limited by the provider's free tier; token prices are estimates when supplied. Recent history contains indexed token operations, not a complete archive.",
+                  ". Powered by Ethplorer/Binplorer public APIs. Token holdings are limited by the provider's free tier; token prices are estimates when supplied. Recent history contains indexed token operations, not a complete archive.",
     }
 
 
