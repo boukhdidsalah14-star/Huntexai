@@ -83,7 +83,16 @@ def build_report(data):
     def record(name, state, value=None, detail=None):
         checks[name] = {"state": state, "value": value, **({"detail": detail} if detail else {})}
         if state == "UNVERIFIED":
-            unverified.append(name.replace("_", " ").title())
+            unverified.append({
+                "mint_authority": "Mint authority",
+                "freeze_authority": "Freeze authority",
+                "holder_concentration": "Holder concentration",
+                "market_liquidity": "Liquidity",
+                "lp_lock_evidence": "Liquidity",
+                "sellability": "Sellability",
+                "mutable_metadata": "Metadata mutability",
+                "insider_networks": "Insider networks",
+            }.get(name, name.replace("_", " ").title()))
 
     mint_authority = token.get("mintAuthority", data.get("mintAuthority"))
     if "mintAuthority" in token or "mintAuthority" in data:
@@ -148,6 +157,9 @@ def build_report(data):
             warnings.append("No locked LP share was reported in the returned markets")
     else:
         record("lp_lock_evidence", "UNVERIFIED")
+
+    # RugCheck does not perform a live sell simulation; keep sellability explicitly unknown.
+    record("sellability", "UNVERIFIED")
 
     insider_count = data.get("graphInsidersDetected")
     networks = data.get("insiderNetworks") if isinstance(data.get("insiderNetworks"), list) else []
