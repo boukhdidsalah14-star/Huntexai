@@ -95,5 +95,5 @@ def web_search(q: str = Query(..., min_length=2, max_length=200), limit: int = Q
     effective_coverage = "WEB" if coverage == "WEB" and configured_success else "LIMITED_KEYLESS"
     notice = ("Results include a configured web-search provider plus public feeds." if effective_coverage == "WEB" else
               "Limited coverage: Google News RSS, Wikipedia and Hacker News only. Full web search needs a working search provider configured on the server.")
-    return {"ok": len(errors) < len(providers), "query": q.strip(), "coverage": effective_coverage, "count": len(results[:limit]),
+    return {"ok": len(results) > 0, "query": q.strip(), "coverage": effective_coverage, "scannedAt": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(), "sourceCount": len([name for name, _ in jobs if name not in errors]), "count": len(results[:limit]),
             "results": results[:limit], "sourceErrors": errors, "notice": notice}
