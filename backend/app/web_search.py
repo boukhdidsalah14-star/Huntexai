@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote, urlencode
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from urllib.request import Request, urlopen
 
 from fastapi import APIRouter, Query
@@ -27,8 +28,19 @@ def _clean(text):
     return html.unescape(re.sub(r"<[^>]+>", "", str(text or ""))).strip()[:400]
 
 
-def _row(title, url, text, source):
-    return {"title": _clean(title), "url": str(url or ""), "text": _clean(text), "source": source, "type": "WEB"}
+def _row(title, url, text, source, published_at=None):
+    return {"title": _clean(title), "url": str(url or ""), "text": _clean(text), "source": source,
+            "type": "WEB", "publishedAt": published_at}
+
+
+def _published_at(value):
+    try:
+        parsed = parsedate_to_datetime(value)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc).isoformat()
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 def brave(q):
@@ -52,7 +64,7 @@ def google_news(q):
     for item in root.findall(".//item")[:12]:
         source = item.findtext("source") or "Google News RSS"
         row = _row(item.findtext("title"), item.findtext("link"),
-                   item.findtext("description") or item.findtext("pubDate"), "Google News RSS · " + _clean(source))
+                   item.findtext("description"), "Google News RSS · " + _clean(source), _published_at(item.findtext("pubDate")))
         if row["url"].startswith(("https://", "http://")):
             rows.append(row)
     return rows
@@ -67,7 +79,7 @@ def wikipedia(q):
 def hackernews(q):
     data = _get("https://hn.algolia.com/api/v1/search?" + urlencode({"query": q, "tags": "story", "hitsPerPage": 10}))
     return [_row(x.get("title"), x.get("url") or "https://news.ycombinator.com/item?id=" + str(x.get("objectID")),
-                 f"{x.get('points', 0)} points · {str(x.get('created_at'))[:10]}", "Hacker News") for x in data.get("hits") or []]
+                 f"{x.get('points', 0)} points", "Hacker News", x.get("created_at")) for x in data.get("hits") or []]
 
 
 def _providers():
