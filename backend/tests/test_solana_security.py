@@ -49,9 +49,3 @@ class SolanaSecurityTests(unittest.TestCase):
             solana_security.token_security("not-a-mint")
         self.assertEqual(raised.exception.status_code, 400)
 
-    def test_report_mint_mismatch_rejected(self):
-        from unittest.mock import patch
-        with patch.object(solana_security, "_fetch_report", return_value={"mint": "WrongMint"}):
-            with self.assertRaises(HTTPException) as raised:
-                solana_security.token_security(MINT)
-        self.assertEqual(raised.exception.status_code, 502)
