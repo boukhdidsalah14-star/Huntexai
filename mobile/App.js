@@ -1100,15 +1100,15 @@ async function refreshSpiderWallet(){
    const results=[],failures=[];
    try{
      const jobs=await Promise.allSettled([
-       apiFetch("https://huntx-ai-api.onrender.com/crawler/search?q="+encodeURIComponent(query)+"&chain=all&limit=30").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Token search unavailable");return d.tokens||[]}),
-       apiFetch("https://huntx-ai-api.onrender.com/crawler/x-search?q="+encodeURIComponent(query)+"&limit=15").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"X search unavailable");return d.posts||[]}),
-       apiFetch("https://huntx-ai-api.onrender.com/crawler/web?q="+encodeURIComponent(query)+"&limit=20").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Public web search unavailable");return d.results||[]})
+       apiFetch("https://huntx-ai-api.onrender.com/crawler/search?q="+encodeURIComponent(query)+"&chain=all&limit=30").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Token search unavailable");return d}),
+       apiFetch("https://huntx-ai-api.onrender.com/crawler/x-search?q="+encodeURIComponent(query)+"&limit=15").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"X search unavailable");return d}),
+       apiFetch("https://huntx-ai-api.onrender.com/crawler/web?q="+encodeURIComponent(query)+"&limit=20").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Public web search unavailable");return d})
      ]);
-     if(jobs[0].status==="fulfilled")results.push(...jobs[0].value.map(t=>({...t,type:"TOKEN",source:"LIVE TOKEN MARKET"})));
+     if(jobs[0].status==="fulfilled")results.push(...(jobs[0].value.tokens||[]).map(t=>({...t,type:"TOKEN",source:"LIVE TOKEN MARKET",scannedAt:jobs[0].value.scannedAt})));
      else failures.push("TOKEN MARKET: "+String(jobs[0].reason?.message||jobs[0].reason));
-     if(jobs[1].status==="fulfilled")results.push(...jobs[1].value.map(p=>({...p,type:"X POST",source:"PUBLIC X"})));
+     if(jobs[1].status==="fulfilled")results.push(...(jobs[1].value.posts||[]).map(p=>({...p,type:"X POST",source:"X API v2",scannedAt:jobs[1].value.scannedAt})));
      else failures.push("X: "+String(jobs[1].reason?.message||jobs[1].reason));
-     if(jobs[2].status==="fulfilled")results.push(...jobs[2].value.map(row=>({...row,type:"WEB",source:row.source||"PUBLIC WEB"})));
+     if(jobs[2].status==="fulfilled")results.push(...(jobs[2].value.results||[]).map(row=>({...row,type:"WEB",source:row.source||"PUBLIC WEB",scannedAt:jobs[2].value.scannedAt})));
      else failures.push("WEB: "+String(jobs[2].reason?.message||jobs[2].reason));
      if(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(query)){
        try{const r=await apiFetch("https://huntx-ai-api.onrender.com/wallet/solana/"+encodeURIComponent(query));const d=await r.json();if(!r.ok)throw new Error(d.detail||"Wallet lookup unavailable");results.unshift({...d,type:"WALLET",source:"SOLANA PUBLIC RPC"});}
@@ -1488,12 +1488,12 @@ async function refreshSpiderWallet(){
  </View>}
  {activeTab==="global"&&<>
   <View style={s.hero}>
-   <Text style={s.h2}>GLOBAL SEARCH</Text><Text style={s.muted}>One search across live token markets, public web results, public X posts and public Solana wallet data. Paste a public wallet address to inspect it directly.</Text>
+   <Text style={s.h2}>GLOBAL SEARCH</Text><Text style={s.muted}>One search across live token markets, limited keyless public web sources, official X results when authorised, and public Solana / Ethereum / BNB wallet snapshots. Paste a public wallet address to inspect it directly.</Text>
    <View style={s.searchRow}><TextInput value={globalQuery} onChangeText={setGlobalQuery} placeholder="Search tokens, wallets, posts…" placeholderTextColor="#7a70a8" style={[s.input,{flex:1,minWidth:0,marginBottom:0}]}/><Pressable style={[s.scanButton,globalBusy&&{opacity:.55}]} disabled={globalBusy} onPress={searchGlobal}><Text style={s.btnText}>{globalBusy?"…":"SEARCH"}</Text></Pressable></View>
    <Text style={s.scanStatus}>{globalStatus||"GLOBAL CRAWLER · READY"}</Text>
    {!!globalHistory.length&&<View style={{marginBottom:8}}><Text style={s.section}>RECENT GLOBAL SEARCHES</Text>{globalHistory.slice(0,5).map((item,i)=><Pressable key={item.query+"-"+i} onPress={()=>searchGlobal(item.query)} style={{paddingVertical:7,borderBottomWidth:1,borderBottomColor:"#171030"}}><Text style={s.feature}>{item.query}</Text><Text style={s.mutedSmall}>{item.count} matches · {new Date(item.scannedAt).toLocaleString()} · RE-SCAN</Text></Pressable>)}</View>}
    <IndependentCrawlerRadar html={GLOBAL_SEARCH_CRAWLER_HTML} records={globalResults} status={globalStatus} busy={globalBusy}/>
-   {globalResults.map((item,i)=><Pressable key={String(item.id||item.address||item.tokenAddress||item.url||i)} onPress={()=>item.url&&Linking.openURL(item.url)} style={s.row}><View style={{flex:1}}><Text style={s.feature}>{item.title||item.type||item.symbol||item.name||"SEARCH RESULT"}</Text><Text numberOfLines={3} style={s.mutedSmall}>{item.text||item.summary||item.address||item.tokenAddress||item.name||item.source}</Text></View><Text style={s.status}>{item.source||""}</Text></Pressable>)}
+   {globalResults.map((item,i)=><Pressable key={String(item.id||item.address||item.tokenAddress||item.url||i)} onPress={()=>item.url&&Linking.openURL(item.url)} style={s.row}><View style={{flex:1}}><Text style={s.feature}>{item.title||item.type||item.symbol||item.name||"SEARCH RESULT"}</Text><Text numberOfLines={3} style={s.mutedSmall}>{item.text||item.summary||item.address||item.tokenAddress||item.name||item.source}</Text><Text style={s.mutedSmall}>{item.publishedAt||item.createdAt||item.scannedAt||"Source timestamp unavailable"}</Text></View><Text style={s.status}>{item.source||""}</Text></Pressable>)}
    {!globalResults.length&&!globalBusy&&<Text style={s.mutedSmall}>Search to trace matching public records. No sample results are shown.</Text>}
   </View>
  </>}
