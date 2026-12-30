@@ -39,7 +39,7 @@ class PublicWebSearchTests(unittest.TestCase):
     def test_google_news_rss_is_normalised_with_real_source_link(self):
         xml = b"""<?xml version="1.0"?><rss><channel><item>
         <title>Memecoin market report</title><link>https://news.example/story</link>
-        <description>Market coverage</description><source>Example News</source>
+        <description>Market coverage</description><pubDate>Mon, 28 Dec 2026 12:00:00 GMT</pubDate><source>Example News</source>
         </item></channel></rss>"""
         with patch.object(web_search, "urlopen", return_value=FakeResponse(xml)):
             rows = web_search.google_news("memecoin")
@@ -47,6 +47,7 @@ class PublicWebSearchTests(unittest.TestCase):
         self.assertEqual(rows[0]["source"], "Google News RSS · Example News")
         self.assertEqual(rows[0]["url"], "https://news.example/story")
         self.assertEqual(rows[0]["type"], "WEB")
+        self.assertEqual(rows[0]["publishedAt"], "2026-12-28T12:00:00+00:00")
 
 
 if __name__ == "__main__":
