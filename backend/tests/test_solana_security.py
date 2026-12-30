@@ -41,8 +41,8 @@ class SolanaSecurityTests(unittest.TestCase):
         report = solana_security.build_report({"mint": MINT, "risks": []})
         summary = solana_security.risk_summary(report)
         self.assertEqual(summary["level"], "UNKNOWN")
-        self.assertIn("Mint Authority", report["unverified"])
-        self.assertIn("Holder Concentration", report["unverified"])
+        self.assertIn("Mint authority", report["unverified"])
+        self.assertIn("Holder concentration", report["unverified"])
 
     def test_invalid_mint_rejected(self):
         with self.assertRaises(HTTPException) as raised:
