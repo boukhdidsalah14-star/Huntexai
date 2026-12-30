@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from urllib.request import Request, urlopen
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 from fastapi import APIRouter, HTTPException
 import json
 import math
@@ -299,19 +299,99 @@ def _evm_call(chain, method, params):
     raise RuntimeError("no RPC endpoint answered")
 
 
+def _ethplorer_request(chain, method, address, limit=10):
+    """Keyless Ethplorer/Binplorer public indexer. freekey has strict shared rate limits."""
+    hosts = {"ethereum": "https://api.ethplorer.io", "bsc": "https://api.binplorer.com"}
+    api_key = os.getenv("ETHPLORER_API_KEY", "freekey").strip() or "freekey"
+    params = {"apiKey": api_key}
+    if method == "getAddressInfo":
+        params["showTxsCount"] = "true"
+    else:
+        params["limit"] = str(limit)
+    url = hosts[chain] + "/" + method + "/" + quote(address, safe="") + "?" + urlencode(params)
+    request = Request(url, headers={"Accept": "application/json", "User-Agent": "HUNTX-AI/1.0"})
+    with urlopen(request, timeout=10) as response:
+        payload = json.loads(response.read(1_500_000).decode("utf-8"))
+    if isinstance(payload, dict) and payload.get("error"):
+        raise RuntimeError(str(payload["error"].get("message") or "Indexer returned an error"))
+    return payload
+
+
+def _indexed_evm_wallet(chain, address):
+    info = _ethplorer_request(chain, "getAddressInfo", address)
+    history = _ethplorer_request(chain, "getAddressHistory", address, limit=12)
+    tokens = []
+    for item in info.get("tokens") or []:
+        token = item.get("tokenInfo") or {}
+        try:
+            decimals = int(token.get("decimals") or 0)
+            raw = item.get("rawBalance")
+            amount = (Decimal(str(raw)) / (Decimal(10) ** decimals)) if raw is not None else Decimal(str(item.get("balance") or 0))
+        except (InvalidOperation, TypeError, ValueError, OverflowError):
+            continue
+        if amount <= 0:
+            continue
+        price = None
+        try:
+            price = Decimal(str((token.get("price") or {}).get("rate")))
+            if price <= 0:
+                price = None
+        except (InvalidOperation, TypeError, ValueError):
+            price = None
+        tokens.append({
+            "address": token.get("address"), "symbol": token.get("symbol") or "UNKNOWN",
+            "name": token.get("name"), "decimals": decimals, "amount": str(amount),
+            "priceUsd": float(price) if price is not None else None,
+            "estimatedValueUsd": float(amount * price) if price is not None else None,
+            "logo": token.get("image"),
+        })
+    transactions = []
+    for item in (history.get("operations") if isinstance(history, dict) else []) or []:
+        token = item.get("tokenInfo") or {}
+        transactions.append({
+            "signature": item.get("transactionHash"), "timestamp": item.get("timestamp"),
+            "type": item.get("type") or "transfer", "from": item.get("from"),
+            "to": item.get("to"), "tokenSymbol": token.get("symbol"),
+            "value": item.get("value"), "success": True, "status": "INDEXED",
+        })
+    native = info.get("ETH") or {}
+    native_balance = native.get("balance")
+    if native_balance is None and native.get("rawBalance") is not None:
+        native_balance = str(Decimal(str(native["rawBalance"])) / (Decimal(10) ** 18))
+    return {
+        "ok": True, "chain": chain, "address": address, "asset": EVM_CHAINS[chain][0],
+        "nativeBalance": str(native_balance if native_balance is not None else "0"),
+        "sentTransactionCount": info.get("countTxs"), "transactionCount": info.get("countTxs"),
+        "tokenHoldings": tokens, "tokenCount": len(tokens),
+        "portfolioValueUsd": sum((item["estimatedValueUsd"] or 0) for item in tokens),
+        "recentTransactions": transactions, "historyCount": len(transactions),
+        "dataState": "LIVE", "indexer": "Ethplorer" if chain == "ethereum" else "Binplorer",
+        "scannedAt": datetime.now(timezone.utc).isoformat(),
+        "notice": "Live indexed EVM wallet data from " + ("Ethplorer" if chain == "ethereum" else "Binplorer") +
+                  ". Token holdings are limited by the provider's free tier; token prices are estimates when supplied. Recent history contains indexed token operations, not a complete archive.",
+    }
+
+
 @router.get("/evm/{chain}/{address}")
 def evm_wallet(chain: str, address: str):
-    """Public native-coin balance and sent-transaction count. Token holdings need an indexer and are not guessed."""
+    """Read-only EVM wallet snapshot with public indexer data and RPC fallback."""
     if chain not in EVM_CHAINS:
         raise HTTPException(400, "Chain must be ethereum or bsc.")
     if not EVM_ADDR.fullmatch(address):
         raise HTTPException(400, "Enter a valid public wallet address.")
+    indexer_error = None
+    try:
+        return _indexed_evm_wallet(chain, address)
+    except Exception as exc:
+        indexer_error = type(exc).__name__
     try:
         balance = int(_evm_call(chain, "eth_getBalance", [address, "latest"]), 16)
         sent = int(_evm_call(chain, "eth_getTransactionCount", [address, "latest"]), 16)
     except Exception:
-        raise HTTPException(502, "Live wallet data is unavailable right now.")
+        raise HTTPException(502, "Live wallet data is unavailable from the public indexer and RPC. Retry later.")
     return {"ok": True, "chain": chain, "address": address, "asset": EVM_CHAINS[chain][0],
             "nativeBalance": str(Decimal(balance) / Decimal(10) ** 18), "sentTransactionCount": sent,
+            "tokenHoldings": [], "tokenCount": 0, "recentTransactions": [],
+            "dataState": "PARTIAL", "indexer": "UNAVAILABLE", "indexerError": indexer_error,
             "scannedAt": datetime.now(timezone.utc).isoformat(),
-            "notice": "Native balance and sent-transaction count from public RPC. Token holdings and history are not available for this chain yet."}
+            "notice": "Public RPC fallback only: native balance and outbound transaction count are live. Token holdings and indexed history are unavailable because the public indexer did not respond."}
