@@ -1112,7 +1112,10 @@ async function refreshSpiderWallet(){
      else failures.push("WEB: "+String(jobs[2].reason?.message||jobs[2].reason));
      if(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(query)){
        try{const r=await apiFetch("https://huntx-ai-api.onrender.com/wallet/solana/"+encodeURIComponent(query));const d=await r.json();if(!r.ok)throw new Error(d.detail||"Wallet lookup unavailable");results.unshift({...d,type:"WALLET",source:"SOLANA PUBLIC RPC"});}
-       catch(error){failures.push("WALLET: "+String(error.message||error));}
+       catch(error){failures.push("SOLANA WALLET: "+String(error.message||error));}
+     }else if(/^0x[a-fA-F0-9]{40}$/.test(query)){
+       const evm=await Promise.allSettled(["ethereum","bsc"].map(async chain=>{const r=await apiFetch("https://huntx-ai-api.onrender.com/wallet/evm/"+chain+"/"+encodeURIComponent(query));const d=await r.json();if(!r.ok)throw new Error(d.detail||"Wallet lookup unavailable");return d;}));
+       for(let i=0;i<evm.length;i++){if(evm[i].status==="fulfilled")results.unshift({...evm[i].value,type:"WALLET",source:evm[i].value.chain.toUpperCase()+" PUBLIC RPC"});else failures.push(["ETHEREUM","BNB"][i]+" WALLET: "+String(evm[i].reason?.message||evm[i].reason));}
      }
      setGlobalResults(results);
      const historyItem={query,scannedAt:new Date().toISOString(),count:results.length};
