@@ -947,7 +947,7 @@ async function refreshSpiderWallet(){
      const historyItem={query:address,chain,scannedAt:data.scannedAt||new Date().toISOString(),count:data.tokenCount||data.tokenHoldings?.length||data.sentTransactionCount||0};
      const nextHistory=[historyItem,...walletSearchHistory.filter(item=>String(item.query||"").toLowerCase()!==address.toLowerCase()||(item.chain||"solana")!==chain)].slice(0,10);
      setWalletSearchHistory(nextHistory);AsyncStorage.setItem("huntx_wallet_search_history_v1",JSON.stringify(nextHistory)).catch(()=>{});
-     setWalletStatus((data.dataState||"LIVE")+" "+chain.toUpperCase()+" WALLET SNAPSHOT READY · "+(chain==="solana"?"TOKEN PRICES "+(data.priceState||"UNKNOWN"):"NATIVE BALANCE + TRANSACTION COUNT"));
+     setWalletStatus((data.dataState||"LIVE")+" "+chain.toUpperCase()+" WALLET SNAPSHOT READY · "+(chain==="solana"?"TOKEN PRICES "+(data.priceState||"UNKNOWN"):(data.indexer&&data.indexer!=="UNAVAILABLE"?"INDEXED TOKENS + RECENT OPERATIONS":"PUBLIC RPC FALLBACK · NATIVE BALANCE ONLY")));
    }catch(error){setWalletData(null);setWalletStatus(String(error.message||"Wallet analysis unavailable"))}
    finally{setWalletBusy(false)}
  }
