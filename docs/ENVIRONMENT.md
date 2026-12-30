@@ -11,7 +11,8 @@ Never commit values. Set them in the Render dashboard.
 | `BIRDEYE_API_KEY` | optional | Enables Birdeye as a trending provider. Without it Birdeye reports itself unavailable. |
 | `GOPLUS_API_TOKEN` | optional | Bearer token for GoPlus token security if the public request is rejected. GoPlus documents a free 30-calls/minute tier; HUNTX caches results and caps requests locally. Used for read-only Ethereum and BNB Chain Rug Shield scans. |
 | `HUNTX_SMART_WALLET_LABELS_JSON` | optional | JSON object mapping public Solana wallet addresses to source-backed labels for the Step 6 scanner. Leave unset until the label source and maintenance process are verified. |
-| `X_BEARER_TOKEN` | optional | Official X API search. |
+| `X_BEARER_TOKEN` | optional | Official X API search; X now uses pay-per-use credits and requires authorised access. |
+| `ETHPLORER_API_KEY` | optional | Higher-quota Ethplorer/Binplorer wallet indexing for Ethereum and BNB Chain. If unset, HUNTX uses the public `freekey` with strict shared limits and honest RPC-only fallback when the indexer is unavailable. |
 | `OPENAI_API_KEY` | optional | Hosted AI assistant responses. ChatGPT subscriptions do not include API usage. |
 | `BRAVE_SEARCH_API_KEY` or `SEARXNG_URL` | optional | Broader web-search providers. |
 | `ZEROX_API_KEY` | required for EVM swap quotes | 0x Swap API access for Ethereum and BNB Smart Chain routes. |

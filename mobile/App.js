@@ -357,6 +357,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  const [tokenOnchainInfo,setTokenOnchainInfo]=useState(null),[tokenOnchainStatus,setTokenOnchainStatus]=useState("");
  const [dangerScan,setDangerScan]=useState(null),[dangerScanStatus,setDangerScanStatus]=useState("DANGER SCAN NOT RUN"),[dangerScanBusy,setDangerScanBusy]=useState(false);
  const [walletAddress,setWalletAddress]=useState('');
+ const [walletChain,setWalletChain]=useState("solana");
  const [walletData,setWalletData]=useState(null);
  const [walletStatus,setWalletStatus]=useState('');
  const [walletBusy,setWalletBusy]=useState(false);
@@ -928,21 +929,25 @@ async function refreshSpiderWallet(){
      setSpiderTradeStatus(String(error.message||"Spider Wallet swap failed.")+(submitted?" · Do not repeat this order until you have checked trade history and your wallet.":""));
    }finally{setSpiderTradeBusy(false);}
  }
- async function analyzeWallet(overrideAddress=null){
+ async function analyzeWallet(overrideAddress=null,overrideChain=null){
    if(!allowed){setWalletStatus(lockedMessage("Your 48-hour trial has ended. Subscribe to restore wallet analysis."));return}
+   const chain=overrideChain||walletChain;
    const address=String(overrideAddress||walletAddress).trim();
-   if(!address){setWalletStatus("Enter a public Solana wallet address.");return}
+   if(!address){setWalletStatus("Enter a public "+chain.toUpperCase()+" wallet address.");return}
+   if(chain==="solana"&&!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)){setWalletStatus("Enter a valid public Solana wallet address.");return}
+   if(chain!=="solana"&&!/^0x[a-fA-F0-9]{40}$/.test(address)){setWalletStatus("Enter a valid public EVM wallet address (0x followed by 40 hexadecimal characters).");return}
    if(overrideAddress)setWalletAddress(address);
-   setWalletBusy(true);setWalletStatus("Reading public on-chain data…");
+   setWalletChain(chain);setWalletBusy(true);setWalletData(null);setWalletStatus("Reading live "+chain.toUpperCase()+" public-chain data…");
    try{
-     const response=await apiFetch("https://huntx-ai-api.onrender.com/wallet/solana/"+encodeURIComponent(address));
+     const path=chain==="solana"?"/wallet/solana/"+encodeURIComponent(address):"/wallet/evm/"+chain+"/"+encodeURIComponent(address);
+     const response=await apiFetch("https://huntx-ai-api.onrender.com"+path);
      const data=await response.json();
      if(!response.ok)throw new Error(data.detail||"Wallet lookup failed");
      setWalletData(data);
-     const historyItem={query:address,scannedAt:data.scannedAt||new Date().toISOString(),count:data.tokenCount||data.tokenHoldings?.length||0};
-     const nextHistory=[historyItem,...walletSearchHistory.filter(item=>String(item.query||"").toLowerCase()!==address.toLowerCase())].slice(0,10);
+     const historyItem={query:address,chain,scannedAt:data.scannedAt||new Date().toISOString(),count:data.tokenCount||data.tokenHoldings?.length||data.sentTransactionCount||0};
+     const nextHistory=[historyItem,...walletSearchHistory.filter(item=>String(item.query||"").toLowerCase()!==address.toLowerCase()||(item.chain||"solana")!==chain)].slice(0,10);
      setWalletSearchHistory(nextHistory);AsyncStorage.setItem("huntx_wallet_search_history_v1",JSON.stringify(nextHistory)).catch(()=>{});
-     setWalletStatus((data.dataState||"LIVE")+" WALLET SNAPSHOT READY · PRICES "+(data.priceState||"UNKNOWN"));
+     setWalletStatus((data.dataState||"LIVE")+" "+chain.toUpperCase()+" WALLET SNAPSHOT READY · "+(chain==="solana"?"TOKEN PRICES "+(data.priceState||"UNKNOWN"):(data.indexer&&data.indexer!=="UNAVAILABLE"?"INDEXED TOKENS + RECENT OPERATIONS":"PUBLIC RPC FALLBACK · NATIVE BALANCE ONLY")));
    }catch(error){setWalletData(null);setWalletStatus(String(error.message||"Wallet analysis unavailable"))}
    finally{setWalletBusy(false)}
  }
@@ -1095,19 +1100,22 @@ async function refreshSpiderWallet(){
    const results=[],failures=[];
    try{
      const jobs=await Promise.allSettled([
-       apiFetch("https://huntx-ai-api.onrender.com/crawler/search?q="+encodeURIComponent(query)+"&chain=all&limit=30").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Token search unavailable");return d.tokens||[]}),
-       apiFetch("https://huntx-ai-api.onrender.com/crawler/x-search?q="+encodeURIComponent(query)+"&limit=15").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"X search unavailable");return d.posts||[]}),
-       apiFetch("https://huntx-ai-api.onrender.com/crawler/web?q="+encodeURIComponent(query)+"&limit=20").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Public web search unavailable");return d.results||[]})
+       apiFetch("https://huntx-ai-api.onrender.com/crawler/search?q="+encodeURIComponent(query)+"&chain=all&limit=30").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Token search unavailable");return d}),
+       apiFetch("https://huntx-ai-api.onrender.com/crawler/x-search?q="+encodeURIComponent(query)+"&limit=15").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"X search unavailable");return d}),
+       apiFetch("https://huntx-ai-api.onrender.com/crawler/web?q="+encodeURIComponent(query)+"&limit=20").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Public web search unavailable");return d})
      ]);
-     if(jobs[0].status==="fulfilled")results.push(...jobs[0].value.map(t=>({...t,type:"TOKEN",source:"LIVE TOKEN MARKET"})));
+     if(jobs[0].status==="fulfilled")results.push(...(jobs[0].value.tokens||[]).map(t=>({...t,type:"TOKEN",source:"LIVE TOKEN MARKET",scannedAt:jobs[0].value.scannedAt})));
      else failures.push("TOKEN MARKET: "+String(jobs[0].reason?.message||jobs[0].reason));
-     if(jobs[1].status==="fulfilled")results.push(...jobs[1].value.map(p=>({...p,type:"X POST",source:"PUBLIC X"})));
+     if(jobs[1].status==="fulfilled")results.push(...(jobs[1].value.posts||[]).map(p=>({...p,type:"X POST",source:"X API v2",scannedAt:jobs[1].value.scannedAt})));
      else failures.push("X: "+String(jobs[1].reason?.message||jobs[1].reason));
-     if(jobs[2].status==="fulfilled")results.push(...jobs[2].value.map(row=>({...row,type:"WEB",source:row.source||"PUBLIC WEB"})));
+     if(jobs[2].status==="fulfilled")results.push(...(jobs[2].value.results||[]).map(row=>({...row,type:"WEB",source:row.source||"PUBLIC WEB",scannedAt:jobs[2].value.scannedAt})));
      else failures.push("WEB: "+String(jobs[2].reason?.message||jobs[2].reason));
      if(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(query)){
        try{const r=await apiFetch("https://huntx-ai-api.onrender.com/wallet/solana/"+encodeURIComponent(query));const d=await r.json();if(!r.ok)throw new Error(d.detail||"Wallet lookup unavailable");results.unshift({...d,type:"WALLET",source:"SOLANA PUBLIC RPC"});}
-       catch(error){failures.push("WALLET: "+String(error.message||error));}
+       catch(error){failures.push("SOLANA WALLET: "+String(error.message||error));}
+     }else if(/^0x[a-fA-F0-9]{40}$/.test(query)){
+       const evm=await Promise.allSettled(["ethereum","bsc"].map(async chain=>{const r=await apiFetch("https://huntx-ai-api.onrender.com/wallet/evm/"+chain+"/"+encodeURIComponent(query));const d=await r.json();if(!r.ok)throw new Error(d.detail||"Wallet lookup unavailable");return d;}));
+       for(let i=0;i<evm.length;i++){if(evm[i].status==="fulfilled")results.unshift({...evm[i].value,type:"WALLET",source:evm[i].value.chain.toUpperCase()+" PUBLIC RPC"});else failures.push(["ETHEREUM","BNB"][i]+" WALLET: "+String(evm[i].reason?.message||evm[i].reason));}
      }
      setGlobalResults(results);
      const historyItem={query,scannedAt:new Date().toISOString(),count:results.length};
@@ -1374,16 +1382,20 @@ async function refreshSpiderWallet(){
   </View>:walletMode==="analysis"?<>
 
   <View style={s.hero}>
-   <Text style={s.h2}>WALLET SEARCHER</Text><Text style={s.muted}>Trace a public Solana wallet: balance, token holdings, recent transactions and linked market references. Never enter a seed phrase or private key.</Text>
-   <TextInput value={walletAddress} onChangeText={setWalletAddress} autoCapitalize="none" placeholder="Enter public wallet address…" placeholderTextColor="#7a70a8" style={s.input}/>
+   <Text style={s.h2}>WALLET SEARCHER</Text><Text style={s.muted}>Read-only public wallet research across Solana, Ethereum and BNB Chain. Solana includes token holdings and recent activity. Ethereum/BNB currently return native balance and sent-transaction count only. Never enter a seed phrase or private key.</Text>
+   <View style={{flexDirection:"row",gap:7,marginVertical:8}}>{[["solana","SOLANA"],["ethereum","ETHEREUM"],["bsc","BNB CHAIN"]].map(([chain,label])=><Pressable key={chain} onPress={()=>{setWalletChain(chain);setWalletData(null);setWalletStatus("");}} style={{flex:1,paddingVertical:9,borderRadius:9,borderWidth:1,borderColor:walletChain===chain?"#d9ccff":"#2e2054",backgroundColor:walletChain===chain?"#2e2054":"#0e0a1c"}}><Text style={{color:walletChain===chain?"#f6f3ff":"#7dd3fc",fontSize:9,fontWeight:"900",textAlign:"center"}}>{label}</Text></Pressable>)}</View>
+   <TextInput value={walletAddress} onChangeText={setWalletAddress} autoCapitalize="none" autoCorrect={false} placeholder={walletChain==="solana"?"Enter public Solana address…":"Enter public 0x wallet address…"} placeholderTextColor="#7a70a8" style={s.input}/>
    <Pressable style={[s.button,walletBusy&&{opacity:.55}]} disabled={walletBusy} onPress={analyzeWallet}><Text style={s.btnText}>{walletBusy?"SEARCHING WALLET…":"SEARCH WALLET"}</Text></Pressable>
    <Text style={s.scanStatus}>{walletStatus||"WALLET CRAWLER · READY FOR PUBLIC ADDRESS"}</Text>
-   {!!walletSearchHistory.length&&<View style={{marginBottom:8}}><Text style={s.section}>RECENT WALLET SEARCHES</Text>{walletSearchHistory.slice(0,5).map((item,i)=><Pressable key={item.query+"-"+i} onPress={()=>analyzeWallet(item.query)} style={{paddingVertical:7,borderBottomWidth:1,borderBottomColor:"#171030"}}><Text style={s.feature}>{String(item.query).slice(0,8)}…{String(item.query).slice(-6)}</Text><Text style={s.mutedSmall}>{item.count} token records · {new Date(item.scannedAt).toLocaleString()} · RE-SCAN</Text></Pressable>)}</View>}
+   {!!walletSearchHistory.length&&<View style={{marginBottom:8}}><Text style={s.section}>RECENT WALLET SEARCHES</Text>{walletSearchHistory.slice(0,5).map((item,i)=><Pressable key={item.query+"-"+i} onPress={()=>analyzeWallet(item.query,item.chain||"solana")} style={{paddingVertical:7,borderBottomWidth:1,borderBottomColor:"#171030"}}><Text style={s.feature}>{String(item.query).slice(0,8)}…{String(item.query).slice(-6)}</Text><Text style={s.mutedSmall}>{(item.chain||"solana").toUpperCase()} · {item.count} records · {new Date(item.scannedAt).toLocaleString()} · RE-SCAN</Text></Pressable>)}</View>}
    <IndependentCrawlerRadar html={WALLET_RESEARCH_CRAWLER_HTML} status={walletStatus} busy={walletBusy} records={walletData?[...(walletData.tokenHoldings||[]).map(item=>({...item,recordType:"TOKEN"})),...(walletData.recentTransactions||[]).map(item=>({...item,recordType:"TRANSACTION"}))]:[]}/>
    {walletData&&<>
-    <View style={s.walletStats}><View style={s.walletStat}><Text style={s.walletStatValue}>{Number(walletData.solBalance).toFixed(4)}</Text><Text style={s.mutedSmall}>SOL balance</Text></View><View style={s.walletStat}><Text style={s.walletStatValue}>{walletData.tokenCount}</Text><Text style={s.mutedSmall}>Token holdings</Text></View><View style={s.walletStat}><Text style={s.walletStatValue}>{(walletData.portfolioValueUsd??walletData.tokenPortfolioValueUsd)==null?"—":"$"+Number(walletData.portfolioValueUsd??walletData.tokenPortfolioValueUsd).toFixed(0)}</Text><Text style={s.mutedSmall}>Portfolio value</Text></View></View><Text style={s.mutedSmall}>Token programs · SPL {walletData.tokenProgramCoverage?.["spl-token"]||"UNKNOWN"} · Token-2022 {walletData.tokenProgramCoverage?.["token-2022"]||"UNKNOWN"} · Priced {walletData.pricedTokenCount??"—"} · Unpriced {walletData.unpricedTokenCount??"—"}</Text>
+    {walletData.chain==="solana"?<><View style={s.walletStats}><View style={s.walletStat}><Text style={s.walletStatValue}>{Number(walletData.solBalance).toFixed(4)}</Text><Text style={s.mutedSmall}>SOL balance</Text></View><View style={s.walletStat}><Text style={s.walletStatValue}>{walletData.tokenCount}</Text><Text style={s.mutedSmall}>Token holdings</Text></View><View style={s.walletStat}><Text style={s.walletStatValue}>{(walletData.portfolioValueUsd??walletData.tokenPortfolioValueUsd)==null?"—":"$"+Number(walletData.portfolioValueUsd??walletData.tokenPortfolioValueUsd).toFixed(0)}</Text><Text style={s.mutedSmall}>Portfolio value</Text></View></View><Text style={s.mutedSmall}>Token programs · SPL {walletData.tokenProgramCoverage?.["spl-token"]||"UNKNOWN"} · Token-2022 {walletData.tokenProgramCoverage?.["token-2022"]||"UNKNOWN"} · Priced {walletData.pricedTokenCount??"—"} · Unpriced {walletData.unpricedTokenCount??"—"}</Text>
     <Text style={s.section}>TOKEN HOLDINGS</Text>{(walletData.tokenHoldings||[]).slice(0,12).map(t=><View key={t.mint} style={s.row}><TokenLogo uri={t.logo} style={{width:28,height:28,borderRadius:14,marginRight:8}} fallback={null}/><Text style={s.feature}>{t.symbol||t.mint.slice(0,6)+"…"+t.mint.slice(-4)}</Text><Text style={s.status}>{t.estimatedValueUsd!=null?"$"+Number(t.estimatedValueUsd).toFixed(2):Number(t.amount).toLocaleString()}</Text></View>)}
-    <Text style={s.section}>RECENT TRANSACTIONS</Text>{(walletData.recentTransactions||[]).slice(0,8).map(t=><View key={t.signature} style={s.row}><Text style={s.feature}>{String(t.signature||"").slice(0,8)}…{String(t.signature||"").slice(-6)}</Text><Text style={[s.status,{color:t.success?"#00e6a0":"#ff6680"}]}>{t.success?"CONFIRMED":"FAILED"}</Text></View>)}
+    <Text style={s.section}>RECENT TRANSACTIONS</Text>{(walletData.recentTransactions||[]).slice(0,8).map(t=><View key={t.signature} style={s.row}><Text style={s.feature}>{String(t.signature||"").slice(0,8)}…{String(t.signature||"").slice(-6)}</Text><Text style={[s.status,{color:t.success?"#00e6a0":"#ff6680"}]}>{t.success?"CONFIRMED":"FAILED"}</Text></View>)}</>:<><View style={s.walletStats}><View style={s.walletStat}><Text style={s.walletStatValue}>{Number(walletData.nativeBalance||0).toFixed(5)} {walletData.asset}</Text><Text style={s.mutedSmall}>Native balance</Text></View><View style={s.walletStat}><Text style={s.walletStatValue}>{Number(walletData.transactionCount??walletData.sentTransactionCount??0).toLocaleString()}</Text><Text style={s.mutedSmall}>Indexed transactions</Text></View><View style={s.walletStat}><Text style={s.walletStatValue}>{Number(walletData.tokenCount||0)}</Text><Text style={s.mutedSmall}>Token holdings</Text></View></View>
+    <Text style={s.section}>TOKEN HOLDINGS · {walletData.indexer||"PUBLIC INDEXER"}</Text>{(walletData.tokenHoldings||[]).slice(0,12).map((t,i)=><View key={t.address||i} style={s.row}><TokenLogo uri={t.logo} style={{width:28,height:28,borderRadius:14,marginRight:8}} fallback={null}/><Text style={s.feature}>{t.symbol||"UNKNOWN"} · {Number(t.amount||0).toLocaleString()}</Text><Text style={s.status}>{t.estimatedValueUsd!=null?"$"+Number(t.estimatedValueUsd).toFixed(2):"—"}</Text></View>)}
+    <Text style={s.section}>RECENT INDEXED OPERATIONS</Text>{(walletData.recentTransactions||[]).slice(0,8).map((t,i)=><View key={t.signature||i} style={s.row}><View style={{flex:1}}><Text style={s.feature}>{String(t.type||"TRANSFER").toUpperCase()} · {t.tokenSymbol||walletData.asset}</Text><Text style={s.mutedSmall}>{String(t.signature||"").slice(0,10)}… · {t.timestamp?new Date(Number(t.timestamp)*1000).toLocaleString():"time unavailable"}</Text></View><Text style={[s.status,{color:t.success?"#00e6a0":"#ff6680"}]}>{t.status||"INDEXED"}</Text></View>)}
+    {!walletData.tokenHoldings?.length&&!walletData.recentTransactions?.length&&<Text style={s.mutedSmall}>The indexer did not return token holdings or history. Only verified native RPC fields are shown.</Text>}</> }
     <Text style={s.mutedSmall}>{walletData.notice}</Text>
    </>}
   </View>
@@ -1476,12 +1488,12 @@ async function refreshSpiderWallet(){
  </View>}
  {activeTab==="global"&&<>
   <View style={s.hero}>
-   <Text style={s.h2}>GLOBAL SEARCH</Text><Text style={s.muted}>One search across live token markets, public web results, public X posts and public Solana wallet data. Paste a public wallet address to inspect it directly.</Text>
+   <Text style={s.h2}>GLOBAL SEARCH</Text><Text style={s.muted}>One search across live token markets, limited keyless public web sources, official X results when authorised, and public Solana / Ethereum / BNB wallet snapshots. Paste a public wallet address to inspect it directly.</Text>
    <View style={s.searchRow}><TextInput value={globalQuery} onChangeText={setGlobalQuery} placeholder="Search tokens, wallets, posts…" placeholderTextColor="#7a70a8" style={[s.input,{flex:1,minWidth:0,marginBottom:0}]}/><Pressable style={[s.scanButton,globalBusy&&{opacity:.55}]} disabled={globalBusy} onPress={searchGlobal}><Text style={s.btnText}>{globalBusy?"…":"SEARCH"}</Text></Pressable></View>
    <Text style={s.scanStatus}>{globalStatus||"GLOBAL CRAWLER · READY"}</Text>
    {!!globalHistory.length&&<View style={{marginBottom:8}}><Text style={s.section}>RECENT GLOBAL SEARCHES</Text>{globalHistory.slice(0,5).map((item,i)=><Pressable key={item.query+"-"+i} onPress={()=>searchGlobal(item.query)} style={{paddingVertical:7,borderBottomWidth:1,borderBottomColor:"#171030"}}><Text style={s.feature}>{item.query}</Text><Text style={s.mutedSmall}>{item.count} matches · {new Date(item.scannedAt).toLocaleString()} · RE-SCAN</Text></Pressable>)}</View>}
    <IndependentCrawlerRadar html={GLOBAL_SEARCH_CRAWLER_HTML} records={globalResults} status={globalStatus} busy={globalBusy}/>
-   {globalResults.map((item,i)=><Pressable key={String(item.id||item.address||item.tokenAddress||item.url||i)} onPress={()=>item.url&&Linking.openURL(item.url)} style={s.row}><View style={{flex:1}}><Text style={s.feature}>{item.title||item.type||item.symbol||item.name||"SEARCH RESULT"}</Text><Text numberOfLines={3} style={s.mutedSmall}>{item.text||item.summary||item.address||item.tokenAddress||item.name||item.source}</Text></View><Text style={s.status}>{item.source||""}</Text></Pressable>)}
+   {globalResults.map((item,i)=><Pressable key={String(item.id||item.address||item.tokenAddress||item.url||i)} onPress={()=>item.url&&Linking.openURL(item.url)} style={s.row}><View style={{flex:1}}><Text style={s.feature}>{item.title||item.type||item.symbol||item.name||"SEARCH RESULT"}</Text><Text numberOfLines={3} style={s.mutedSmall}>{item.text||item.summary||item.address||item.tokenAddress||item.name||item.source}</Text><Text style={s.mutedSmall}>{item.publishedAt||item.createdAt||item.scannedAt||"Source timestamp unavailable"}</Text></View><Text style={s.status}>{item.source||""}</Text></Pressable>)}
    {!globalResults.length&&!globalBusy&&<Text style={s.mutedSmall}>Search to trace matching public records. No sample results are shown.</Text>}
   </View>
  </>}
