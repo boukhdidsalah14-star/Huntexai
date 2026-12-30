@@ -965,7 +965,7 @@ async function refreshSpiderWallet(){
    let path="";
    if(chain==="solana"){
      if(!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)){setDangerScanStatus("A valid Solana mint address is not available.");return;}
-     path="/intelligence/token/"+encodeURIComponent(address);
+     path="/intelligence/token/solana/"+encodeURIComponent(address);
    }else if(["ethereum","eth","1"].includes(chain)){
      if(!/^0x[a-fA-F0-9]{40}$/.test(address)){setDangerScanStatus("A valid Ethereum contract address is not available.");return;}
      path="/intelligence/token/ethereum/"+encodeURIComponent(address);
