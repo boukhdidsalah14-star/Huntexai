@@ -1,4 +1,7 @@
 import unittest
+import json
+from unittest.mock import patch
+from urllib.error import HTTPError
 
 from app import trend_memecoin
 
@@ -43,6 +46,20 @@ class TrendMemecoinCrawlerTests(unittest.TestCase):
         self.assertEqual(rows[0]["kind"], "SOCIAL")
         self.assertIn("frog.example", rows[0]["url"])
         self.assertIn("14 likes", rows[0]["summary"])
+
+    def test_bluesky_search_falls_back_when_primary_appview_returns_403(self):
+        payload = {"posts": [{
+            "uri": "at://did:plc:abc/app.bsky.feed.post/3abc",
+            "record": {"text": "A live frog meme post", "createdAt": "2027-01-02T10:00:00Z"},
+            "author": {"handle": "frog.example"},
+            "indexedAt": "2027-01-02T10:01:00Z", "likeCount": 2, "repostCount": 1, "replyCount": 0,
+        }]}
+        denied = HTTPError("https://api.bsky.app", 403, "Forbidden", {}, None)
+        with patch.object(trend_memecoin, "_read_url", side_effect=[denied, json.dumps(payload).encode()]) as read:
+            rows = trend_memecoin._fetch_bluesky("frog meme")
+        self.assertEqual(len(rows), 1)
+        self.assertIn("api.bsky.app/xrpc/app.bsky.feed.searchPosts", read.call_args_list[0].args[0])
+        self.assertIn("public.api.bsky.app/xrpc/app.bsky.feed.SEARCHPOSTS", read.call_args_list[1].args[0])
 
     def test_background_only_does_not_claim_a_current_memecoin_trend(self):
         rows = {"Wikipedia": [{"title": "Capybara", "url": "https://en.wikipedia.org/wiki/Capybara", "summary": "A large rodent.", "source": "Wikipedia", "publishedAt": None, "kind": "BACKGROUND"}]}
