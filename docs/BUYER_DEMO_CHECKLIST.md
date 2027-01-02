@@ -1,5 +1,10 @@
 # HUNTX AI — buyer demonstration checklist
 
+## Current release boundary
+
+Demonstrate public wallet-address research only. Do not demonstrate or enable Phantom, Spider Wallet, connected-wallet portfolio sync, signing, swaps, manual/automated trading, subscription checkout or payment verification. Those are deferred. Trial signal delivery is rolling throughout the local day, capped at two qualified signals; there are no fixed 10:00/19:00 windows.
+
+
 This checklist is for a truthful product demonstration. It separates a working code path from a provider account that the purchaser must connect.
 
 ## 1. Before showing the app
