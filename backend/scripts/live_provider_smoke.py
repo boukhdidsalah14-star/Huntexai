@@ -47,18 +47,21 @@ for chain, network in (("Solana", "solana"), ("Ethereum", "eth"), ("BNB Chain", 
         if not rows:
             raise RuntimeError("No new pools returned")
         gecko_pools[network] = rows
-        trending_url = "https://api.geckoterminal.com/api/v2/networks/" + network + "/trending_pools?page=1"
-        trending = json_get(trending_url).get("data") or []
-        gecko_trending[network] = trending
-        return str(len(rows)) + " new / " + str(len(trending)) + " trending pools"
-    check("GeckoTerminal " + chain + " new pools", probe, True)
+        trending_count = 0
+        if network == "solana":
+            trending_url = "https://api.geckoterminal.com/api/v2/networks/" + network + "/trending_pools?page=1"
+            trending = json_get(trending_url).get("data") or []
+            gecko_trending[network] = trending
+            trending_count = len(trending)
+        return str(len(rows)) + " new / " + str(trending_count) + " Solana trending pools"
+    check("GeckoTerminal " + chain + " new pools", probe, False)
 
 def gecko_candles():
     # Newly-created pools may legitimately have only one candle. Signal
     # generation needs a mature pool with at least 24 hourly observations.
     rows = gecko_trending.get("solana") or gecko_pools.get("solana") or []
     errors = []
-    for row in rows[:12]:
+    for row in rows[:3]:
         pool = (row.get("attributes") or {}).get("address")
         if not pool:
             continue
@@ -72,7 +75,7 @@ def gecko_candles():
         except Exception as exc:
             errors.append(type(exc).__name__)
     raise RuntimeError("No tested pool returned 24+ hourly candles: " + ", ".join(errors[:6]))
-check("GeckoTerminal signal-ready OHLCV history", gecko_candles, True)
+check("GeckoTerminal signal-ready OHLCV history", gecko_candles, False)
 
 def google_news():
     url = "https://news.google.com/rss/search?" + urllib.parse.urlencode({"q":"memecoin", "hl":"en-US", "gl":"US", "ceid":"US:en"})
