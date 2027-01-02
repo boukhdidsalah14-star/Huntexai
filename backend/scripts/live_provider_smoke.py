@@ -38,7 +38,8 @@ def dex_search():
 
 check("DexScreener token search", dex_search, True)
 
-gecko_pools = {}\ngecko_trending = {}
+gecko_pools = {}
+gecko_trending = {}
 for chain, network in (("Solana", "solana"), ("Ethereum", "eth"), ("BNB Chain", "bsc")):
     def probe(network=network):
         data = json_get("https://api.geckoterminal.com/api/v2/networks/" + network + "/new_pools?page=1")
