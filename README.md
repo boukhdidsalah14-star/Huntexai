@@ -1,104 +1,80 @@
 # HUNTX AI
 
-## Current launch scope (supersedes older wallet/payment notes)
+HUNTX AI is an owner-operated crypto research and memecoin intelligence app for Solana, Ethereum and BNB Smart Chain. It uses Expo React Native for mobile and FastAPI for the backend.
 
-HUNTX launches as a research and intelligence app. The approved redesign and original Spider Crawler are preserved. The launch includes live market discovery, independent X/global/wallet/trend searchers, multichain token research, read-only contract-risk evidence, Vexor research chat, account sign-in, and a 48-hour trial with up to two qualified signals per local day whenever fresh evidence is available.
+## Current launch scope
 
-Public wallet-address research is included; connected wallets, Phantom, self-custody/Spider Wallet, portfolio wallet sync, signing, manual swaps, automated trading and payment checkout are not part of this release. Subscription/payment processing is deferred. Keep the backend trading gate closed.
+HUNTX launches as a research product. Preserve the approved purple UI and the original Spider Crawler. Current product scope includes:
 
+- Original Spider Crawler with live discovery records when public providers return data.
+- Independent X/social, global web, public wallet-address and Trend-to-Memecoin crawlers, each with its own HTML interface and result/status handling.
+- Multichain memecoin discovery and market research, including new pools, search, market movers, pair details and chart data where available.
+- Rug Shield read-only token/contract risk evidence for supported chains.
+- Evidence-based signals and persisted signal history, including source/freshness metadata and entry/risk levels.
+- Vexor research assistant with text/voice UI. Hosted AI responses require an owner-controlled OpenAI API key; fallback responses must not be presented as hosted AI.
+- Account sign-in and a 48-hour trial with up to two qualified, evidence-backed signals per local day when fresh evidence qualifies. Never force weak signals.
+- Planned premium entitlement: up to 20 qualified signals per day. Paid access is not commercially active until subscription/payment processing is deliberately enabled and end-to-end tested.
 
-HUNTX AI is a cross-platform memecoin research and market-intelligence app for Solana, Ethereum and BNB Smart Chain, built with Expo React Native and a FastAPI backend.
+## Explicitly deferred
 
-## Product scope
+The following must remain disabled or marked **Launching soon** in this release:
 
-- Dark interface with purple and light-blue accents.
-- Original memecoin/market spider crawler in `web/spider-crawler.html`, bundled into the mobile app. Preserve this implementation; do not replace it with a redesign.
-- Dedicated independent crawler HTML for X social search, global search, wallet research, and Trend-to-Memecoin discovery. Each is bundled into the mobile app and has its own search results/status presentation; the original Spider Crawler remains separate.
-- Public token discovery and market research using DEX Screener and GeckoTerminal endpoints.
-- Solana, Ethereum and BNB Smart Chain token search, wallet research, portfolio tools and market views where source data is available.
-- Signals, signal history, configurable risk settings and trade-history screens. Signal quality and availability depend on live data and configured services.
-- HUNTX Command Center with selectable HUNTX Neural, JARVIS-inspired and Overlord-inspired presentation, orb/abstract-face display, text commands, native speech recognition and spoken replies. Hosted free-form AI chat requires a buyer-provided OpenAI API key; native voice features require a rebuilt app and real-device testing.
-- Local notifications for supported in-app events. Remote push dispatch is wired for selected events but requires the buyer's EAS project and valid FCM/APNs setup and real-device delivery tests.
-- Trial and premium entitlement logic, plus a USDT-on-TRON (TRC-20) invoice, payment-verification, subscription-status and payment-history flow. Premium remains locked until the backend verifies the official USDT contract, exact invoice amount, merchant destination, finalized transaction receipt and transaction uniqueness. Billing is not commercially live until the buyer configures and verifies their merchant wallet and plan, deploys the correct backend, and completes end-to-end payment tests.
-- Read-only public wallet research across Solana, Ethereum and BNB Smart Chain. EVM token balances and indexed token operations use Ethplorer/Binplorer's public free endpoint when available, with a native-RPC-only fallback clearly labelled when the indexer is unavailable. Solana wallet/token research and Step 6 token-risk evidence features are also included. These are research tools, not a guarantee of contract safety.
-- User-configurable trading risk settings. Wallet signing remains user-approved/manual. Unattended automated trading is deliberately not enabled and is not included as a production-ready claim.
+- Spider Wallet, Phantom and connected-wallet integrations.
+- Wallet creation/import, transfers, swaps, transaction signing and portfolio wallet sync.
+- Automated trading and unattended execution.
+- Subscription checkout, merchant billing and payment activation.
+- Remote push notifications until owner-controlled EAS/FCM/APNs setup and real-device delivery tests are complete.
 
-## Original crawler and live-data demonstration
+Public wallet-address research remains read-only. Never ask a user for a seed phrase or private key. Do not enable real-money trading or accept customer payments as part of the current release.
 
-The mobile app embeds the original spider crawler from the repository; the crawler view is fed with backend discovery results. The backend has public endpoints:
+## Data sources and truthful status
 
-- `GET /crawler/status` — reports the crawler mode and declared public source families; it is not proof of a successful scan.
-- `GET /crawler/scan?limit=60` — performs an on-demand public-source scan and returns token data, scan timestamp, source count, per-source errors and `dataState`.
-- `GET /crawler/search?q=pepe` — searches supported public DEX indexes for a query.
-- `GET /integrations/status` — reports configured-variable presence only. It never exposes secret values and does not validate credentials or provider reachability.
+- Public DEX Screener and GeckoTerminal endpoints support market discovery where available.
+- Trend discovery uses a limited set of public sources such as RSS/news feeds, Wikipedia, Hacker News and Bluesky; it is not exhaustive web or social coverage.
+- GoPlus may provide read-only EVM token-security evidence where reachable.
+- Public RPC and indexer sources may be rate-limited, incomplete or unavailable.
+- Official X search requires suitable owner-controlled X API access. Hosted Vexor AI requires an owner-controlled OpenAI API key. Broader web search may require Brave or SearXNG configuration.
 
-A scan should be described as live only when its response reports `dataState: "LIVE"` and contains current token records with a recent `scannedAt` timestamp. If it returns `UNAVAILABLE`, empty results, or source errors, show that honestly. Cached responses are labelled `CACHED`. Public provider endpoints can be rate-limited or change without notice.
+Never fabricate token, social, wallet, market, security or signal data. Mark results LIVE only when current source data is actually returned. Label cached, partial, stale or unavailable data clearly. A configured environment variable is not proof that a provider is reachable or that a credential is valid.
 
-## Buyer-owned provider setup
+## Useful API endpoints
 
-The product is designed so a purchaser can connect their own accounts after transfer. Do not place provider secrets in Git, the mobile bundle, screenshots, or chat. Set them only in the buyer's hosting secret manager.
+- `GET /health` — service health.
+- `GET /crawler/status` — crawler configuration/status; not proof of a successful scan.
+- `GET /crawler/scan?limit=60` — on-demand public-source market scan, timestamp, source count/errors and data state.
+- `GET /crawler/search?q=pepe` — supported public DEX index search.
+- `GET /integrations/status` — environment-variable presence only; does not validate keys or provider reachability.
+- `GET /intelligence/trends?limit=20` — limited public RSS trend candidates.
+- `GET /intelligence/memecoin-search?q=capybara` — independent Trend-to-Memecoin research with linked evidence and timestamps.
 
-- Public DEX Screener and GeckoTerminal endpoints are used for market discovery without private API keys in the crawler path.
-- Official X search requires the buyer's `X_BEARER_TOKEN` and suitable X API access; X now uses pay-per-use credits, so the dedicated X crawler correctly reports unavailable until access is configured.
-- EVM wallet token holdings and recent indexed token operations use the keyless Ethplorer/Binplorer `freekey` as a low-quota fallback. Set `ETHPLORER_API_KEY` for a higher-quota account-owned key. The app falls back to public RPC and labels partial data if the indexer is unavailable.
-- Hosted OpenAI chat requires the buyer's `OPENAI_API_KEY`.
-- Broader web search can use the buyer's Brave key or configured SearXNG instance.
-- Production blockchain reads and transaction verification should use a dedicated buyer-owned Solana RPC endpoint.
-- Jupiter key is optional for the limited/keyless access path; the buyer should confirm current quotas and endpoint requirements.
-- Remote push requires the buyer's Expo/EAS project and FCM/APNs credentials.
-- Billing requires the buyer's merchant wallet and plan configuration.
-- Optional market enrichment can use a buyer-owned Birdeye key.
+A scan should be called live only when it returns `dataState: "LIVE"`, current non-empty token records and a recent `scannedAt`. `CACHED`, `PARTIAL` and `UNAVAILABLE` must be communicated honestly.
 
-See [docs/BUYER_API_HANDOVER.md](docs/BUYER_API_HANDOVER.md), [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md), and [docs/BUYER_DEMO_CHECKLIST.md](docs/BUYER_DEMO_CHECKLIST.md).
+## Deployment and release checks
 
-## Risk and data integrity
+- Repository: `boukhdidsalah14-star/Huntexai`; default branch: `main`.
+- Backend CI runs module compilation, API/crawler tests, PostgreSQL migration checks, PostgreSQL tests and a dependency audit.
+- Mobile quality CI validates crawler bundles, JSX, wallet-disabled regression guards, trial reminders, Rug Shield, signal history, billing wiring and Expo configuration.
+- Android release APK and iOS simulator builds are checked through GitHub Actions. A simulator build is not an App Store/TestFlight release; iOS distribution requires Apple signing and device testing.
+- Render API and web preview track `main`. Verify the exact deployed commit before claiming a code change is live. Mobile-only UI changes are delivered through the Android/iOS app build, not the Render API deployment.
+- CI success does not prove third-party providers are reachable or that the app works on a physical device.
 
-- Never fabricate token, social, signal, wallet, market or execution data.
-- Show unavailable/stale status when providers do not return reliable data.
-- Scores are heuristic research aids, not forecasts, guarantees, personalised recommendations or contract audits.
-- Never request or store a user's main wallet recovery phrase or private key.
-- Never represent a submitted or simulated action as a confirmed on-chain trade. Confirm execution only after transaction verification.
-- Do not enable unattended real-money trading without a separately designed delegated-signer model, security review, risk enforcement, audit logging, extensive tests and explicit owner approval.
-- User-defined maximum trade amount and other risk limits must not be replaced with a hard-coded $6 cap.
+## Operator launch checklist
 
-## Release and commercial readiness
+1. Verify the latest Android build artifact and install it on a physical Android device.
+2. Complete the iOS simulator build; arrange Apple signing/TestFlight separately if iOS distribution is planned.
+3. Confirm the Render API health endpoint and exact deployed backend commit.
+4. Run real, non-destructive tests for market scan/search, charts, each crawler, Rug Shield, auth, trial expiry and signal history.
+5. Confirm provider failures and missing evidence are reported honestly.
+6. Add monitoring, error alerts, database backups and a tested restore procedure.
+7. Publish terms, privacy policy, risk disclosures, support contact and accurate pricing.
+8. Run a small beta and monitor active users, retention, trial conversion, provider quotas and support issues.
+9. Enable paid subscriptions only after selecting a payment provider and completing legal, payout and end-to-end payment verification.
 
-- Android release APK and iOS simulator builds are checked through GitHub Actions. A simulator build is not an App Store/TestFlight release; iOS distribution requires Apple signing and distribution setup.
-- The Android build requires a successful workflow run and verified APK artifact before it can be presented as a tested release.
-- Backend CI success does not prove that third-party providers are reachable or that the deployed service is running the same branch.
-- The Render production API currently tracks `main`; buyer-readiness branch changes must not be described as deployed until an explicitly approved deployment has completed.
-- Production launch still requires buyer-owned provider credentials, deployment configuration, end-to-end device/provider tests, monitoring and security review.
+## Project documentation
 
-Preview: https://huntx-ai-visual-preview.onrender.com
+- [Buyer/API integration handover](docs/BUYER_API_HANDOVER.md)
+- [Environment configuration](docs/ENVIRONMENT.md)
+- [Launch verification checklist](docs/BUYER_DEMO_CHECKLIST.md)
+- [Trading and fee design notes](docs/TRADING_AND_FEES.md)
 
-## Trading fees
-
-The codebase includes a hybrid-subscription/fee-ledger design. A ledger entry marked `ACCRUED_NOT_COLLECTED` is not proof of an on-chain fee transfer. Review [docs/TRADING_AND_FEES.md](docs/TRADING_AND_FEES.md) and complete a buyer-owned live test before claiming fee collection is active.
-
-
-## Public trend intelligence (new)
-
-The research API also exposes:
-
-- `GET /intelligence/trends?limit=20` — scans a small, explicitly configured set of public RSS feeds and returns article-linked narrative candidates.
-- `GET /intelligence/trends?limit=20&refresh=true` — bypasses the 10-minute in-memory cache and requests the configured feeds again.
-- `GET /intelligence/memecoin-search?q=capybara` — runs the separate Trend-to-Memecoin crawler across public Google News RSS, Wikipedia, Hacker News and Bluesky; returns background, evidence, recent activity, and clearly labelled creative coin concepts.
-
-The Trend-to-Memecoin crawler has its own HTML shell at `web/trend-to-memecoin-crawler.html`, bundled for the mobile app at `mobile/trendMemecoinCrawlerHtml.js`. It is separate from the original Spider Crawler and RSS Trend Radar.
-
-The trend crawler is deliberately independent from token market scanning. It records article titles, source names, links, publication timestamps, source errors, and article-level mention counts. It does not claim full web or social coverage, does not call a trend viral, and does not automatically convert a narrative into a token signal. If feeds fail or do not provide enough repeated evidence, the response is `UNAVAILABLE` or contains no trend candidates rather than invented results.
-
-The mobile app includes a Trend Radar screen under More. Access follows the existing standard-access entitlement.
-
-## Claude Code project skills
-
-Reusable project instructions live under `.claude/skills/`:
-
-- `huntx-design-director` — visual identity, information hierarchy, and mobile-first screen design.
-- `react-native-premium-ui` — Expo/React Native UI implementation and regression-safe refactoring.
-- `spider-crawler-engineer` — preserve the original crawler and synchronize its embedded mobile copy.
-- `crypto-data-engineer` — free provider adapters, rate limits, caching, provenance, and honest data states.
-- `ai-research-engineer` — evidence-backed trends, wallet research, signals, and assistant context.
-- `huntx-quality-control` — CI, security, regression, and release verification.
-
-Root-level `AGENTS.md` defines the project-wide safety and development rules. These skills are instructions for Claude Code-compatible agents; they do not themselves execute code or prove features work.
+Reusable Claude Code project skills live under `.claude/skills/`; root-level `AGENTS.md` defines project-wide engineering and safety rules.
