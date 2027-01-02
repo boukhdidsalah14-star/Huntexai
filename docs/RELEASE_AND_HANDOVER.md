@@ -1,5 +1,13 @@
 # Release, configuration and buyer handover
 
+## Current release scope override
+
+The current HUNTX release is research-only. The app exposes public wallet-address research, but not wallet custody, Phantom, portfolio wallet sync, signing, swaps, manual/automated trading or payment checkout. The backend trading gate must remain closed. Subscription/payment processing is deferred.
+
+The current trial is 48 hours. It may deliver up to two evidence-qualified signals per local calendar day whenever fresh market data qualifies; there are no fixed 10:00/19:00 delivery windows. Older setup and test notes below may describe deferred wallet, trading or billing code and are not launch instructions for this release.
+
+
+
 Nothing here is deployed or merged by these documents. Merge order and risks: `INTEGRATION_PLAN_2026-12-25.md`. Variables: `ENVIRONMENT.md`.
 
 ## 1. Configuration, in order
