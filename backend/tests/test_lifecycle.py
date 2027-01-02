@@ -99,8 +99,8 @@ class LifecycleTests(DbCase):
             db.commit()
         signal = {"id": "solana:Mint111", "chainId": "solana", "tokenAddress": "Mint111",
                   "symbol": "HUNT", "setup": "LONG_SETUP", "timeframe": "1h"}
-        with mock.patch.object(m, "_trial_background_due_slots", return_value=["10:00"]), \
-             mock.patch.object(m, "_trial_due_slots", return_value=["10:00"]), \
+        with mock.patch.object(m, "_trial_background_due_slots", return_value=["1"]), \
+             mock.patch.object(m, "_trial_due_slots", return_value=["1"]), \
              mock.patch("app.crawler.live_technical_signals", return_value={"signals": [signal]}), \
              mock.patch.object(m, "_high_priority_trial_signals", return_value=[signal]), \
              mock.patch.object(ext, "notify_user", return_value={"attempted": 1, "accepted": 1, "errors": [], "invalid_tokens": []}) as push:
@@ -120,7 +120,7 @@ class LifecycleTests(DbCase):
         signal = {"id": "solana:Mint222", "chainId": "solana", "tokenAddress": "Mint222",
                   "symbol": "CRON", "setup": "LONG_SETUP", "timeframe": "1h"}
         with mock.patch.dict(os.environ, {"CRON_SECRET": SECRET}), \
-             mock.patch.object(m, "_trial_background_due_slots", return_value=["10:00"]), \
+             mock.patch.object(m, "_trial_background_due_slots", return_value=["1"]), \
              mock.patch("app.crawler.live_technical_signals", return_value={"signals": [signal]}), \
              mock.patch.object(m, "_high_priority_trial_signals", return_value=[signal]), \
              mock.patch.object(ext, "notify_user", return_value={"attempted": 1, "accepted": 1, "errors": [], "invalid_tokens": []}) as push:
