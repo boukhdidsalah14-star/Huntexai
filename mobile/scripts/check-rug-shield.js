@@ -11,5 +11,5 @@ assert(app.includes("RUN RUG SHIELD"),"Token detail screen must expose the multi
 assert(routes.includes('/intelligence/token/{chain}/{address}'),"Backend EVM security route must be registered");
 assert(security.includes('"ethereum": "1"')&&security.includes('"bsc": "56"'),"Backend must map Ethereum and BNB Chain IDs");
 assert(security.includes("GOPLUS_API_TOKEN"),"Optional GoPlus bearer token must stay server-side");
-assert(!/dangerScanBusy\\|\\|String\\(selectedToken\\.chainId\\)\\.toLowerCase\\(\\)!==\"solana\"/.test(app),"Rug Shield must not be disabled for EVM tokens");
+assert(!app.includes("dangerScanBusy||String(selectedToken.chainId).toLowerCase()!==\\"solana\\""),"Rug Shield must not be disabled for EVM tokens");
 console.log("Multi-chain Rug Shield wiring OK");
