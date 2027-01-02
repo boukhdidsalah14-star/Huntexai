@@ -62,7 +62,7 @@ $("submit").onclick=async()=>{
    if(password!==$("confirm").value)throw new Error("The two passwords do not match.");
    if(!$("terms").checked)throw new Error("Accept the Terms and Privacy Policy to create an account.");
    const r=await auth.signUp.email({email,password,name});if(r.error)throw new Error(r.error.message||"Account creation failed");
-   pendingEmail=email;$("verifyBox").classList.remove("hidden");const sent=await auth.emailOtp.sendVerificationOtp({email,type:"email-verification"});if(sent?.error)throw new Error(sent.error.message||"Account created, but the verification code could not be sent. Use resend.");status("Account created. A fresh verification code has been sent. Use the newest email code.");
+   pendingEmail=email;$("verifyBox").classList.remove("hidden");status("Account created. Neon Auth sends the verification code automatically. Use the newest email code. If it does not arrive, tap RESEND CODE.");
   }
  }catch(e){const msg=e.message||"Authentication failed.";if(mode==="signup"&&/already exists|user.*exist|email.*taken|account.*exist/i.test(msg)){pendingEmail=email;$("verifyBox").classList.remove("hidden");status("This email already has an account. Tap RESEND CODE, then use the newest email code.");}else status(msg);}
  finally{$("submit").disabled=false}
