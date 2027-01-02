@@ -1340,6 +1340,10 @@ async function refreshSpiderWallet(){
 
 </>}
 {activeTab==="wallet"&&<>
+  <View style={[s.statusPanel,{marginBottom:12}]}>
+   <Text style={s.statusEyebrow}>SPIDER WALLET · LAUNCHING SOON</Text>
+   <Text style={s.mutedSmall}>Self-custody wallet creation, imports, transfers and swaps are on hold. The public wallet-address research tool below remains available and read-only.</Text>
+  </View>
   <SubTabs tabs={[["analysis","PUBLIC ADDRESS RESEARCH"]]} value={walletMode} onChange={mode=>{setSpiderWalletShowKey(false);setWalletMode(mode)}}/>
   {walletMode==="spider"?<View style={s.hero}>
    <View style={{alignItems:"center",paddingVertical:14}}><View style={{width:82,height:82,borderRadius:42,backgroundColor:"#2e2054",borderWidth:2,borderColor:"#d9ccff",alignItems:"center",justifyContent:"center"}}><Image source={require("./assets/huntx-icon.png")} style={{width:58,height:58}} resizeMode="contain"/></View><Text style={{color:"#d9ccff",fontSize:23,fontWeight:"900",letterSpacing:2,marginTop:12}}>SPIDER WALLET</Text><Text style={{color:"#d9ccff",fontSize:9,fontWeight:"900",letterSpacing:2,marginTop:4}}>DEDICATED SPIDER WALLET · ON THIS DEVICE · SOLANA</Text></View>
@@ -1512,12 +1516,12 @@ async function refreshSpiderWallet(){
   <Text style={s.mutedSmall}>Signals are technical observations, not financial advice or guaranteed outcomes. Public DEX data can be delayed or manipulated. EXIT SETUP is not a short-sale instruction. Signals are not automatically traded. Every swap still requires approval in the connected wallet.</Text>
  </View>}
 {activeTab==="auto"&&<View style={s.hero}>
-  <Text style={s.h2}>Trading is coming later</Text>
-  <Text style={s.muted}>This HUNTX release is focused on market intelligence and research. Wallet connection, signing, swaps and automated trading are intentionally disabled. You can still research public wallet addresses from the Wallets section.</Text>
+  <Text style={s.h2}>Auto-trading · Launching soon</Text>
+  <Text style={s.muted}>The Trade workspace stays in HUNTX, but automated trading is on hold for this release. Your research, market discovery and evidence-based signals remain available. No automatic order can be started here.</Text>
   <View style={s.statusPanel}>
-   <Text style={s.statusEyebrow}>TRADE WORKSPACE</Text>
-   <Text style={s.statusTitle}>NOT ENABLED IN THIS RELEASE</Text>
-   <Text style={s.mutedSmall}>No wallet connection is requested and no transaction can be submitted from this screen. The future Spider Wallet remains a separate manual-only wallet: its private key stays in this device’s secure storage. Automatic orders never use this wallet. Trading features will be introduced only after a separate security and release review.</Text>
+   <Text style={s.statusEyebrow}>COMING SOON</Text>
+   <Text style={s.statusTitle}>AUTO-TRADING · LAUNCHING SOON</Text>
+   <Text style={s.mutedSmall}>Spider Wallet is a separate future feature. Private key stays in this device’s secure storage. Automatic orders never use this wallet. Wallet creation, imports, transfers, swaps, signing and automated execution remain on hold until a separate security review and release.</Text>
   </View>
  </View>}
 {activeTab==="command"&&<View style={s.hero}>
