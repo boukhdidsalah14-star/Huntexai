@@ -38,7 +38,7 @@ def dex_search():
 
 check("DexScreener token search", dex_search, True)
 
-gecko_pools = {}
+gecko_pools = {}\ngecko_trending = {}
 for chain, network in (("Solana", "solana"), ("Ethereum", "eth"), ("BNB Chain", "bsc")):
     def probe(network=network):
         data = json_get("https://api.geckoterminal.com/api/v2/networks/" + network + "/new_pools?page=1")
@@ -46,23 +46,32 @@ for chain, network in (("Solana", "solana"), ("Ethereum", "eth"), ("BNB Chain", 
         if not rows:
             raise RuntimeError("No new pools returned")
         gecko_pools[network] = rows
-        return str(len(rows)) + " pools"
+        trending_url = "https://api.geckoterminal.com/api/v2/networks/" + network + "/trending_pools?page=1"
+        trending = json_get(trending_url).get("data") or []
+        gecko_trending[network] = trending
+        return str(len(rows)) + " new / " + str(len(trending)) + " trending pools"
     check("GeckoTerminal " + chain + " new pools", probe, True)
 
 def gecko_candles():
-    rows = gecko_pools.get("solana") or []
-    if not rows:
-        raise RuntimeError("No Solana pool available for candle test")
-    pool = (rows[0].get("attributes") or {}).get("address")
-    if not pool:
-        raise RuntimeError("Newest pool has no address")
-    url = "https://api.geckoterminal.com/api/v2/networks/solana/pools/" + urllib.parse.quote(pool, safe="") + "/ohlcv/hour?aggregate=1&limit=20&currency=usd"
-    data = json_get(url)
-    candles = (((data.get("data") or {}).get("attributes") or {}).get("ohlcv_list")) or []
-    if not candles:
-        raise RuntimeError("No OHLCV candles returned for newest pool")
-    return str(len(candles)) + " candles"
-check("GeckoTerminal OHLCV chart", gecko_candles, True)
+    # Newly-created pools may legitimately have only one candle. Signal
+    # generation needs a mature pool with at least 24 hourly observations.
+    rows = gecko_trending.get("solana") or gecko_pools.get("solana") or []
+    errors = []
+    for row in rows[:12]:
+        pool = (row.get("attributes") or {}).get("address")
+        if not pool:
+            continue
+        url = "https://api.geckoterminal.com/api/v2/networks/solana/pools/" + urllib.parse.quote(pool, safe="") + "/ohlcv/hour?aggregate=1&limit=100&currency=usd"
+        try:
+            data = json_get(url)
+            candles = (((data.get("data") or {}).get("attributes") or {}).get("ohlcv_list")) or []
+            if len(candles) >= 24:
+                return str(len(candles)) + " hourly candles on an established pool"
+            errors.append(str(len(candles)) + " candles")
+        except Exception as exc:
+            errors.append(type(exc).__name__)
+    raise RuntimeError("No tested pool returned 24+ hourly candles: " + ", ".join(errors[:6]))
+check("GeckoTerminal signal-ready OHLCV history", gecko_candles, True)
 
 def google_news():
     url = "https://news.google.com/rss/search?" + urllib.parse.urlencode({"q":"memecoin", "hl":"en-US", "gl":"US", "ceid":"US:en"})
