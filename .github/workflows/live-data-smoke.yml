@@ -1,0 +1,25 @@
+name: HUNTX Live Data Provider Smoke Test
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "backend/scripts/live_provider_smoke.py"
+      - ".github/workflows/live-data-smoke.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  live-provider-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check live public market, chart, trend and contract-security providers
+        env:
+          X_BEARER_TOKEN: ${{ secrets.X_BEARER_TOKEN }}
+        run: python backend/scripts/live_provider_smoke.py
