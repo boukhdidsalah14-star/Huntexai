@@ -90,11 +90,22 @@ def hackernews():
 check("Hacker News search", hackernews)
 
 def bluesky():
-    url = "https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?" + urllib.parse.urlencode({"q":"memecoin","limit":10,"sort":"latest"})
-    rows = json_get(url).get("posts") or []
-    if not rows:
-        raise RuntimeError("No public posts")
-    return str(len(rows)) + " posts"
+    params = urllib.parse.urlencode({"q":"memecoin","limit":10,"sort":"latest"})
+    urls = (
+        "https://api.bsky.app/xrpc/app.bsky.feed.searchPosts?" + params,
+        "https://public.api.bsky.app/xrpc/app.bsky.feed.SEARCHPOSTS?" + params,
+        "https://api.bsky.app/xrpc/app.bsky.feed.searchposts?" + params,
+    )
+    errors = []
+    for url in urls:
+        try:
+            rows = json_get(url).get("posts") or []
+            if rows:
+                return str(len(rows)) + " posts"
+            errors.append("empty response")
+        except Exception as exc:
+            errors.append(type(exc).__name__)
+    raise RuntimeError("All public search endpoints refused the request: " + ", ".join(errors))
 check("Bluesky public social search", bluesky)
 
 def rugcheck():
