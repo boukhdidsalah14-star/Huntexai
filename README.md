@@ -1,5 +1,12 @@
 # HUNTX AI
 
+## Current launch scope (supersedes older wallet/payment notes)
+
+HUNTX launches as a research and intelligence app. The approved redesign and original Spider Crawler are preserved. The launch includes live market discovery, independent X/global/wallet/trend searchers, multichain token research, read-only contract-risk evidence, Vexor research chat, account sign-in, and a 48-hour trial with up to two qualified signals per local day whenever fresh evidence is available.
+
+Public wallet-address research is included; connected wallets, Phantom, self-custody/Spider Wallet, portfolio wallet sync, signing, manual swaps, automated trading and payment checkout are not part of this release. Subscription/payment processing is deferred. Keep the backend trading gate closed.
+
+
 HUNTX AI is a cross-platform memecoin research and market-intelligence app for Solana, Ethereum and BNB Smart Chain, built with Expo React Native and a FastAPI backend.
 
 ## Product scope
