@@ -1,4 +1,5 @@
 from datetime import datetime, timezone, timedelta
+from urllib.parse import urlparse
 import hashlib
 import hmac
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -373,7 +374,10 @@ def authenticated_claims(authorization: str | None = Header(default=None)):
         key=_jwks.get_signing_key_from_jwt(token).key
         claims=jwt.decode(token,key,algorithms=["EdDSA"],options={"verify_aud":False,"require":["sub","exp"]})
         issuer=claims.get("iss")
-        if issuer and issuer.rstrip("/")!=NEON_AUTH_BASE_URL:
+        # Neon Managed Better Auth sets iss to the Auth URL origin, not its full path.
+        parsed_auth_url=urlparse(NEON_AUTH_BASE_URL)
+        expected_issuer=f"{parsed_auth_url.scheme}://{parsed_auth_url.netloc}"
+        if issuer != expected_issuer:
             raise HTTPException(401,"Invalid authentication issuer.")
         if not claims.get("sub"):
             raise HTTPException(401,"Invalid authentication token.")
