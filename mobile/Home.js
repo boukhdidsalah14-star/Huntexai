@@ -6,7 +6,7 @@ import Icon from "./Icon";
 import {C,G,api,money,pct} from "./theme";
 import {Card,Title,Hint,Stat,Stats,Row} from "./ui";
 
-const SHORTCUTS=[["spider","spider","AI Spider"],["command","robot-happy-outline","Assistant"],["wallet","wallet-outline","Wallet Search"],["signals","lightning-bolt-outline","Signals"],["tools:watch","star-four-points-outline","Watchlist"],["tools:journal","notebook-outline","Journal"],["tools:paper","flask-outline","Paper"],["tools:calc","calculator-variant-outline","Calculator"]];
+const SHORTCUTS=[["spider","spider","AI Spider"],["command","robot-happy-outline","Assistant"],["wallet","wallet-outline","Wallets"],["signals","lightning-bolt-outline","Signals"],["tools:watch","star-four-points-outline","Watchlist"],["tools:journal","notebook-outline","Journal"],["tools:paper","flask-outline","Paper"],["tools:calc","calculator-variant-outline","Calculator"]];
 
 export default function Home({token,paid,trial,daysLeft,tokens,signals,status,busy,go,openToken,crawler}){
  const [summary,setSummary]=useState(null);
