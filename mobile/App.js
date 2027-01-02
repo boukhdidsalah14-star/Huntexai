@@ -116,7 +116,7 @@ function CommandOrb({identity,avatar,listening,busy,speaking}){
 }
 
 const API="https://huntx-ai-api.onrender.com";
-const MORE=[["signals","Signals","Setups and history"],["command","AI Assistant","Robot chat with voice: Neural, Atlas, Vexor"],["tools","Trading tools","Watchlist, journal, paper, calculator, Anti-FOMO, proof, Wallet DNA"],["twitter","X search","Public posts about tokens"],["global","Global search","Tokens and posts together"],["trends","Trend intelligence","Public RSS narratives with source evidence"],["trendlab","Trend-to-Memecoin","Discover viral subjects and coin concepts"],["account","Account","Plan, security and notifications"]];
+const MORE=[["wallet","Wallet Searcher","Read-only public address research"],["signals","Signals","Setups and history"],["command","AI Assistant","Robot chat with voice: Neural, Atlas, Vexor"],["tools","Trading tools","Watchlist, journal, paper, calculator, Anti-FOMO, proof, Wallet DNA"],["twitter","X search","Public posts about tokens"],["global","Global search","Tokens and posts together"],["trends","Trend intelligence","Public RSS narratives with source evidence"],["trendlab","Trend-to-Memecoin","Discover viral subjects and coin concepts"],["account","Account","Plan, security and notifications"]];
 // Stops this device receiving the signed-out account's alerts. Best effort: sign-out must work offline.
 async function unregisterPush(authToken){
  try{
@@ -126,7 +126,7 @@ async function unregisterPush(authToken){
   await AsyncStorage.removeItem("huntx_push_token");
  }catch(error){}
 }
-const MORE_ICONS={signals:"lightning-bolt-outline",command:"robot-happy-outline",tools:"toolbox-outline",twitter:"post-outline",global:"earth",trends:"chart-timeline-variant",trendlab:"creation",account:"shield-account-outline"};
+const MORE_ICONS={wallet:"wallet-outline",signals:"lightning-bolt-outline",command:"robot-happy-outline",tools:"toolbox-outline",twitter:"post-outline",global:"earth",trends:"chart-timeline-variant",trendlab:"creation",account:"shield-account-outline"};
 const CHAIN_LABELS={solana:"SOLANA",ethereum:"ETHEREUM",bsc:"BNB SMART CHAIN"};
 
 // Trading switch, per-chain limits and the ETH/BNB wallet handoff. All limits are enforced by the server.
@@ -394,7 +394,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  const [paid,setPaid]=useState(false),[trial,setTrial]=useState(false),[daysLeft,setDaysLeft]=useState(0),[trialEndsAt,setTrialEndsAt]=useState(0);
  const [notificationsEnabled,setNotificationsEnabled]=useState(false),[notificationStatus,setNotificationStatus]=useState("NOTIFICATIONS OFF");
  const [remotePushStatus,setRemotePushStatus]=useState("REMOTE PUSH NOT CONFIGURED");
-  const [trialRecommendations,setTrialRecommendations]=useState([]),[trialSignalStatus,setTrialSignalStatus]=useState("TWO DAILY LOCAL-TIME SLOTS · 10:00 AM AND 7:00 PM");
+  const [trialRecommendations,setTrialRecommendations]=useState([]),[trialSignalStatus,setTrialSignalStatus]=useState("UP TO TWO QUALIFIED SIGNALS · ALL DAY");
  const [reauth,setReauth]=useState(false);
  const [authOpen,setAuthOpen]=useState(false),[authUrl,setAuthUrl]=useState("https://huntx-ai-visual-preview.onrender.com/auth.html");
  const [authToken,setAuthToken]=useState(""),[authUser,setAuthUser]=useState(null),[authStatus,setAuthStatus]=useState("Sign in to start your secure 48-hour research trial.");
@@ -1340,7 +1340,7 @@ async function refreshSpiderWallet(){
 
 </>}
 {activeTab==="wallet"&&<>
-  <SubTabs tabs={[["analysis","ANALYSIS"],["portfolio","PORTFOLIO"],["spider","SPIDER WALLET"]]} value={walletMode} onChange={mode=>{setSpiderWalletShowKey(false);setWalletMode(mode)}}/>
+  <SubTabs tabs={[["analysis","PUBLIC ADDRESS RESEARCH"]]} value={walletMode} onChange={mode=>{setSpiderWalletShowKey(false);setWalletMode(mode)}}/>
   {walletMode==="spider"?<View style={s.hero}>
    <View style={{alignItems:"center",paddingVertical:14}}><View style={{width:82,height:82,borderRadius:42,backgroundColor:"#2e2054",borderWidth:2,borderColor:"#d9ccff",alignItems:"center",justifyContent:"center"}}><Image source={require("./assets/huntx-icon.png")} style={{width:58,height:58}} resizeMode="contain"/></View><Text style={{color:"#d9ccff",fontSize:23,fontWeight:"900",letterSpacing:2,marginTop:12}}>SPIDER WALLET</Text><Text style={{color:"#d9ccff",fontSize:9,fontWeight:"900",letterSpacing:2,marginTop:4}}>DEDICATED SPIDER WALLET · ON THIS DEVICE · SOLANA</Text></View>
    <View style={{backgroundColor:"#0e0a1c",borderColor:"#7a70a8",borderWidth:1,borderRadius:16,padding:16,marginTop:10}}><Text style={s.statusEyebrow}>TOTAL SOL BALANCE</Text><Text style={{color:"#f6f3ff",fontSize:32,fontWeight:"900",marginTop:8}}>{spiderWalletBalance==null?"—":spiderWalletBalance.toFixed(6)+" SOL"}</Text><Text style={s.mutedSmall}>Public-chain balance. Token prices and USD value are not yet included.</Text></View>
