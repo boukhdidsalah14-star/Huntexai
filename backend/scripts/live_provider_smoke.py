@@ -121,6 +121,23 @@ def bluesky():
     raise RuntimeError("All public search endpoints refused the request: " + ", ".join(errors))
 check("Bluesky public social search", bluesky)
 
+def solana_rpc():
+    payload = json.dumps({"jsonrpc":"2.0","id":1,"method":"getBalance","params":["So11111111111111111111111111111111111111112",{"commitment":"confirmed"}]}).encode()
+    errors = []
+    for endpoint in ("https://api.mainnet-beta.solana.com", "https://solana-rpc.publicnode.com"):
+        try:
+            request = urllib.request.Request(endpoint, data=payload, headers={"User-Agent":"HUNTX-Live-Smoke/1.0","Content-Type":"application/json","Accept":"application/json"})
+            with urllib.request.urlopen(request, timeout=18) as response:
+                data = json.loads(response.read().decode("utf-8"))
+            if data.get("error") or not isinstance((data.get("result") or {}).get("value"), int):
+                raise RuntimeError("RPC returned an invalid balance response")
+            return "public Solana mainnet RPC responded"
+        except Exception as exc:
+            errors.append(type(exc).__name__)
+    raise RuntimeError("All public Solana RPCs failed: " + ", ".join(errors))
+
+check("Solana public RPC for read-only wallet research", solana_rpc, True)
+
 def rugcheck():
     mint = "So11111111111111111111111111111111111111112"
     data = json_get("https://api.rugcheck.xyz/v1/tokens/" + mint + "/report")
