@@ -5,8 +5,8 @@ import Icon from "./Icon";
 import {Text} from "./Typography";
 import {C,G} from "./theme";
 
-const ITEMS=[["home","Home","home-variant-outline"],["market","Market","chart-line"],["spider","Spider","spider"],["more","More","dots-grid"]];
-const MAIN=["home","market","spider"];
+const ITEMS=[["home","Home","home-variant-outline"],["market","Market","chart-line"],["spider","Spider","spider"],["auto","Trade","swap-horizontal-bold"],["more","More","dots-grid"]];
+const MAIN=["home","market","spider","auto"];
 
 // The Spider button: a turning halo, two radar pulses and a breathing spider. It does not touch the crawler.
 function SpiderButton({active,onPress}){
