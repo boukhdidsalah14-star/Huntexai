@@ -36,7 +36,7 @@ import {trialReminderTimes,TRIAL_REMINDER_PREFIX} from "./trialReminders";
 
 Notifications.setNotificationHandler({handleNotification:async()=>({shouldShowAlert:true,shouldPlaySound:true,shouldSetBadge:false})});
 
-const standard=["AI Spider Search Engine","Meme Coin Discovery","Trend-to-Memecoin Discovery","Wallet Analysis","Token Research","Market Intelligence","Portfolio Tools"];
+const standard=["AI Spider Search Engine","Meme Coin Discovery","Trend-to-Memecoin Discovery","Public Wallet Research","Token Research","Market Intelligence"];
 const premium=["Trading Signals","Automatic Trading","Advanced Trading","Premium Analytics"];
 const nodes=[{x:9,y:24},{x:25,y:70},{x:42,y:24},{x:59,y:70},{x:76,y:24},{x:92,y:70}];
 const featuredCoins=[
@@ -116,7 +116,7 @@ function CommandOrb({identity,avatar,listening,busy,speaking}){
 }
 
 const API="https://huntx-ai-api.onrender.com";
-const MORE=[["wallet","Wallets","Analysis, portfolio and spider wallet"],["signals","Signals","Setups and history"],["command","AI Assistant","Robot chat with voice: Neural, Atlas, Vexor"],["tools","Trading tools","Watchlist, journal, paper, calculator, Anti-FOMO, proof, Wallet DNA"],["twitter","X search","Public posts about tokens"],["global","Global search","Tokens and posts together"],["trends","Trend intelligence","Public RSS narratives with source evidence"],["trendlab","Trend-to-Memecoin","Discover viral subjects and coin concepts"],["account","Account","Plan, security and notifications"]];
+const MORE=[["wallet","Wallet Searcher","Read-only public address research"],["signals","Signals","Setups and history"],["command","AI Assistant","Robot chat with voice: Neural, Atlas, Vexor"],["tools","Trading tools","Watchlist, journal, paper, calculator, Anti-FOMO, proof, Wallet DNA"],["twitter","X search","Public posts about tokens"],["global","Global search","Tokens and posts together"],["trends","Trend intelligence","Public RSS narratives with source evidence"],["trendlab","Trend-to-Memecoin","Discover viral subjects and coin concepts"],["account","Account","Plan, security and notifications"]];
 // Stops this device receiving the signed-out account's alerts. Best effort: sign-out must work offline.
 async function unregisterPush(authToken){
  try{
@@ -357,6 +357,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  const [tokenOnchainInfo,setTokenOnchainInfo]=useState(null),[tokenOnchainStatus,setTokenOnchainStatus]=useState("");
  const [dangerScan,setDangerScan]=useState(null),[dangerScanStatus,setDangerScanStatus]=useState("DANGER SCAN NOT RUN"),[dangerScanBusy,setDangerScanBusy]=useState(false);
  const [walletAddress,setWalletAddress]=useState('');
+ const [walletChain,setWalletChain]=useState("solana");
  const [walletData,setWalletData]=useState(null);
  const [walletStatus,setWalletStatus]=useState('');
  const [walletBusy,setWalletBusy]=useState(false);
@@ -393,7 +394,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
  const [paid,setPaid]=useState(false),[trial,setTrial]=useState(false),[daysLeft,setDaysLeft]=useState(0),[trialEndsAt,setTrialEndsAt]=useState(0);
  const [notificationsEnabled,setNotificationsEnabled]=useState(false),[notificationStatus,setNotificationStatus]=useState("NOTIFICATIONS OFF");
  const [remotePushStatus,setRemotePushStatus]=useState("REMOTE PUSH NOT CONFIGURED");
-  const [trialRecommendations,setTrialRecommendations]=useState([]),[trialSignalStatus,setTrialSignalStatus]=useState("TWO DAILY LOCAL-TIME SLOTS · 10:00 AM AND 7:00 PM");
+  const [trialRecommendations,setTrialRecommendations]=useState([]),[trialSignalStatus,setTrialSignalStatus]=useState("UP TO TWO QUALIFIED SIGNALS · ALL DAY");
  const [reauth,setReauth]=useState(false);
  const [authOpen,setAuthOpen]=useState(false),[authUrl,setAuthUrl]=useState("https://huntx-ai-visual-preview.onrender.com/auth.html");
  const [authToken,setAuthToken]=useState(""),[authUser,setAuthUser]=useState(null),[authStatus,setAuthStatus]=useState("Sign in to start your secure 48-hour research trial.");
@@ -457,7 +458,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
      setTrialRecommendations(items);
      const seenRaw=await AsyncStorage.getItem("huntx_trial_signal_alerts_v1");
      const seen=new Set(seenRaw?JSON.parse(seenRaw):[]);
-     const fresh=items.filter(item=>item.signal&&!seen.has(data.local_date+":"+item.slot));
+     const fresh=items.filter(item=>item.signal&&!item.already_delivered&&!seen.has(data.local_date+":"+item.slot));
      for(const item of fresh){
        const signal=item.signal;
        // Prefer the server-confirmed remote push; fall back to a local alert if no device accepted it.
@@ -467,7 +468,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
        seen.add(data.local_date+":"+item.slot);
      }
      await AsyncStorage.setItem("huntx_trial_signal_alerts_v1",JSON.stringify(Array.from(seen).slice(-40)));
-     setTrialSignalStatus(items.length?"TODAY'S TRIAL SIGNALS · "+items.length+" OF 2 SLOTS AVAILABLE":"WAITING FOR A QUALIFIED LIVE SETUP · NO SIGNALS ARE FABRICATED");
+     setTrialSignalStatus(items.length?"TODAY'S TRIAL SIGNALS · "+items.length+" OF 2 DAILY SIGNALS":"WAITING FOR A QUALIFIED LIVE SETUP · NO SIGNALS ARE FABRICATED");
    }catch(error){setTrialSignalStatus(String(error.message||"Trial recommendations unavailable"));}
  }
  async function sendLocalAlert(title,body){
@@ -928,21 +929,25 @@ async function refreshSpiderWallet(){
      setSpiderTradeStatus(String(error.message||"Spider Wallet swap failed.")+(submitted?" · Do not repeat this order until you have checked trade history and your wallet.":""));
    }finally{setSpiderTradeBusy(false);}
  }
- async function analyzeWallet(overrideAddress=null){
+ async function analyzeWallet(overrideAddress=null,overrideChain=null){
    if(!allowed){setWalletStatus(lockedMessage("Your 48-hour trial has ended. Subscribe to restore wallet analysis."));return}
+   const chain=overrideChain||walletChain;
    const address=String(overrideAddress||walletAddress).trim();
-   if(!address){setWalletStatus("Enter a public Solana wallet address.");return}
+   if(!address){setWalletStatus("Enter a public "+chain.toUpperCase()+" wallet address.");return}
+   if(chain==="solana"&&!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)){setWalletStatus("Enter a valid public Solana wallet address.");return}
+   if(chain!=="solana"&&!/^0x[a-fA-F0-9]{40}$/.test(address)){setWalletStatus("Enter a valid public EVM wallet address (0x followed by 40 hexadecimal characters).");return}
    if(overrideAddress)setWalletAddress(address);
-   setWalletBusy(true);setWalletStatus("Reading public on-chain data…");
+   setWalletChain(chain);setWalletBusy(true);setWalletData(null);setWalletStatus("Reading live "+chain.toUpperCase()+" public-chain data…");
    try{
-     const response=await apiFetch("https://huntx-ai-api.onrender.com/wallet/solana/"+encodeURIComponent(address));
+     const path=chain==="solana"?"/wallet/solana/"+encodeURIComponent(address):"/wallet/evm/"+chain+"/"+encodeURIComponent(address);
+     const response=await apiFetch("https://huntx-ai-api.onrender.com"+path);
      const data=await response.json();
      if(!response.ok)throw new Error(data.detail||"Wallet lookup failed");
      setWalletData(data);
-     const historyItem={query:address,scannedAt:data.scannedAt||new Date().toISOString(),count:data.tokenCount||data.tokenHoldings?.length||0};
-     const nextHistory=[historyItem,...walletSearchHistory.filter(item=>String(item.query||"").toLowerCase()!==address.toLowerCase())].slice(0,10);
+     const historyItem={query:address,chain,scannedAt:data.scannedAt||new Date().toISOString(),count:data.tokenCount||data.tokenHoldings?.length||data.sentTransactionCount||0};
+     const nextHistory=[historyItem,...walletSearchHistory.filter(item=>String(item.query||"").toLowerCase()!==address.toLowerCase()||(item.chain||"solana")!==chain)].slice(0,10);
      setWalletSearchHistory(nextHistory);AsyncStorage.setItem("huntx_wallet_search_history_v1",JSON.stringify(nextHistory)).catch(()=>{});
-     setWalletStatus((data.dataState||"LIVE")+" WALLET SNAPSHOT READY · PRICES "+(data.priceState||"UNKNOWN"));
+     setWalletStatus((data.dataState||"LIVE")+" "+chain.toUpperCase()+" WALLET SNAPSHOT READY · "+(chain==="solana"?"TOKEN PRICES "+(data.priceState||"UNKNOWN"):(data.indexer&&data.indexer!=="UNAVAILABLE"?"INDEXED TOKENS + RECENT OPERATIONS":"PUBLIC RPC FALLBACK · NATIVE BALANCE ONLY")));
    }catch(error){setWalletData(null);setWalletStatus(String(error.message||"Wallet analysis unavailable"))}
    finally{setWalletBusy(false)}
  }
@@ -965,7 +970,7 @@ async function refreshSpiderWallet(){
    let path="";
    if(chain==="solana"){
      if(!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)){setDangerScanStatus("A valid Solana mint address is not available.");return;}
-     path="/intelligence/token/"+encodeURIComponent(address);
+     path="/intelligence/token/solana/"+encodeURIComponent(address);
    }else if(["ethereum","eth","1"].includes(chain)){
      if(!/^0x[a-fA-F0-9]{40}$/.test(address)){setDangerScanStatus("A valid Ethereum contract address is not available.");return;}
      path="/intelligence/token/ethereum/"+encodeURIComponent(address);
@@ -1058,7 +1063,7 @@ async function refreshSpiderWallet(){
    finally{setTradeOrderBusy(false)}
  }
  async function refreshLiveSignals(){
-   if(!paid){setSignalStatus("Full live signal feed and history require premium. Trial members receive two daily high-priority recommendations at 10:00 AM and 7:00 PM local time.");return}
+   if(!paid){setSignalStatus("Full live signal feed and history require premium. Trial members receive up to two high-priority recommendations per local day whenever fresh evidence qualifies.");return}
    if(signalBusy)return;
    setSignalBusy(true);setSignalStatus("Scanning real market candles for technical setups…");
    try{
@@ -1095,19 +1100,22 @@ async function refreshSpiderWallet(){
    const results=[],failures=[];
    try{
      const jobs=await Promise.allSettled([
-       apiFetch("https://huntx-ai-api.onrender.com/crawler/search?q="+encodeURIComponent(query)+"&chain=all&limit=30").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Token search unavailable");return d.tokens||[]}),
-       apiFetch("https://huntx-ai-api.onrender.com/crawler/x-search?q="+encodeURIComponent(query)+"&limit=15").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"X search unavailable");return d.posts||[]}),
-       apiFetch("https://huntx-ai-api.onrender.com/crawler/web?q="+encodeURIComponent(query)+"&limit=20").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Public web search unavailable");return d.results||[]})
+       apiFetch("https://huntx-ai-api.onrender.com/crawler/search?q="+encodeURIComponent(query)+"&chain=all&limit=30").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Token search unavailable");return d}),
+       apiFetch("https://huntx-ai-api.onrender.com/crawler/x-search?q="+encodeURIComponent(query)+"&limit=15").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"X search unavailable");return d}),
+       apiFetch("https://huntx-ai-api.onrender.com/crawler/web?q="+encodeURIComponent(query)+"&limit=20").then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.detail||"Public web search unavailable");return d})
      ]);
-     if(jobs[0].status==="fulfilled")results.push(...jobs[0].value.map(t=>({...t,type:"TOKEN",source:"LIVE TOKEN MARKET"})));
+     if(jobs[0].status==="fulfilled")results.push(...(jobs[0].value.tokens||[]).map(t=>({...t,type:"TOKEN",source:"LIVE TOKEN MARKET",scannedAt:jobs[0].value.scannedAt})));
      else failures.push("TOKEN MARKET: "+String(jobs[0].reason?.message||jobs[0].reason));
-     if(jobs[1].status==="fulfilled")results.push(...jobs[1].value.map(p=>({...p,type:"X POST",source:"PUBLIC X"})));
+     if(jobs[1].status==="fulfilled")results.push(...(jobs[1].value.posts||[]).map(p=>({...p,type:"X POST",source:"X API v2",scannedAt:jobs[1].value.scannedAt})));
      else failures.push("X: "+String(jobs[1].reason?.message||jobs[1].reason));
-     if(jobs[2].status==="fulfilled")results.push(...jobs[2].value.map(row=>({...row,type:"WEB",source:row.source||"PUBLIC WEB"})));
+     if(jobs[2].status==="fulfilled")results.push(...(jobs[2].value.results||[]).map(row=>({...row,type:"WEB",source:row.source||"PUBLIC WEB",scannedAt:jobs[2].value.scannedAt})));
      else failures.push("WEB: "+String(jobs[2].reason?.message||jobs[2].reason));
      if(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(query)){
        try{const r=await apiFetch("https://huntx-ai-api.onrender.com/wallet/solana/"+encodeURIComponent(query));const d=await r.json();if(!r.ok)throw new Error(d.detail||"Wallet lookup unavailable");results.unshift({...d,type:"WALLET",source:"SOLANA PUBLIC RPC"});}
-       catch(error){failures.push("WALLET: "+String(error.message||error));}
+       catch(error){failures.push("SOLANA WALLET: "+String(error.message||error));}
+     }else if(/^0x[a-fA-F0-9]{40}$/.test(query)){
+       const evm=await Promise.allSettled(["ethereum","bsc"].map(async chain=>{const r=await apiFetch("https://huntx-ai-api.onrender.com/wallet/evm/"+chain+"/"+encodeURIComponent(query));const d=await r.json();if(!r.ok)throw new Error(d.detail||"Wallet lookup unavailable");return d;}));
+       for(let i=0;i<evm.length;i++){if(evm[i].status==="fulfilled")results.unshift({...evm[i].value,type:"WALLET",source:evm[i].value.chain.toUpperCase()+" PUBLIC RPC"});else failures.push(["ETHEREUM","BNB"][i]+" WALLET: "+String(evm[i].reason?.message||evm[i].reason));}
      }
      setGlobalResults(results);
      const historyItem={query,scannedAt:new Date().toISOString(),count:results.length};
@@ -1241,7 +1249,7 @@ async function refreshSpiderWallet(){
    .catch(e=>{if(!stale)setPerformanceStatus(String(e.message||"Trade performance unavailable"))});
   return()=>{stale=true};
  },[walletMode,activeTab,authToken,paid]);
- const trialPanel=trial&&!paid?<View style={[s.statusPanel,{marginTop:12,marginBottom:14,borderColor:"#9d5cff"}]}><Text style={s.statusEyebrow}>YOUR 48-HOUR TRIAL · DAILY SIGNALS</Text><Text style={s.statusTitle}>10:00 AM + 7:00 PM LOCAL TIME</Text><Text style={s.mutedSmall}>Two daily high-priority market-signal slots. HUNTX uses your device time zone and only shows real, liquid, unflagged technical setups. A slot may remain empty when no setup qualifies.</Text><Text style={s.scanStatus}>{trialSignalStatus}</Text>{trialRecommendations.map(item=><View key={item.slot} style={{paddingVertical:8,borderBottomWidth:1,borderBottomColor:"#2e2054"}}><Text style={s.feature}>{item.slot} · {item.signal?.symbol||"No qualifying signal"}</Text><Text style={s.mutedSmall}>{item.signal?String(item.signal.setup||"").replace("_"," ")+" · "+String(item.signal.timeframe||"1h")+" · Liquidity $"+Number(item.signal.liquidityUsd||0).toLocaleString():"No verified high-priority setup was available at the last check."}</Text></View>)}</View>:null;
+ const trialPanel=trial&&!paid?<View style={[s.statusPanel,{marginTop:12,marginBottom:14,borderColor:"#9d5cff"}]}><Text style={s.statusEyebrow}>YOUR 48-HOUR TRIAL · UP TO 2 DAILY SIGNALS</Text><Text style={s.statusTitle}>CHECKING FOR QUALIFIED SETUPS ALL DAY</Text><Text style={s.mutedSmall}>Up to two high-priority signals per local calendar day. HUNTX checks whenever fresh market data is available and only shows real, liquid, unflagged technical setups. No signal is forced when nothing qualifies.</Text><Text style={s.scanStatus}>{trialSignalStatus}</Text>{trialRecommendations.map(item=><View key={item.slot} style={{paddingVertical:8,borderBottomWidth:1,borderBottomColor:"#2e2054"}}><Text style={s.feature}>{item.slot} · {item.signal?.symbol||"No qualifying signal"}</Text><Text style={s.mutedSmall}>{item.signal?String(item.signal.setup||"").replace("_"," ")+" · "+String(item.signal.timeframe||"1h")+" · Liquidity $"+Number(item.signal.liquidityUsd||0).toLocaleString():"No verified high-priority setup was available at the last check."}</Text></View>)}</View>:null;
  return <SafeAreaView style={s.root}><LinearGradient pointerEvents="none" colors={G.screen} style={s.ambient}/><View style={{flex:1,minHeight:0}}><ScrollView key={activeTab} horizontal={false} directionalLockEnabled={true} nestedScrollEnabled={true} showsHorizontalScrollIndicator={false} contentContainerStyle={[s.pad,{width:"100%",alignSelf:"stretch"}]}>
  <View style={s.brandHeader}><View style={{flex:1}}><BrandLogo/><Text style={s.sub}>MULTI-CHAIN INTELLIGENCE · MOBILE</Text></View><Pressable testID="open-assistant" accessibilityRole="button" accessibilityLabel="Open the AI assistant" onPress={()=>setActiveTab("command")} style={s.aiHeaderButton}><Icon name="robot-happy-outline" size={20} color="#7dd3fc"/><Text style={s.aiHeaderLabel}>AI CHAT</Text></Pressable></View>
  {activeTab!=="home"&&<View style={s.pageHeader}>
@@ -1332,7 +1340,7 @@ async function refreshSpiderWallet(){
 
 </>}
 {activeTab==="wallet"&&<>
-  <SubTabs tabs={[["analysis","ANALYSIS"],["portfolio","PORTFOLIO"],["spider","SPIDER WALLET"]]} value={walletMode} onChange={mode=>{setSpiderWalletShowKey(false);setWalletMode(mode)}}/>
+  <SubTabs tabs={[["analysis","PUBLIC ADDRESS RESEARCH"]]} value={walletMode} onChange={mode=>{setSpiderWalletShowKey(false);setWalletMode(mode)}}/>
   {walletMode==="spider"?<View style={s.hero}>
    <View style={{alignItems:"center",paddingVertical:14}}><View style={{width:82,height:82,borderRadius:42,backgroundColor:"#2e2054",borderWidth:2,borderColor:"#d9ccff",alignItems:"center",justifyContent:"center"}}><Image source={require("./assets/huntx-icon.png")} style={{width:58,height:58}} resizeMode="contain"/></View><Text style={{color:"#d9ccff",fontSize:23,fontWeight:"900",letterSpacing:2,marginTop:12}}>SPIDER WALLET</Text><Text style={{color:"#d9ccff",fontSize:9,fontWeight:"900",letterSpacing:2,marginTop:4}}>DEDICATED SPIDER WALLET · ON THIS DEVICE · SOLANA</Text></View>
    <View style={{backgroundColor:"#0e0a1c",borderColor:"#7a70a8",borderWidth:1,borderRadius:16,padding:16,marginTop:10}}><Text style={s.statusEyebrow}>TOTAL SOL BALANCE</Text><Text style={{color:"#f6f3ff",fontSize:32,fontWeight:"900",marginTop:8}}>{spiderWalletBalance==null?"—":spiderWalletBalance.toFixed(6)+" SOL"}</Text><Text style={s.mutedSmall}>Public-chain balance. Token prices and USD value are not yet included.</Text></View>
@@ -1374,16 +1382,20 @@ async function refreshSpiderWallet(){
   </View>:walletMode==="analysis"?<>
 
   <View style={s.hero}>
-   <Text style={s.h2}>WALLET SEARCHER</Text><Text style={s.muted}>Trace a public Solana wallet: balance, token holdings, recent transactions and linked market references. Never enter a seed phrase or private key.</Text>
-   <TextInput value={walletAddress} onChangeText={setWalletAddress} autoCapitalize="none" placeholder="Enter public wallet address…" placeholderTextColor="#7a70a8" style={s.input}/>
+   <Text style={s.h2}>WALLET SEARCHER</Text><Text style={s.muted}>Read-only public wallet research across Solana, Ethereum and BNB Chain. Solana includes token holdings and recent activity. Ethereum/BNB currently return native balance and sent-transaction count only. Never enter a seed phrase or private key.</Text>
+   <View style={{flexDirection:"row",gap:7,marginVertical:8}}>{[["solana","SOLANA"],["ethereum","ETHEREUM"],["bsc","BNB CHAIN"]].map(([chain,label])=><Pressable key={chain} onPress={()=>{setWalletChain(chain);setWalletData(null);setWalletStatus("");}} style={{flex:1,paddingVertical:9,borderRadius:9,borderWidth:1,borderColor:walletChain===chain?"#d9ccff":"#2e2054",backgroundColor:walletChain===chain?"#2e2054":"#0e0a1c"}}><Text style={{color:walletChain===chain?"#f6f3ff":"#7dd3fc",fontSize:9,fontWeight:"900",textAlign:"center"}}>{label}</Text></Pressable>)}</View>
+   <TextInput value={walletAddress} onChangeText={setWalletAddress} autoCapitalize="none" autoCorrect={false} placeholder={walletChain==="solana"?"Enter public Solana address…":"Enter public 0x wallet address…"} placeholderTextColor="#7a70a8" style={s.input}/>
    <Pressable style={[s.button,walletBusy&&{opacity:.55}]} disabled={walletBusy} onPress={analyzeWallet}><Text style={s.btnText}>{walletBusy?"SEARCHING WALLET…":"SEARCH WALLET"}</Text></Pressable>
    <Text style={s.scanStatus}>{walletStatus||"WALLET CRAWLER · READY FOR PUBLIC ADDRESS"}</Text>
-   {!!walletSearchHistory.length&&<View style={{marginBottom:8}}><Text style={s.section}>RECENT WALLET SEARCHES</Text>{walletSearchHistory.slice(0,5).map((item,i)=><Pressable key={item.query+"-"+i} onPress={()=>analyzeWallet(item.query)} style={{paddingVertical:7,borderBottomWidth:1,borderBottomColor:"#171030"}}><Text style={s.feature}>{String(item.query).slice(0,8)}…{String(item.query).slice(-6)}</Text><Text style={s.mutedSmall}>{item.count} token records · {new Date(item.scannedAt).toLocaleString()} · RE-SCAN</Text></Pressable>)}</View>}
+   {!!walletSearchHistory.length&&<View style={{marginBottom:8}}><Text style={s.section}>RECENT WALLET SEARCHES</Text>{walletSearchHistory.slice(0,5).map((item,i)=><Pressable key={item.query+"-"+i} onPress={()=>analyzeWallet(item.query,item.chain||"solana")} style={{paddingVertical:7,borderBottomWidth:1,borderBottomColor:"#171030"}}><Text style={s.feature}>{String(item.query).slice(0,8)}…{String(item.query).slice(-6)}</Text><Text style={s.mutedSmall}>{(item.chain||"solana").toUpperCase()} · {item.count} records · {new Date(item.scannedAt).toLocaleString()} · RE-SCAN</Text></Pressable>)}</View>}
    <IndependentCrawlerRadar html={WALLET_RESEARCH_CRAWLER_HTML} status={walletStatus} busy={walletBusy} records={walletData?[...(walletData.tokenHoldings||[]).map(item=>({...item,recordType:"TOKEN"})),...(walletData.recentTransactions||[]).map(item=>({...item,recordType:"TRANSACTION"}))]:[]}/>
    {walletData&&<>
-    <View style={s.walletStats}><View style={s.walletStat}><Text style={s.walletStatValue}>{Number(walletData.solBalance).toFixed(4)}</Text><Text style={s.mutedSmall}>SOL balance</Text></View><View style={s.walletStat}><Text style={s.walletStatValue}>{walletData.tokenCount}</Text><Text style={s.mutedSmall}>Token holdings</Text></View><View style={s.walletStat}><Text style={s.walletStatValue}>{(walletData.portfolioValueUsd??walletData.tokenPortfolioValueUsd)==null?"—":"$"+Number(walletData.portfolioValueUsd??walletData.tokenPortfolioValueUsd).toFixed(0)}</Text><Text style={s.mutedSmall}>Portfolio value</Text></View></View><Text style={s.mutedSmall}>Token programs · SPL {walletData.tokenProgramCoverage?.["spl-token"]||"UNKNOWN"} · Token-2022 {walletData.tokenProgramCoverage?.["token-2022"]||"UNKNOWN"} · Priced {walletData.pricedTokenCount??"—"} · Unpriced {walletData.unpricedTokenCount??"—"}</Text>
+    {walletData.chain==="solana"?<><View style={s.walletStats}><View style={s.walletStat}><Text style={s.walletStatValue}>{Number(walletData.solBalance).toFixed(4)}</Text><Text style={s.mutedSmall}>SOL balance</Text></View><View style={s.walletStat}><Text style={s.walletStatValue}>{walletData.tokenCount}</Text><Text style={s.mutedSmall}>Token holdings</Text></View><View style={s.walletStat}><Text style={s.walletStatValue}>{(walletData.portfolioValueUsd??walletData.tokenPortfolioValueUsd)==null?"—":"$"+Number(walletData.portfolioValueUsd??walletData.tokenPortfolioValueUsd).toFixed(0)}</Text><Text style={s.mutedSmall}>Portfolio value</Text></View></View><Text style={s.mutedSmall}>Token programs · SPL {walletData.tokenProgramCoverage?.["spl-token"]||"UNKNOWN"} · Token-2022 {walletData.tokenProgramCoverage?.["token-2022"]||"UNKNOWN"} · Priced {walletData.pricedTokenCount??"—"} · Unpriced {walletData.unpricedTokenCount??"—"}</Text>
     <Text style={s.section}>TOKEN HOLDINGS</Text>{(walletData.tokenHoldings||[]).slice(0,12).map(t=><View key={t.mint} style={s.row}><TokenLogo uri={t.logo} style={{width:28,height:28,borderRadius:14,marginRight:8}} fallback={null}/><Text style={s.feature}>{t.symbol||t.mint.slice(0,6)+"…"+t.mint.slice(-4)}</Text><Text style={s.status}>{t.estimatedValueUsd!=null?"$"+Number(t.estimatedValueUsd).toFixed(2):Number(t.amount).toLocaleString()}</Text></View>)}
-    <Text style={s.section}>RECENT TRANSACTIONS</Text>{(walletData.recentTransactions||[]).slice(0,8).map(t=><View key={t.signature} style={s.row}><Text style={s.feature}>{String(t.signature||"").slice(0,8)}…{String(t.signature||"").slice(-6)}</Text><Text style={[s.status,{color:t.success?"#00e6a0":"#ff6680"}]}>{t.success?"CONFIRMED":"FAILED"}</Text></View>)}
+    <Text style={s.section}>RECENT TRANSACTIONS</Text>{(walletData.recentTransactions||[]).slice(0,8).map(t=><View key={t.signature} style={s.row}><Text style={s.feature}>{String(t.signature||"").slice(0,8)}…{String(t.signature||"").slice(-6)}</Text><Text style={[s.status,{color:t.success?"#00e6a0":"#ff6680"}]}>{t.success?"CONFIRMED":"FAILED"}</Text></View>)}</>:<><View style={s.walletStats}><View style={s.walletStat}><Text style={s.walletStatValue}>{Number(walletData.nativeBalance||0).toFixed(5)} {walletData.asset}</Text><Text style={s.mutedSmall}>Native balance</Text></View><View style={s.walletStat}><Text style={s.walletStatValue}>{Number(walletData.transactionCount??walletData.sentTransactionCount??0).toLocaleString()}</Text><Text style={s.mutedSmall}>Indexed transactions</Text></View><View style={s.walletStat}><Text style={s.walletStatValue}>{Number(walletData.tokenCount||0)}</Text><Text style={s.mutedSmall}>Token holdings</Text></View></View>
+    <Text style={s.section}>TOKEN HOLDINGS · {walletData.indexer||"PUBLIC INDEXER"}</Text>{(walletData.tokenHoldings||[]).slice(0,12).map((t,i)=><View key={t.address||i} style={s.row}><TokenLogo uri={t.logo} style={{width:28,height:28,borderRadius:14,marginRight:8}} fallback={null}/><Text style={s.feature}>{t.symbol||"UNKNOWN"} · {Number(t.amount||0).toLocaleString()}</Text><Text style={s.status}>{t.estimatedValueUsd!=null?"$"+Number(t.estimatedValueUsd).toFixed(2):"—"}</Text></View>)}
+    <Text style={s.section}>RECENT INDEXED OPERATIONS</Text>{(walletData.recentTransactions||[]).slice(0,8).map((t,i)=><View key={t.signature||i} style={s.row}><View style={{flex:1}}><Text style={s.feature}>{String(t.type||"TRANSFER").toUpperCase()} · {t.tokenSymbol||walletData.asset}</Text><Text style={s.mutedSmall}>{String(t.signature||"").slice(0,10)}… · {t.timestamp?new Date(Number(t.timestamp)*1000).toLocaleString():"time unavailable"}</Text></View><Text style={[s.status,{color:t.success?"#00e6a0":"#ff6680"}]}>{t.status||"INDEXED"}</Text></View>)}
+    {!walletData.tokenHoldings?.length&&!walletData.recentTransactions?.length&&<Text style={s.mutedSmall}>The indexer did not return token holdings or history. Only verified native RPC fields are shown.</Text>}</> }
     <Text style={s.mutedSmall}>{walletData.notice}</Text>
    </>}
   </View>
@@ -1476,12 +1488,12 @@ async function refreshSpiderWallet(){
  </View>}
  {activeTab==="global"&&<>
   <View style={s.hero}>
-   <Text style={s.h2}>GLOBAL SEARCH</Text><Text style={s.muted}>One search across live token markets, public web results, public X posts and public Solana wallet data. Paste a public wallet address to inspect it directly.</Text>
+   <Text style={s.h2}>GLOBAL SEARCH</Text><Text style={s.muted}>One search across live token markets, limited keyless public web sources, official X results when authorised, and public Solana / Ethereum / BNB wallet snapshots. Paste a public wallet address to inspect it directly.</Text>
    <View style={s.searchRow}><TextInput value={globalQuery} onChangeText={setGlobalQuery} placeholder="Search tokens, wallets, posts…" placeholderTextColor="#7a70a8" style={[s.input,{flex:1,minWidth:0,marginBottom:0}]}/><Pressable style={[s.scanButton,globalBusy&&{opacity:.55}]} disabled={globalBusy} onPress={searchGlobal}><Text style={s.btnText}>{globalBusy?"…":"SEARCH"}</Text></Pressable></View>
    <Text style={s.scanStatus}>{globalStatus||"GLOBAL CRAWLER · READY"}</Text>
    {!!globalHistory.length&&<View style={{marginBottom:8}}><Text style={s.section}>RECENT GLOBAL SEARCHES</Text>{globalHistory.slice(0,5).map((item,i)=><Pressable key={item.query+"-"+i} onPress={()=>searchGlobal(item.query)} style={{paddingVertical:7,borderBottomWidth:1,borderBottomColor:"#171030"}}><Text style={s.feature}>{item.query}</Text><Text style={s.mutedSmall}>{item.count} matches · {new Date(item.scannedAt).toLocaleString()} · RE-SCAN</Text></Pressable>)}</View>}
    <IndependentCrawlerRadar html={GLOBAL_SEARCH_CRAWLER_HTML} records={globalResults} status={globalStatus} busy={globalBusy}/>
-   {globalResults.map((item,i)=><Pressable key={String(item.id||item.address||item.tokenAddress||item.url||i)} onPress={()=>item.url&&Linking.openURL(item.url)} style={s.row}><View style={{flex:1}}><Text style={s.feature}>{item.title||item.type||item.symbol||item.name||"SEARCH RESULT"}</Text><Text numberOfLines={3} style={s.mutedSmall}>{item.text||item.summary||item.address||item.tokenAddress||item.name||item.source}</Text></View><Text style={s.status}>{item.source||""}</Text></Pressable>)}
+   {globalResults.map((item,i)=><Pressable key={String(item.id||item.address||item.tokenAddress||item.url||i)} onPress={()=>item.url&&Linking.openURL(item.url)} style={s.row}><View style={{flex:1}}><Text style={s.feature}>{item.title||item.type||item.symbol||item.name||"SEARCH RESULT"}</Text><Text numberOfLines={3} style={s.mutedSmall}>{item.text||item.summary||item.address||item.tokenAddress||item.name||item.source}</Text><Text style={s.mutedSmall}>{item.publishedAt||item.createdAt||item.scannedAt||"Source timestamp unavailable"}</Text></View><Text style={s.status}>{item.source||""}</Text></Pressable>)}
    {!globalResults.length&&!globalBusy&&<Text style={s.mutedSmall}>Search to trace matching public records. No sample results are shown.</Text>}
   </View>
  </>}
@@ -1492,7 +1504,7 @@ async function refreshSpiderWallet(){
   <View style={{flexDirection:"row",flexWrap:"wrap",gap:7,marginVertical:10}}>{["15m","1h","4h","1d"].map(tf=><Pressable key={tf} onPress={()=>setSignalTimeframe(tf)} style={{paddingVertical:8,paddingHorizontal:13,borderRadius:9,borderWidth:1,borderColor:signalTimeframe===tf?"#d9ccff":"#2e2054",backgroundColor:signalTimeframe===tf?"#2e2054":"#0e0a1c"}}><Text style={{color:signalTimeframe===tf?"#f6f3ff":"#7dd3fc",fontSize:11,fontWeight:"900"}}>{tf.toUpperCase()}</Text></Pressable>)}</View>
   <Pressable disabled={!paid||signalBusy} onPress={refreshLiveSignals} style={[s.button,(!paid||signalBusy)&&{opacity:.5}]}><Text style={s.btnText}>{signalBusy?"SCANNING…":"SCAN LIVE TECHNICAL SETUPS"}</Text></Pressable>
   <Text style={s.scanStatus}>{signalStatus}</Text>
-  {liveSignals.map(item=><View key={item.id} style={{paddingVertical:11,borderBottomWidth:1,borderBottomColor:"#171030"}}><View style={s.row}><TokenLogo uri={item.logo} style={{width:34,height:34,borderRadius:17,marginRight:9}} fallback={null}/><View style={{flex:1}}><Text style={s.feature}>{item.symbol} · {item.setup==="LONG_SETUP"?"LONG SETUP":"EXIT SETUP"}</Text><Text style={s.mutedSmall}>{item.chainId} · {item.timeframe} · {item.strategy}</Text><Text style={s.mutedSmall}>Liquidity ${Number(item.liquidityUsd||0).toLocaleString()} · 24h volume ${Number(item.volume24h||0).toLocaleString()}</Text><Text style={s.mutedSmall}>Entry {item.entryPrice!=null?"$"+Number(item.entryPrice).toPrecision(7):"—"} · Stop {item.stopLossPrice!=null?"$"+Number(item.stopLossPrice).toPrecision(7):"—"} · Target {item.takeProfitPrice!=null?"$"+Number(item.takeProfitPrice).toPrecision(7):"—"}</Text><Text style={s.mutedSmall}>Evidence {item.confidenceScore??"—"}/100 · {item.confidenceLabel||"UNRATED"} · {item.dataState||"UNKNOWN"}</Text>{!!item.invalidation&&<Text style={s.mutedSmall}>Invalidation: {item.invalidation}</Text>}{item.riskFlags?.map(flag=><Text key={flag} style={{color:"#ffb36b",fontSize:9}}>⚠ {flag}</Text>)}</View></View>{String(item.chainId).toLowerCase()==="solana"&&item.tokenAddress?<Pressable onPress={()=>{setTradeTokenMint(item.tokenAddress);setActiveTab("auto");setTradeOrderStatus("Signal token loaded. Choose your amount, then approve the swap in Phantom.");}} style={{alignSelf:"flex-start",marginTop:8,paddingVertical:8,paddingHorizontal:12,borderRadius:8,backgroundColor:"#171030",borderWidth:1,borderColor:"#968dbd"}}><Text style={{color:"#7dd3fc",fontSize:10,fontWeight:"900"}}>LOAD TOKEN IN AUTO TRADER ›</Text></Pressable>:<Text style={s.mutedSmall}>Wallet swaps currently support Solana tokens only.</Text>}</View>)}
+  {liveSignals.map(item=><View key={item.id} style={{paddingVertical:11,borderBottomWidth:1,borderBottomColor:"#171030"}}><View style={s.row}><TokenLogo uri={item.logo} style={{width:34,height:34,borderRadius:17,marginRight:9}} fallback={null}/><View style={{flex:1}}><Text style={s.feature}>{item.symbol} · {item.setup==="LONG_SETUP"?"LONG SETUP":"EXIT SETUP"}</Text><Text style={s.mutedSmall}>{item.chainId} · {item.timeframe} · {item.strategy}</Text><Text style={s.mutedSmall}>Liquidity ${Number(item.liquidityUsd||0).toLocaleString()} · 24h volume ${Number(item.volume24h||0).toLocaleString()}</Text><Text style={s.mutedSmall}>Entry {item.entryPrice!=null?"$"+Number(item.entryPrice).toPrecision(7):"—"} · Stop {item.stopLossPrice!=null?"$"+Number(item.stopLossPrice).toPrecision(7):"—"} · Target {item.takeProfitPrice!=null?"$"+Number(item.takeProfitPrice).toPrecision(7):"—"}</Text><Text style={s.mutedSmall}>Evidence {item.confidenceScore??"—"}/100 · {item.confidenceLabel||"UNRATED"} · {item.dataState||"UNKNOWN"}</Text>{!!item.invalidation&&<Text style={s.mutedSmall}>Invalidation: {item.invalidation}</Text>}{item.riskFlags?.map(flag=><Text key={flag} style={{color:"#ffb36b",fontSize:9}}>⚠ {flag}</Text>)}</View></View><Text style={s.mutedSmall}>Research-only signal. Wallet connections and trade execution are not included in this release.</Text></View>)}
   {paid&&!signalBusy&&!liveSignals.length&&<Text style={s.mutedSmall}>No confirmed crossover setups returned by the latest scan. No sample signals are inserted.</Text>}
   <Text style={s.section}>SIGNAL HISTORY</Text><Text style={s.scanStatus}>{signalHistoryStatus}</Text>
   {signalHistory.map(item=><View key={String(item.signal_id||item.id)} style={s.row}><TokenLogo uri={item.logo} style={{width:32,height:32,borderRadius:16,marginRight:9}} fallback={null}/><View style={{flex:1}}><Text style={s.feature}>{item.symbol||"Unknown"} · {item.setup==="LONG_SETUP"?"LONG":"EXIT"}</Text><Text style={s.mutedSmall}>{item.chain_id} · {item.timeframe} · {item.strategy||"SMA 9/21"}</Text><Text style={s.mutedSmall}>Reference {item.reference_price?"$"+Number(item.reference_price).toPrecision(7):"—"} · Current {item.current_price?"$"+Number(item.current_price).toPrecision(7):"—"}</Text><Text style={s.mutedSmall}>Entry {item.entry_price!=null?"$"+Number(item.entry_price).toPrecision(7):"—"} · Stop {item.stop_loss_price!=null?"$"+Number(item.stop_loss_price).toPrecision(7):"—"} · Target {item.take_profit_price!=null?"$"+Number(item.take_profit_price).toPrecision(7):"—"}</Text><Text style={s.mutedSmall}>Evidence {item.confidence_score??"—"}/100 · {item.confidence_label||"UNRATED"} · {item.data_state||"UNKNOWN"}</Text>{!!item.invalidation&&<Text style={s.mutedSmall}>Invalidation: {item.invalidation}</Text>}{(item.risk_flags||[]).map((flag,i)=><Text key={"history-risk-"+i} style={{color:"#ffb36b",fontSize:9}}>⚠ {flag}</Text>)}<Text style={s.mutedSmall}>{item.detected_at||item.created_at||"Time unavailable"} · {item.return_percent==null?"No live return yet":(Number(item.return_percent)>=0?"+":"")+Number(item.return_percent).toFixed(2)+"% since signal"}</Text></View><Text style={[s.status,{color:item.return_percent==null?"#7dd3fc":Number(item.return_percent)>=0?"#00e6a0":"#ff6680"}]}>{item.outcome_status||"TRACKING"}</Text></View>)}
@@ -1619,20 +1631,17 @@ async function refreshSpiderWallet(){
    <Text style={s.scanStatus}>{providerHealthStatus}</Text>
    <Text style={s.mutedSmall}>X search and AI chat are shown as credential configuration only; their account access, quota and billing are not verified here.</Text>
   </View>
-  <View style={s.statusPanel}><Text style={s.statusEyebrow}>ACCOUNT ACCESS</Text><Text style={s.statusTitle}>{authStatus}</Text><Text style={s.mutedSmall}>{paid?"All standard and premium features are enabled.":trial?"Your 48-hour trial includes discovery, research, portfolio tools and two daily high-priority signal recommendations at 10:00 AM and 7:00 PM in your local time zone. Full signal feed and trading remain premium.":"Sign in to check your account entitlement."}</Text></View>
+  <View style={s.statusPanel}><Text style={s.statusEyebrow}>ACCOUNT ACCESS</Text><Text style={s.statusTitle}>{authStatus}</Text><Text style={s.mutedSmall}>{paid?"All standard and premium features are enabled.":trial?"Your 48-hour trial includes discovery and research, with up to two qualified high-priority signals per local day whenever evidence is available. No fixed delivery times and no forced calls.":"Sign in to check your account entitlement."}</Text></View>
   <Pressable style={s.button} onPress={()=>{setAuthUrl("https://huntx-ai-visual-preview.onrender.com/auth.html");setAuthOpen(true)}}><Text style={s.btnText}>{authUser?"MANAGE ACCOUNT / SIGN OUT":"SIGN IN / CREATE ACCOUNT"}</Text></Pressable>
-  <SubscriptionControls authToken={authToken} paid={paid}/>
+  <Text style={s.mutedSmall}>Premium subscriptions and payment processing will be enabled in a later release.</Text>
   {!!authToken&&<DeleteAccount token={authToken} onDeleted={onAccountDeleted}/>}
-  <View style={[s.statusPanel,{marginTop:12}]}><Text style={s.statusEyebrow}>DEVICE NOTIFICATIONS</Text><Text style={s.statusTitle}>{notificationsEnabled?"ALERTS ENABLED":"ALERTS DISABLED"}</Text><Text style={s.mutedSmall}>Enable local reminders for the 10:00 AM and 7:00 PM trial signal windows. Reminders can arrive while the app is closed; open HUNTX to fetch the live recommendation. Actual signal delivery while closed needs remote push setup.</Text><Pressable style={[s.button,{marginTop:10}]} onPress={enableNotifications}><Text style={s.btnText}>{notificationsEnabled?"REFRESH NOTIFICATION PERMISSION":"ENABLE HUNTX ALERTS"}</Text></Pressable><Text style={s.scanStatus}>{notificationStatus}</Text><Text style={s.mutedSmall}>{remotePushStatus}</Text></View>
+  <View style={[s.statusPanel,{marginTop:12}]}><Text style={s.statusEyebrow}>DEVICE NOTIFICATIONS</Text><Text style={s.statusTitle}>{notificationsEnabled?"ALERTS ENABLED":"ALERTS DISABLED"}</Text><Text style={s.mutedSmall}>Enable alerts for qualifying trial signals. HUNTX checks for fresh evidence throughout the day; local alerts appear while the app is active, and background delivery requires remote push setup.</Text><Pressable style={[s.button,{marginTop:10}]} onPress={enableNotifications}><Text style={s.btnText}>{notificationsEnabled?"REFRESH NOTIFICATION PERMISSION":"ENABLE HUNTX ALERTS"}</Text></Pressable><Text style={s.scanStatus}>{notificationStatus}</Text><Text style={s.mutedSmall}>{remotePushStatus}</Text></View>
   <View style={[s.statusPanel,{marginTop:12}]}><Text style={s.statusEyebrow}>BIOMETRIC APP LOCK</Text><Text style={s.statusTitle}>{biometricEnabled?"DEVICE BIOMETRIC LOCK ON":"OPTIONAL DEVICE LOCK"}</Text><Text style={s.mutedSmall}>Use your phone's built-in Face ID, fingerprint, or secure device authentication to unlock HUNTX. The app never accesses or stores face images or fingerprint data.</Text><Pressable style={[s.button,{marginTop:10}]} onPress={async()=>{try{if(biometricEnabled)await onDisableBiometric();else await onEnableBiometric();}catch(error){setAuthStatus(String(error.message||"Biometric setup unavailable."));}}}><Text style={s.btnText}>{biometricEnabled?"DISABLE BIOMETRIC LOCK":"ENABLE FACE ID / FINGERPRINT"}</Text></Pressable><Text style={s.scanStatus}>{biometricEnabled?"Protected by the device operating system.":"Requires biometrics enrolled in device settings and a rebuilt app."}</Text></View>
  </View>
  <Text style={s.section}>STANDARD ACCESS {trial&&!paid?"· "+daysLeft+" DAYS LEFT":""}</Text>
  {standard.map((x,i)=><View style={s.row} key={x}><Text style={s.check}>◈</Text><Text style={s.feature}>{x}</Text><Text style={s.status}>{allowed?"AVAILABLE":authToken?"LOCKED":"SIGN IN"}</Text></View>)}
- {!allowed&&!!authToken&&<View style={s.lock}><Text style={s.h2}>Trial ended</Text><Text style={s.muted}>Subscribe to restore standard access and unlock premium trading tools.</Text></View>}
- <Text style={s.section}>TRADING PREMIUM</Text>
- {premium.map(x=><View style={s.row} key={x}><Text style={s.check}>✦</Text><Text style={s.feature}>{x}</Text><Text style={s.status}>{x==="Automatic Trading"?"NOT AVAILABLE YET":paid?"ACTIVE":"PAID"}</Text></View>)}
- <Text style={s.mutedSmall}>Premium access is granted only after the backend verifies the exact USDT transfer on TRON (TRC-20).</Text>
- <Text style={s.foot}>The 48-hour trial is tracked by the HUNTX backend after verified email sign-in. Subscription billing uses one-time USDT invoices on TRON (TRC-20), verified against the official token contract and finalized transaction receipt. Wallet-approved Solana swaps are a separate feature and require Phantom SDK setup plus real-device verification. Automatic trading remains disabled until its delegated-wallet security and execution checks are complete.</Text>
+ {!allowed&&!!authToken&&<View style={s.lock}><Text style={s.h2}>Trial ended</Text><Text style={s.muted}>Premium plans will be enabled in a later release. Your research trial has ended.</Text></View>}
+ <Text style={s.foot}>The 48-hour trial is tracked by the HUNTX backend after verified email sign-in. Premium access and payment processing are reserved for a later release. This version is a research and intelligence platform; wallet connections and trade execution are not part of the launch scope.</Text>
 
 </>}
 

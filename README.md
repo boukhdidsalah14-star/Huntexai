@@ -1,5 +1,12 @@
 # HUNTX AI
 
+## Current launch scope (supersedes older wallet/payment notes)
+
+HUNTX launches as a research and intelligence app. The approved redesign and original Spider Crawler are preserved. The launch includes live market discovery, independent X/global/wallet/trend searchers, multichain token research, read-only contract-risk evidence, Vexor research chat, account sign-in, and a 48-hour trial with up to two qualified signals per local day whenever fresh evidence is available.
+
+Public wallet-address research is included; connected wallets, Phantom, self-custody/Spider Wallet, portfolio wallet sync, signing, manual swaps, automated trading and payment checkout are not part of this release. Subscription/payment processing is deferred. Keep the backend trading gate closed.
+
+
 HUNTX AI is a cross-platform memecoin research and market-intelligence app for Solana, Ethereum and BNB Smart Chain, built with Expo React Native and a FastAPI backend.
 
 ## Product scope
@@ -13,7 +20,7 @@ HUNTX AI is a cross-platform memecoin research and market-intelligence app for S
 - HUNTX Command Center with selectable HUNTX Neural, JARVIS-inspired and Overlord-inspired presentation, orb/abstract-face display, text commands, native speech recognition and spoken replies. Hosted free-form AI chat requires a buyer-provided OpenAI API key; native voice features require a rebuilt app and real-device testing.
 - Local notifications for supported in-app events. Remote push dispatch is wired for selected events but requires the buyer's EAS project and valid FCM/APNs setup and real-device delivery tests.
 - Trial and premium entitlement logic, plus a USDT-on-TRON (TRC-20) invoice, payment-verification, subscription-status and payment-history flow. Premium remains locked until the backend verifies the official USDT contract, exact invoice amount, merchant destination, finalized transaction receipt and transaction uniqueness. Billing is not commercially live until the buyer configures and verifies their merchant wallet and plan, deploys the correct backend, and completes end-to-end payment tests.
-- Solana wallet/token research and Step 6 token-risk evidence features. These are research tools, not a guarantee of contract safety.
+- Read-only public wallet research across Solana, Ethereum and BNB Smart Chain. EVM token balances and indexed token operations use Ethplorer/Binplorer's public free endpoint when available, with a native-RPC-only fallback clearly labelled when the indexer is unavailable. Solana wallet/token research and Step 6 token-risk evidence features are also included. These are research tools, not a guarantee of contract safety.
 - User-configurable trading risk settings. Wallet signing remains user-approved/manual. Unattended automated trading is deliberately not enabled and is not included as a production-ready claim.
 
 ## Original crawler and live-data demonstration
@@ -32,7 +39,8 @@ A scan should be described as live only when its response reports `dataState: "L
 The product is designed so a purchaser can connect their own accounts after transfer. Do not place provider secrets in Git, the mobile bundle, screenshots, or chat. Set them only in the buyer's hosting secret manager.
 
 - Public DEX Screener and GeckoTerminal endpoints are used for market discovery without private API keys in the crawler path.
-- Official X search requires the buyer's `X_BEARER_TOKEN` and suitable X API access.
+- Official X search requires the buyer's `X_BEARER_TOKEN` and suitable X API access; X now uses pay-per-use credits, so the dedicated X crawler correctly reports unavailable until access is configured.
+- EVM wallet token holdings and recent indexed token operations use the keyless Ethplorer/Binplorer `freekey` as a low-quota fallback. Set `ETHPLORER_API_KEY` for a higher-quota account-owned key. The app falls back to public RPC and labels partial data if the indexer is unavailable.
 - Hosted OpenAI chat requires the buyer's `OPENAI_API_KEY`.
 - Broader web search can use the buyer's Brave key or configured SearXNG instance.
 - Production blockchain reads and transaction verification should use a dedicated buyer-owned Solana RPC endpoint.
