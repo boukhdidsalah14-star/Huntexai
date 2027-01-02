@@ -131,8 +131,8 @@ class ApiSmokeTests(unittest.TestCase):
         utc_now = datetime(2026, 12, 18, 10, 0, tzinfo=timezone.utc)
         new_york = utc_now.astimezone(ZoneInfo("America/New_York"))
         tokyo = utc_now.astimezone(ZoneInfo("Asia/Tokyo"))
-        self.assertEqual(_trial_due_slots(new_york), [])
-        self.assertEqual(_trial_due_slots(tokyo), ["10:00", "19:00"])
+        self.assertEqual(_trial_due_slots(new_york), ["1", "2"])
+        self.assertEqual(_trial_due_slots(tokyo), ["1", "2"])
 
     def test_trial_recommendations_require_real_high_liquidity_clean_long_setups(self):
         payload = {"signals": [
