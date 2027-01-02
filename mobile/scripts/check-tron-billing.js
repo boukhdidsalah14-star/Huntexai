@@ -11,7 +11,7 @@ assert(!tron.includes("DEFAULT_RECEIVER"),"production must not fall back to a ha
 assert(render.includes("- key: TRON_PAYMENT_ADDRESS"),"Render Blueprint must expose the required merchant address setting");
 assert(routes.includes("TRON (TRC-20)")&&routes.includes("exactly"),"backend invoice must identify exact TRC-20 payment instructions");
 
-assert(app.includes("Premium subscriptions and payment processing will be enabled in a later release."),"account copy must clearly defer payment processing");
-assert(!app.includes("<SubscriptionControls authToken="),"subscription checkout must not be exposed in the research-only release");
+assert(app.includes("<SubscriptionControls authToken={authToken} paid={paid}/>"),"signed-in account screen must expose the verified USDT TRC-20 checkout");
+assert(!app.includes("Premium subscriptions and payment processing will be enabled in a later release."),"stale deferred-payment copy must be removed");
 assert(!app.includes("finalized USDC payment on Solana")&&!app.includes("one-time USDC invoices on Solana"),"stale Solana USDC subscription copy must not remain");
-console.log("Deferred USDT TRC-20 billing wiring and research-only UI guard OK");
+console.log("USDT TRC-20 billing endpoints and live account checkout wiring OK");
