@@ -36,7 +36,7 @@ import {trialReminderTimes,TRIAL_REMINDER_PREFIX} from "./trialReminders";
 
 Notifications.setNotificationHandler({handleNotification:async()=>({shouldShowAlert:true,shouldPlaySound:true,shouldSetBadge:false})});
 
-const standard=["AI Spider Search Engine","Meme Coin Discovery","Trend-to-Memecoin Discovery","Wallet Analysis","Token Research","Market Intelligence","Portfolio Tools"];
+const standard=["AI Spider Search Engine","Meme Coin Discovery","Trend-to-Memecoin Discovery","Public Wallet Research","Token Research","Market Intelligence"];
 const premium=["Trading Signals","Automatic Trading","Advanced Trading","Premium Analytics"];
 const nodes=[{x:9,y:24},{x:25,y:70},{x:42,y:24},{x:59,y:70},{x:76,y:24},{x:92,y:70}];
 const featuredCoins=[
@@ -1640,7 +1640,7 @@ async function refreshSpiderWallet(){
  </View>
  <Text style={s.section}>STANDARD ACCESS {trial&&!paid?"· "+daysLeft+" DAYS LEFT":""}</Text>
  {standard.map((x,i)=><View style={s.row} key={x}><Text style={s.check}>◈</Text><Text style={s.feature}>{x}</Text><Text style={s.status}>{allowed?"AVAILABLE":authToken?"LOCKED":"SIGN IN"}</Text></View>)}
- {!allowed&&!!authToken&&<View style={s.lock}><Text style={s.h2}>Trial ended</Text><Text style={s.muted}>Subscribe to restore standard access and unlock premium trading tools.</Text></View>}
+ {!allowed&&!!authToken&&<View style={s.lock}><Text style={s.h2}>Trial ended</Text><Text style={s.muted}>Premium plans will be enabled in a later release. Your research trial has ended.</Text></View>}
  <Text style={s.foot}>The 48-hour trial is tracked by the HUNTX backend after verified email sign-in. Premium access and payment processing are reserved for a later release. This version is a research and intelligence platform; wallet connections and trade execution are not part of the launch scope.</Text>
 
 </>}
