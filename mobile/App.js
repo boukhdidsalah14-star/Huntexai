@@ -1063,7 +1063,7 @@ async function refreshSpiderWallet(){
    finally{setTradeOrderBusy(false)}
  }
  async function refreshLiveSignals(){
-   if(!paid){setSignalStatus("Full live signal feed and history require premium. Trial members receive two daily high-priority recommendations at 10:00 AM and 7:00 PM local time.");return}
+   if(!paid){setSignalStatus("Full live signal feed and history require premium. Trial members receive up to two high-priority recommendations per local day whenever fresh evidence qualifies.");return}
    if(signalBusy)return;
    setSignalBusy(true);setSignalStatus("Scanning real market candles for technical setups…");
    try{
