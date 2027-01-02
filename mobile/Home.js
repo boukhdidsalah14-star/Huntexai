@@ -6,14 +6,14 @@ import Icon from "./Icon";
 import {C,G,api,money,pct} from "./theme";
 import {Card,Title,Hint,Stat,Stats,Row} from "./ui";
 
-const SHORTCUTS=[["spider","spider","AI Spider"],["command","robot-happy-outline","Assistant"],["wallet","wallet-outline","Wallets"],["signals","lightning-bolt-outline","Signals"],["tools:watch","star-four-points-outline","Watchlist"],["tools:journal","notebook-outline","Journal"],["tools:paper","flask-outline","Paper"],["tools:calc","calculator-variant-outline","Calculator"]];
+const SHORTCUTS=[["spider","spider","AI Spider"],["command","robot-happy-outline","Assistant"],["signals","lightning-bolt-outline","Signals"],["tools:watch","star-four-points-outline","Watchlist"],["tools:journal","notebook-outline","Journal"],["tools:paper","flask-outline","Paper"],["tools:calc","calculator-variant-outline","Calculator"]];
 
 export default function Home({token,paid,trial,daysLeft,tokens,signals,status,busy,go,openToken,crawler}){
  const [summary,setSummary]=useState(null);
  useEffect(()=>{let live=true;setSummary(null);if(token&&paid)api("/me/trades/summary",token).then(d=>{if(live)setSummary(d)}).catch(()=>{});return()=>{live=false}},[token,paid]);
  const ranked=tokens.filter(t=>t.change24h!=null&&Number.isFinite(Number(t.change24h))&&Number(t.liquidityUsd)>=5000).sort((a,b)=>Number(b.change24h)-Number(a.change24h));
  const gainers=ranked.filter(t=>Number(t.change24h)>0).slice(0,3),losers=ranked.filter(t=>Number(t.change24h)<0).slice(-3).reverse();
- const plan=!token?"Sign in to start your 10-day trial":paid?"Premium active":trial?daysLeft+" days left in your trial":"Trial ended";
+ const plan=!token?"Sign in to start your 48-hour trial":paid?"Premium active":trial?daysLeft+" days left in your trial":"Trial ended";
  const mover=t=><Row key={t.chainId+t.tokenAddress} title={t.symbol||t.name} sub={t.chainId+" · "+money(t.priceUsd)+" · liquidity "+money(t.liquidityUsd)} right={pct(t.change24h)} rightColor={Number(t.change24h)<0?C.red:C.green} onPress={()=>openToken(t)}/>;
  return <View>
   <View style={h.hero}>
@@ -28,7 +28,7 @@ export default function Home({token,paid,trial,daysLeft,tokens,signals,status,bu
   <Hint style={{marginBottom:14,color:C.cyan}}>{status}</Hint>
   <Card><Title note={busy?"Scanning…":tokens.length?tokens.length+" found":""}>Top gainers</Title>{gainers.length?gainers.map(mover):<Hint>Waiting for live market data.</Hint>}</Card>
   <Card><Title>Top losers</Title>{losers.length?losers.map(mover):<Hint>Waiting for live market data.</Hint>}</Card>
-  <Card><Title note="See all">Latest signals</Title>{!paid?<Hint>Trial signals arrive at 10:00 AM and 7:00 PM. Full signals need premium.</Hint>:!signals.length?<Hint>No confirmed setups in the latest scan.</Hint>:signals.slice(0,3).map((x,i)=><Row key={x.id||i} title={x.symbol||x.name||"Signal"} sub={String(x.setup||"").replace("_"," ")} right="Open" onPress={()=>go("signals")}/>)}</Card>
+  <Card><Title note="See all">Latest signals</Title>{!paid?<Hint>Up to two qualified trial signals per day, whenever fresh evidence is available. No fixed times or forced calls.</Hint>:!signals.length?<Hint>No confirmed setups in the latest scan.</Hint>:signals.slice(0,3).map((x,i)=><Row key={x.id||i} title={x.symbol||x.name||"Signal"} sub={String(x.setup||"").replace("_"," ")} right="Open" onPress={()=>go("signals")}/>)}</Card>
  </View>;
 }
 const h=StyleSheet.create({fill:{position:"absolute",top:0,left:0,right:0,bottom:0},
