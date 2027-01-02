@@ -1517,7 +1517,7 @@ async function refreshSpiderWallet(){
   <View style={s.statusPanel}>
    <Text style={s.statusEyebrow}>TRADE WORKSPACE</Text>
    <Text style={s.statusTitle}>NOT ENABLED IN THIS RELEASE</Text>
-   <Text style={s.mutedSmall}>No wallet connection is requested and no transaction can be submitted from this screen. Trading features will be introduced only after a separate security and release review.</Text>
+   <Text style={s.mutedSmall}>No wallet connection is requested and no transaction can be submitted from this screen. The future Spider Wallet remains a separate manual-only wallet: its private key stays in this device’s secure storage. Automatic orders never use this wallet. Trading features will be introduced only after a separate security and release review.</Text>
   </View>
  </View>}
 {activeTab==="command"&&<View style={s.hero}>
