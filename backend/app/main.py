@@ -501,6 +501,11 @@ def _trial_recommendations_for_user(user_id, timezone_name, scanned=None, now=No
             due=[slot for slot in due if slot in allowed_slots]
         delivered=[]
         existing_by_slot={row.slot:row for row in today_rows if row.slot in due}
+        # Keep already-delivered signals visible during app polling without sending them again.
+        for row in today_rows:
+            stored=json.loads(row.signal_json)
+            prior_notification=stored.pop("_notification",None)
+            delivered.append({"slot":row.slot,"timezone":timezone_name,"signal":stored,"already_delivered":True,"notification":prior_notification})
         picks=[]
         if any(slot not in existing_by_slot for slot in due):
             if scanned is None:
