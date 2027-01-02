@@ -425,17 +425,12 @@ app.include_router(trend_memecoin_router, dependencies=[Depends(require_standard
 
 
 def _trial_due_slots(local_now):
-    slots=[]
-    if (local_now.hour,local_now.minute)>=(10,0): slots.append("10:00")
-    if (local_now.hour,local_now.minute)>=(19,0): slots.append("19:00")
-    return slots
+    # Two daily opportunities, available at any time when fresh evidence qualifies.
+    return ["1", "2"]
 
 def _trial_background_due_slots(local_now):
-    if local_now.hour == 10:
-        return ["10:00"]
-    if local_now.hour == 19:
-        return ["19:00"]
-    return []
+    # The 15-minute scheduler checks throughout the day, not at fixed clock windows.
+    return ["1", "2"]
 
 
 def _high_priority_trial_signals(payload):
@@ -499,15 +494,13 @@ def _trial_recommendations_for_user(user_id, timezone_name, scanned=None, now=No
             db.add(TrialSignalPreference(user_id=user_id,timezone_name=timezone_name))
         db.commit()
 
-        due=_trial_due_slots(local_now)
+        today_rows=db.query(TrialSignalDelivery).filter_by(user_id=user_id,local_date=local_now.date().isoformat()).all()
+        # Count all same-day deliveries, including legacy 10:00/19:00 rows, so rollout cannot exceed two.
+        due=[str(slot) for slot in range(len(today_rows)+1,3)]
         if allowed_slots is not None:
             due=[slot for slot in due if slot in allowed_slots]
         delivered=[]
-        existing_by_slot={}
-        for slot in due:
-            existing=db.query(TrialSignalDelivery).filter_by(user_id=user_id,local_date=local_now.date().isoformat(),slot=slot).first()
-            if existing:
-                existing_by_slot[slot]=existing
+        existing_by_slot={row.slot:row for row in today_rows if row.slot in due}
         picks=[]
         if any(slot not in existing_by_slot for slot in due):
             if scanned is None:
@@ -555,7 +548,7 @@ def _trial_recommendations_for_user(user_id, timezone_name, scanned=None, now=No
                 db.rollback()
             delivered.append({"slot":slot,"timezone":timezone_name,"signal":signal,"already_delivered":False,"notification":notification})
         return {"ok":True,"local_date":local_now.date().isoformat(),"timezone":timezone_name,"due_slots":due,"recommendations":delivered,"count":len(delivered),
-                "notice":"Only verified live LONG technical crossovers meeting the liquidity, volume and risk-flag filters are included. If no setup qualifies in the local-time window, no signal is fabricated."}
+                "daily_limit":2,"notice":"Up to two verified live LONG technical crossovers may be delivered per local calendar day whenever fresh market evidence qualifies. No fixed delivery times and no fabricated signals."}
 
 
 @app.get("/me/trial/recommendations")
@@ -594,7 +587,7 @@ def run_trial_signal_scheduler(x_cron_secret:str|None=Header(default=None)):
             if not due:
                 continue
             existing={row.slot for row in db.query(TrialSignalDelivery).filter_by(user_id=pref.user_id,local_date=local_now.date().isoformat()).all()}
-            if any(slot not in existing for slot in due):
+            if len(existing)<2:
                 due_users.append((pref.user_id,pref.timezone_name,due))
     if not due_users and not premium_user_ids:
         return {"ok":True,"users_checked":0,"signals_sent":0,"premium_users_checked":0,"premium_signals_saved":0,"notice":"No trial slots or premium signal accounts need checking."}
