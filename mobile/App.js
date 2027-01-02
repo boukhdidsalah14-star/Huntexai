@@ -116,7 +116,7 @@ function CommandOrb({identity,avatar,listening,busy,speaking}){
 }
 
 const API="https://huntx-ai-api.onrender.com";
-const MORE=[["wallet","Wallets","Analysis, portfolio and spider wallet"],["signals","Signals","Setups and history"],["command","AI Assistant","Robot chat with voice: Neural, Atlas, Vexor"],["tools","Trading tools","Watchlist, journal, paper, calculator, Anti-FOMO, proof, Wallet DNA"],["twitter","X search","Public posts about tokens"],["global","Global search","Tokens and posts together"],["trends","Trend intelligence","Public RSS narratives with source evidence"],["trendlab","Trend-to-Memecoin","Discover viral subjects and coin concepts"],["account","Account","Plan, security and notifications"]];
+const MORE=[["signals","Signals","Setups and history"],["command","AI Assistant","Robot chat with voice: Neural, Atlas, Vexor"],["tools","Trading tools","Watchlist, journal, paper, calculator, Anti-FOMO, proof, Wallet DNA"],["twitter","X search","Public posts about tokens"],["global","Global search","Tokens and posts together"],["trends","Trend intelligence","Public RSS narratives with source evidence"],["trendlab","Trend-to-Memecoin","Discover viral subjects and coin concepts"],["account","Account","Plan, security and notifications"]];
 // Stops this device receiving the signed-out account's alerts. Best effort: sign-out must work offline.
 async function unregisterPush(authToken){
  try{
@@ -126,7 +126,7 @@ async function unregisterPush(authToken){
   await AsyncStorage.removeItem("huntx_push_token");
  }catch(error){}
 }
-const MORE_ICONS={wallet:"wallet-outline",signals:"lightning-bolt-outline",command:"robot-happy-outline",tools:"toolbox-outline",twitter:"post-outline",global:"earth",trends:"chart-timeline-variant",trendlab:"creation",account:"shield-account-outline"};
+const MORE_ICONS={signals:"lightning-bolt-outline",command:"robot-happy-outline",tools:"toolbox-outline",twitter:"post-outline",global:"earth",trends:"chart-timeline-variant",trendlab:"creation",account:"shield-account-outline"};
 const CHAIN_LABELS={solana:"SOLANA",ethereum:"ETHEREUM",bsc:"BNB SMART CHAIN"};
 
 // Trading switch, per-chain limits and the ETH/BNB wallet handoff. All limits are enforced by the server.
@@ -468,7 +468,7 @@ function AppContent({biometricEnabled=false,onEnableBiometric=async()=>{},onDisa
        seen.add(data.local_date+":"+item.slot);
      }
      await AsyncStorage.setItem("huntx_trial_signal_alerts_v1",JSON.stringify(Array.from(seen).slice(-40)));
-     setTrialSignalStatus(items.length?"TODAY'S TRIAL SIGNALS · "+items.length+" OF 2 SLOTS AVAILABLE":"WAITING FOR A QUALIFIED LIVE SETUP · NO SIGNALS ARE FABRICATED");
+     setTrialSignalStatus(items.length?"TODAY'S TRIAL SIGNALS · "+items.length+" OF 2 DAILY SIGNALS":"WAITING FOR A QUALIFIED LIVE SETUP · NO SIGNALS ARE FABRICATED");
    }catch(error){setTrialSignalStatus(String(error.message||"Trial recommendations unavailable"));}
  }
  async function sendLocalAlert(title,body){
@@ -1249,7 +1249,7 @@ async function refreshSpiderWallet(){
    .catch(e=>{if(!stale)setPerformanceStatus(String(e.message||"Trade performance unavailable"))});
   return()=>{stale=true};
  },[walletMode,activeTab,authToken,paid]);
- const trialPanel=trial&&!paid?<View style={[s.statusPanel,{marginTop:12,marginBottom:14,borderColor:"#9d5cff"}]}><Text style={s.statusEyebrow}>YOUR 48-HOUR TRIAL · DAILY SIGNALS</Text><Text style={s.statusTitle}>10:00 AM + 7:00 PM LOCAL TIME</Text><Text style={s.mutedSmall}>Two daily high-priority market-signal slots. HUNTX uses your device time zone and only shows real, liquid, unflagged technical setups. A slot may remain empty when no setup qualifies.</Text><Text style={s.scanStatus}>{trialSignalStatus}</Text>{trialRecommendations.map(item=><View key={item.slot} style={{paddingVertical:8,borderBottomWidth:1,borderBottomColor:"#2e2054"}}><Text style={s.feature}>{item.slot} · {item.signal?.symbol||"No qualifying signal"}</Text><Text style={s.mutedSmall}>{item.signal?String(item.signal.setup||"").replace("_"," ")+" · "+String(item.signal.timeframe||"1h")+" · Liquidity $"+Number(item.signal.liquidityUsd||0).toLocaleString():"No verified high-priority setup was available at the last check."}</Text></View>)}</View>:null;
+ const trialPanel=trial&&!paid?<View style={[s.statusPanel,{marginTop:12,marginBottom:14,borderColor:"#9d5cff"}]}><Text style={s.statusEyebrow}>YOUR 48-HOUR TRIAL · UP TO 2 DAILY SIGNALS</Text><Text style={s.statusTitle}>CHECKING FOR QUALIFIED SETUPS ALL DAY</Text><Text style={s.mutedSmall}>Up to two high-priority signals per local calendar day. HUNTX checks whenever fresh market data is available and only shows real, liquid, unflagged technical setups. No signal is forced when nothing qualifies.</Text><Text style={s.scanStatus}>{trialSignalStatus}</Text>{trialRecommendations.map(item=><View key={item.slot} style={{paddingVertical:8,borderBottomWidth:1,borderBottomColor:"#2e2054"}}><Text style={s.feature}>{item.slot} · {item.signal?.symbol||"No qualifying signal"}</Text><Text style={s.mutedSmall}>{item.signal?String(item.signal.setup||"").replace("_"," ")+" · "+String(item.signal.timeframe||"1h")+" · Liquidity $"+Number(item.signal.liquidityUsd||0).toLocaleString():"No verified high-priority setup was available at the last check."}</Text></View>)}</View>:null;
  return <SafeAreaView style={s.root}><LinearGradient pointerEvents="none" colors={G.screen} style={s.ambient}/><View style={{flex:1,minHeight:0}}><ScrollView key={activeTab} horizontal={false} directionalLockEnabled={true} nestedScrollEnabled={true} showsHorizontalScrollIndicator={false} contentContainerStyle={[s.pad,{width:"100%",alignSelf:"stretch"}]}>
  <View style={s.brandHeader}><View style={{flex:1}}><BrandLogo/><Text style={s.sub}>MULTI-CHAIN INTELLIGENCE · MOBILE</Text></View><Pressable testID="open-assistant" accessibilityRole="button" accessibilityLabel="Open the AI assistant" onPress={()=>setActiveTab("command")} style={s.aiHeaderButton}><Icon name="robot-happy-outline" size={20} color="#7dd3fc"/><Text style={s.aiHeaderLabel}>AI CHAT</Text></Pressable></View>
  {activeTab!=="home"&&<View style={s.pageHeader}>
@@ -1631,20 +1631,17 @@ async function refreshSpiderWallet(){
    <Text style={s.scanStatus}>{providerHealthStatus}</Text>
    <Text style={s.mutedSmall}>X search and AI chat are shown as credential configuration only; their account access, quota and billing are not verified here.</Text>
   </View>
-  <View style={s.statusPanel}><Text style={s.statusEyebrow}>ACCOUNT ACCESS</Text><Text style={s.statusTitle}>{authStatus}</Text><Text style={s.mutedSmall}>{paid?"All standard and premium features are enabled.":trial?"Your 48-hour trial includes discovery, research, portfolio tools and two daily high-priority signal recommendations at 10:00 AM and 7:00 PM in your local time zone. Full signal feed and trading remain premium.":"Sign in to check your account entitlement."}</Text></View>
+  <View style={s.statusPanel}><Text style={s.statusEyebrow}>ACCOUNT ACCESS</Text><Text style={s.statusTitle}>{authStatus}</Text><Text style={s.mutedSmall}>{paid?"All standard and premium features are enabled.":trial?"Your 48-hour trial includes discovery and research, with up to two qualified high-priority signals per local day whenever evidence is available. No fixed delivery times and no forced calls.":"Sign in to check your account entitlement."}</Text></View>
   <Pressable style={s.button} onPress={()=>{setAuthUrl("https://huntx-ai-visual-preview.onrender.com/auth.html");setAuthOpen(true)}}><Text style={s.btnText}>{authUser?"MANAGE ACCOUNT / SIGN OUT":"SIGN IN / CREATE ACCOUNT"}</Text></Pressable>
-  <SubscriptionControls authToken={authToken} paid={paid}/>
+  <Text style={s.mutedSmall}>Premium subscriptions and payment processing will be enabled in a later release.</Text>
   {!!authToken&&<DeleteAccount token={authToken} onDeleted={onAccountDeleted}/>}
-  <View style={[s.statusPanel,{marginTop:12}]}><Text style={s.statusEyebrow}>DEVICE NOTIFICATIONS</Text><Text style={s.statusTitle}>{notificationsEnabled?"ALERTS ENABLED":"ALERTS DISABLED"}</Text><Text style={s.mutedSmall}>Enable local reminders for the 10:00 AM and 7:00 PM trial signal windows. Reminders can arrive while the app is closed; open HUNTX to fetch the live recommendation. Actual signal delivery while closed needs remote push setup.</Text><Pressable style={[s.button,{marginTop:10}]} onPress={enableNotifications}><Text style={s.btnText}>{notificationsEnabled?"REFRESH NOTIFICATION PERMISSION":"ENABLE HUNTX ALERTS"}</Text></Pressable><Text style={s.scanStatus}>{notificationStatus}</Text><Text style={s.mutedSmall}>{remotePushStatus}</Text></View>
+  <View style={[s.statusPanel,{marginTop:12}]}><Text style={s.statusEyebrow}>DEVICE NOTIFICATIONS</Text><Text style={s.statusTitle}>{notificationsEnabled?"ALERTS ENABLED":"ALERTS DISABLED"}</Text><Text style={s.mutedSmall}>Enable alerts for qualifying trial signals. HUNTX checks for fresh evidence throughout the day; local alerts appear while the app is active, and background delivery requires remote push setup.</Text><Pressable style={[s.button,{marginTop:10}]} onPress={enableNotifications}><Text style={s.btnText}>{notificationsEnabled?"REFRESH NOTIFICATION PERMISSION":"ENABLE HUNTX ALERTS"}</Text></Pressable><Text style={s.scanStatus}>{notificationStatus}</Text><Text style={s.mutedSmall}>{remotePushStatus}</Text></View>
   <View style={[s.statusPanel,{marginTop:12}]}><Text style={s.statusEyebrow}>BIOMETRIC APP LOCK</Text><Text style={s.statusTitle}>{biometricEnabled?"DEVICE BIOMETRIC LOCK ON":"OPTIONAL DEVICE LOCK"}</Text><Text style={s.mutedSmall}>Use your phone's built-in Face ID, fingerprint, or secure device authentication to unlock HUNTX. The app never accesses or stores face images or fingerprint data.</Text><Pressable style={[s.button,{marginTop:10}]} onPress={async()=>{try{if(biometricEnabled)await onDisableBiometric();else await onEnableBiometric();}catch(error){setAuthStatus(String(error.message||"Biometric setup unavailable."));}}}><Text style={s.btnText}>{biometricEnabled?"DISABLE BIOMETRIC LOCK":"ENABLE FACE ID / FINGERPRINT"}</Text></Pressable><Text style={s.scanStatus}>{biometricEnabled?"Protected by the device operating system.":"Requires biometrics enrolled in device settings and a rebuilt app."}</Text></View>
  </View>
  <Text style={s.section}>STANDARD ACCESS {trial&&!paid?"· "+daysLeft+" DAYS LEFT":""}</Text>
  {standard.map((x,i)=><View style={s.row} key={x}><Text style={s.check}>◈</Text><Text style={s.feature}>{x}</Text><Text style={s.status}>{allowed?"AVAILABLE":authToken?"LOCKED":"SIGN IN"}</Text></View>)}
  {!allowed&&!!authToken&&<View style={s.lock}><Text style={s.h2}>Trial ended</Text><Text style={s.muted}>Subscribe to restore standard access and unlock premium trading tools.</Text></View>}
- <Text style={s.section}>TRADING PREMIUM</Text>
- {premium.map(x=><View style={s.row} key={x}><Text style={s.check}>✦</Text><Text style={s.feature}>{x}</Text><Text style={s.status}>{x==="Automatic Trading"?"NOT AVAILABLE YET":paid?"ACTIVE":"PAID"}</Text></View>)}
- <Text style={s.mutedSmall}>Premium access is granted only after the backend verifies the exact USDT transfer on TRON (TRC-20).</Text>
- <Text style={s.foot}>The 48-hour trial is tracked by the HUNTX backend after verified email sign-in. Subscription billing uses one-time USDT invoices on TRON (TRC-20), verified against the official token contract and finalized transaction receipt. Wallet-approved Solana swaps are a separate feature and require Phantom SDK setup plus real-device verification. Automatic trading remains disabled until its delegated-wallet security and execution checks are complete.</Text>
+ <Text style={s.foot}>The 48-hour trial is tracked by the HUNTX backend after verified email sign-in. Premium access and payment processing are reserved for a later release. This version is a research and intelligence platform; wallet connections and trade execution are not part of the launch scope.</Text>
 
 </>}
 
