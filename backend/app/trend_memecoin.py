@@ -14,6 +14,7 @@ import time
 import xml.etree.ElementTree as ET
 from urllib.parse import urlencode, quote
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 
 from fastapi import APIRouter, HTTPException, Query
 
@@ -119,11 +120,27 @@ def _parse_bluesky(payload):
 
 
 def _fetch_bluesky(query):
-    url = "https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?" + urlencode({
-        "q": query, "limit": 20, "sort": "latest"
-    })
-    data = json.loads(_read_url(url).decode("utf-8"))
-    return _parse_bluesky(data)
+    params = urlencode({"q": query, "limit": 20, "sort": "latest"})
+    # Bluesky's public AppView has intermittently returned edge-policy 403s
+    # for searchPosts on the cached hostname. Try the canonical AppView first,
+    # then the case-variant public route documented as a temporary workaround.
+    urls = (
+        "https://api.bsky.app/xrpc/app.bsky.feed.searchPosts?" + params,
+        "https://public.api.bsky.app/xrpc/app.bsky.feed.SEARCHPOSTS?" + params,
+        "https://api.bsky.app/xrpc/app.bsky.feed.searchposts?" + params,
+    )
+    errors = []
+    for url in urls:
+        try:
+            data = json.loads(_read_url(url).decode("utf-8"))
+            return _parse_bluesky(data)
+        except HTTPError as exc:
+            errors.append("HTTP " + str(exc.code))
+            if exc.code not in (403, 429, 500, 502, 503, 504):
+                raise
+        except Exception as exc:
+            errors.append(type(exc).__name__)
+    raise RuntimeError("Bluesky public search temporarily unavailable (" + ", ".join(errors) + ").")
 
 
 def _coin_ideas(query):
