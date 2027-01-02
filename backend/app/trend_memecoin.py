@@ -235,7 +235,7 @@ def search_trend_subject(query, force_refresh=False):
 
 def _fetch_gdelt_global():
     """Keyless global news discovery through GDELT's public DOC API."""
-    query = '(viral OR trending OR meme OR animal OR product OR celebrity OR gaming OR technology OR internet)'
+    query = '(viral OR trending OR meme OR animal OR product OR brand OR celebrity OR gaming OR technology OR internet OR war OR conflict OR election OR politics OR sports OR music OR film OR launch OR crisis)'
     url = "https://api.gdeltproject.org/api/v2/doc/doc?" + urlencode({
         "query": query, "mode": "ArtList", "format": "json", "maxrecords": 75,
         "sort": "HybridRel", "timespan": "24h",
@@ -311,7 +311,7 @@ def _fetch_hn_global():
 
 def _fetch_google_global():
     url = "https://news.google.com/rss/search?" + urlencode({
-        "q": '(viral OR trending OR meme OR animal OR product OR celebrity OR gaming OR technology)',
+        "q": '(viral OR trending OR meme OR animal OR product OR brand OR celebrity OR gaming OR technology OR war OR conflict OR election OR politics OR sports OR music OR film OR launch)',
         "hl": "en-US", "gl": "US", "ceid": "US:en",
     })
     return _parse_google_news(_read_url(url, "application/rss+xml, application/xml, text/xml"))
@@ -319,7 +319,7 @@ def _fetch_google_global():
 
 
 def _fetch_bluesky_global():
-    terms = ("viral meme", "animal trend", "new product", "internet culture")
+    terms = ("viral meme", "animal trend", "new product", "internet culture", "world events politics", "sports entertainment")
     def safe_search(term):
         try:
             return _fetch_bluesky(term)
@@ -414,7 +414,7 @@ def _build_discovery_report(provider_rows, errors):
         "opportunities": candidates[:20],
         "evidence": evidence[:100],
         "coinConcepts": [],
-        "coverageNotice": "Worldwide discovery uses keyless public GDELT news, Google News RSS, Wikipedia pageviews, Hacker News front-page data and selected Bluesky public searches. It is not the entire internet: X, TikTok, Instagram, Facebook and private communities are not fully covered. Scores rank evidence volume, source diversity and recency only; they do not predict price, virality or memecoin success.",
+        "coverageNotice": "Worldwide discovery uses keyless public GDELT global news, Google News RSS, Wikipedia pageviews, Hacker News front-page data and selected Bluesky public searches. It is not the entire internet: X, TikTok, Instagram, Facebook and private communities are not fully covered. Scores rank evidence volume, source diversity and recency only; they do not predict price, virality or memecoin success.",
         "cacheHit": False,
     }
 
