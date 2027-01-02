@@ -1143,21 +1143,25 @@ async function refreshSpiderWallet(){
 
  async function searchTrendSubject(force=false,overrideQuery=null){
    if(!allowed){setTrendSubjectStatus(lockedMessage("Your 48-hour trial has ended. Subscribe to restore Trend-to-Memecoin research."));return}
-   const query=String(overrideQuery||trendSubjectQuery).trim();
-   if(query.length<2){setTrendSubjectStatus("Enter at least two characters to start a subject crawl.");return}
-   if(overrideQuery)setTrendSubjectQuery(query);
-   setTrendSubjectBusy(true);setTrendSubjectStatus("Launching independent trend-to-memecoin crawler…");
+   const query=String(overrideQuery!==null?overrideQuery:trendSubjectQuery).trim();
+   const discoveryMode=query.length===0;
+   if(!discoveryMode&&query.length<2){setTrendSubjectStatus("Enter at least two characters, or leave the field empty to discover worldwide opportunities.");return}
+   if(overrideQuery!==null)setTrendSubjectQuery(query);
+   setTrendSubjectBusy(true);setTrendSubjectReport(null);
+   setTrendSubjectStatus(discoveryMode?"Launching worldwide discovery across public news, social and attention sources…":"Launching independent subject crawler across public news and social sources…");
    try{
-     const response=await apiFetch(API+"/intelligence/memecoin-search?q="+encodeURIComponent(query)+(force?"&refresh=true":""));
+     const endpoint=API+"/intelligence/memecoin-search?"+(discoveryMode?"mode=discover":"q="+encodeURIComponent(query))+(force?"&refresh=true":"");
+     const response=await apiFetch(endpoint,{headers:{Accept:"application/json"},cache:"no-store"});
      const data=await response.json();
-     if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:"Trend subject search unavailable.");
+     if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:"Trend opportunity search unavailable.");
      setTrendSubjectReport(data);
-     const historyItem={query,scannedAt:data.scannedAt||new Date().toISOString(),resultCount:data.resultCount||0,dataState:data.dataState||"UNKNOWN"};
-     const nextHistory=[historyItem,...trendSubjectHistory.filter(item=>String(item.query||"").toLowerCase()!==query.toLowerCase())].slice(0,12);
+     const historyQuery=discoveryMode?"Worldwide trend discovery":query;
+     const historyItem={query:historyQuery,mode:discoveryMode?"discover":"subject",scannedAt:data.scannedAt||new Date().toISOString(),resultCount:data.resultCount||0,dataState:data.dataState||"UNKNOWN"};
+     const nextHistory=[historyItem,...trendSubjectHistory.filter(item=>String(item.query||"").toLowerCase()!==historyQuery.toLowerCase())].slice(0,12);
      setTrendSubjectHistory(nextHistory);
      AsyncStorage.setItem("huntx_trend_memecoin_history_v1",JSON.stringify(nextHistory)).catch(()=>{});
-     setTrendSubjectStatus((data.dataState||"UNKNOWN")+" · "+(data.sourceCount||0)+" source families · "+(data.resultCount||0)+" evidence records · "+(data.momentum||"MOMENTUM UNKNOWN"));
-   }catch(error){setTrendSubjectReport(null);setTrendSubjectStatus(String(error.message||"Trend subject search unavailable."));}
+     setTrendSubjectStatus((data.dataState||"UNKNOWN")+" · "+(data.sourceCount||0)+" source families · "+(data.resultCount||0)+" evidence records · "+(data.opportunities?.length||0)+" opportunity clusters · "+(data.momentum||"MOMENTUM UNKNOWN"));
+   }catch(error){setTrendSubjectReport(null);setTrendSubjectStatus(String(error.message||"Trend opportunity search unavailable."));}
    finally{setTrendSubjectBusy(false)}
  }
 
@@ -1449,8 +1453,8 @@ async function refreshSpiderWallet(){
   <Text style={s.h2}>TREND-TO-MEMECOIN SEARCHER</Text>
   <Text style={s.muted}>Search anything that could become an internet trend: animals, characters, memes, phrases, events, games, objects or cultural moments. This is a separate crawler from the RSS Trend Radar and the original Spider Crawler.</Text>
   <View style={s.searchRow}>
-   <TextInput value={trendSubjectQuery} onChangeText={setTrendSubjectQuery} placeholder="Example: capybara, viral frog, new meme…" placeholderTextColor="#7a70a8" style={[s.input,{flex:1,minWidth:0,marginBottom:0}]}/>
-   <Pressable disabled={trendSubjectBusy} style={[s.scanButton,trendSubjectBusy&&{opacity:.55}]} onPress={()=>searchTrendSubject(true)}><Text style={s.btnText}>{trendSubjectBusy?"…":"SEARCH"}</Text></Pressable>
+   <TextInput value={trendSubjectQuery} onChangeText={setTrendSubjectQuery} placeholder="Optional: enter a subject, or leave empty for worldwide discovery…" placeholderTextColor="#7a70a8" style={[s.input,{flex:1,minWidth:0,marginBottom:0}]}/>
+   <Pressable disabled={trendSubjectBusy} style={[s.scanButton,trendSubjectBusy&&{opacity:.55}]} onPress={()=>searchTrendSubject(true)}><Text style={s.btnText}>{trendSubjectBusy?"SCANNING…":"SEARCH OPPORTUNITIES"}</Text></Pressable>
   </View>
   <Text style={s.scanStatus}>{trendSubjectStatus}</Text>
   <TrendMemecoinRadar query={trendSubjectQuery} status={trendSubjectStatus} report={trendSubjectReport} busy={trendSubjectBusy}/>
@@ -1460,6 +1464,16 @@ async function refreshSpiderWallet(){
    <Text style={s.mutedSmall}>{trendSubjectReport.momentum||"Momentum not verified"} · {trendSubjectReport.recentDatedResultCount||0} dated results in the last 24 hours · {trendSubjectReport.resultCount||0} total evidence records</Text>
    <Text style={s.mutedSmall}>Sources: {(trendSubjectReport.sources||[]).join(" · ")||"None returned"}</Text>
    {Object.entries(trendSubjectReport.sourceErrors||{}).map(([source,error])=><Text key={source} style={{color:"#ffb36b",fontSize:10,marginTop:4}}>{source}: {error}</Text>)}
+  </View>}
+  {!!trendSubjectReport?.opportunities?.length&&<View style={{marginTop:14}}>
+   <Text style={s.section}>WORLDWIDE MEMECOIN OPPORTUNITY LEADS · EVIDENCE RANKED</Text>
+   {trendSubjectReport.opportunities.map((item,i)=><View key={item.topic+"-"+i} style={[s.statusPanel,{marginTop:8}]}>
+    <View style={s.row}><View style={{flex:1}}><Text style={s.feature}>{item.name}</Text><Text style={s.mutedSmall}>{item.description}</Text></View><View style={{alignItems:"flex-end"}}><Text style={{color:"#7dd3fc",fontSize:18,fontWeight:"900"}}>{item.evidenceScore}</Text><Text style={s.status}>EVIDENCE</Text></View></View>
+    <Text style={s.mutedSmall}>{item.momentum} · {item.evidenceCount} records · {item.sourceCount} sources · {item.recentEvidenceCount} recent</Text>
+    <Text style={s.mutedSmall}>Sources: {(item.sources||[]).join(" · ")}</Text>
+    {(item.coinConcepts||[]).slice(0,2).map((idea,j)=><Text key={idea.ticker+"-"+j} style={{color:"#c9b8ff",fontSize:10,marginTop:4}}>{idea.name} · ${idea.ticker} — {idea.concept}</Text>)}
+    {(item.evidence||[]).slice(0,3).map((row,j)=><Pressable key={row.url||j} onPress={()=>row.url&&Linking.openURL(row.url)} style={{paddingTop:7,marginTop:5,borderTopWidth:1,borderTopColor:"#2e2054"}}><Text style={s.feature}>{row.title}</Text><Text style={s.mutedSmall}>{row.source} · {row.publishedAt||"Time unavailable"} · OPEN SOURCE ↗</Text></Pressable>)}
+   </View>)}
   </View>}
   {!!trendSubjectReport?.background?.summary&&<View style={[s.statusPanel,{marginTop:10}]}>
    <Text style={s.statusEyebrow}>SUBJECT STORY · {trendSubjectReport.storyStatus}</Text>

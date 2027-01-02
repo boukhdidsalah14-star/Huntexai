@@ -28,7 +28,7 @@ body{position:relative;background:radial-gradient(ellipse at 50% 48%,#1b1036 0,#
 <div class="shell">
  <div class="top"><div class="brand">HUNTX <b>AI</b> · TREND LAB</div><div class="tag">INDEPENDENT CRAWLER</div></div>
  <div class="stage"><div class="orbit"></div><div class="core"></div><i class="node n1"></i><i class="node n2"></i><i class="node n3"></i><i class="node n4"></i><div class="scanline"></div><div class="caption">PUBLIC WEB SIGNAL TRACE · EVIDENCE FIRST</div></div>
- <div class="bottom"><div class="status" id="status">TREND CRAWLER · STANDBY</div><div class="query" id="query">Awaiting a subject to investigate</div><div class="sub" id="detail">Search an animal, meme, character, phrase, event, object or any emerging internet subject.</div><div class="pips"><i class="pip on"></i><i class="pip"></i><i class="pip"></i><i class="pip"></i><i class="pip"></i></div></div>
+ <div class="bottom"><div class="status" id="status">TREND CRAWLER · STANDBY</div><div class="query" id="query">Awaiting a subject to investigate</div><div class="sub" id="detail">Search an animal, meme, character, phrase, event, object or any emerging internet subject. Leave the subject empty to discover worldwide opportunities.</div><div class="pips"><i class="pip on"></i><i class="pip"></i><i class="pip"></i><i class="pip"></i><i class="pip"></i></div></div>
 </div>
 <script>
 (function(){
@@ -39,7 +39,7 @@ body{position:relative;background:radial-gradient(ellipse at 50% 48%,#1b1036 0,#
  window.huntxTrendCrawlerSet=function(query,status,report){
   const q=document.getElementById('query'),s=document.getElementById('status'),d=document.getElementById('detail');
   q.textContent=query||'Awaiting a subject to investigate';s.textContent=status||'TREND CRAWLER · STANDBY';
-  if(!report){d.textContent='Search an animal, meme, character, phrase, event, object or any emerging internet subject.';return}
+  if(!report){d.textContent='Leave the subject empty to discover worldwide opportunities, or enter any animal, meme, person, product, phrase, event or emerging subject.';return}
   const count=(report.evidence||[]).length,src=(report.sources||[]).length;
   d.textContent=count+' evidence records · '+src+' independent source families · '+(report.momentum||'Momentum unverified')+'. Background and coin concepts are displayed in the app.';
  };

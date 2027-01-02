@@ -51,8 +51,10 @@ for (const [sourcePath, bundlePath, symbol] of pairs) {
 
 for (const marker of [
   '["trendlab","Trend-to-Memecoin"',
-  '"/intelligence/memecoin-search?q="',
+  '"/intelligence/memecoin-search?"',
   "huntx_trend_memecoin_history_v1",
+  "mode=discover",
+  "SEARCH OPPORTUNITIES",
 ]) {
   if (!app.includes(marker)) throw new Error("App.js is missing Trend-to-Memecoin integration marker: " + marker);
 }
