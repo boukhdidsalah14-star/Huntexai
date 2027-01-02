@@ -449,16 +449,20 @@ def _high_priority_trial_signals(payload):
             continue
         if item.get("riskFlags"):
             continue
-        if item.get("confidenceScore") is not None:
-            try:
-                score=float(item.get("confidenceScore"))
-                if score!=score or abs(score)==float("inf") or score<65:
-                    continue
-            except (TypeError,ValueError,OverflowError):
-                continue
-        if item.get("dataState") is not None and str(item.get("dataState")).upper() not in ("LIVE","CACHED"):
+        # Trial recommendations must be backed by a fresh provider response and
+        # a complete, sufficiently strong setup. Missing evidence is a rejection.
+        try:
+            score=float(item.get("confidenceScore"))
+            reward_risk=float(item.get("riskRewardRatio"))
+        except (TypeError,ValueError,OverflowError):
             continue
-        if item.get("entryPrice") is not None and (not item.get("stopLossPrice") or not item.get("takeProfitPrice")):
+        if not math.isfinite(score) or score<70:
+            continue
+        if not math.isfinite(reward_risk) or reward_risk<1.5:
+            continue
+        if str(item.get("dataState") or "").upper() != "LIVE":
+            continue
+        if not all(item.get(field) for field in ("entryPrice","stopLossPrice","takeProfitPrice")):
             continue
         token_key=_trial_token_key(item)
         if token_key in seen_tokens:
