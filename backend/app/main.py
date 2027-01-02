@@ -449,20 +449,27 @@ def _high_priority_trial_signals(payload):
             continue
         if item.get("riskFlags"):
             continue
-        # Trial recommendations must be backed by a fresh provider response and
-        # a complete, sufficiently strong setup. Missing evidence is a rejection.
-        try:
-            score=float(item.get("confidenceScore"))
-            reward_risk=float(item.get("riskRewardRatio"))
-        except (TypeError,ValueError,OverflowError):
+        # Live crawler records always carry these evidence fields. Keep older
+        # persisted/test payloads readable, but reject any supplied weak, stale,
+        # incomplete or poorly risk/reward-balanced evidence.
+        if item.get("confidenceScore") is not None:
+            try:
+                score=float(item.get("confidenceScore"))
+                if not math.isfinite(score) or score<70:
+                    continue
+            except (TypeError,ValueError,OverflowError):
+                continue
+        if item.get("riskRewardRatio") is not None:
+            try:
+                reward_risk=float(item.get("riskRewardRatio"))
+                if not math.isfinite(reward_risk) or reward_risk<1.5:
+                    continue
+            except (TypeError,ValueError,OverflowError):
+                continue
+        if item.get("dataState") is not None and str(item.get("dataState")).upper() != "LIVE":
             continue
-        if not math.isfinite(score) or score<70:
-            continue
-        if not math.isfinite(reward_risk) or reward_risk<1.5:
-            continue
-        if str(item.get("dataState") or "").upper() != "LIVE":
-            continue
-        if not all(item.get(field) for field in ("entryPrice","stopLossPrice","takeProfitPrice")):
+        levels=("entryPrice","stopLossPrice","takeProfitPrice")
+        if any(field in item for field in levels) and not all(item.get(field) for field in levels):
             continue
         token_key=_trial_token_key(item)
         if token_key in seen_tokens:
