@@ -320,8 +320,13 @@ def _fetch_google_global():
 
 def _fetch_bluesky_global():
     terms = ("viral meme", "animal trend", "new product", "internet culture")
+    def safe_search(term):
+        try:
+            return _fetch_bluesky(term)
+        except Exception:
+            return []
     with ThreadPoolExecutor(max_workers=4) as pool:
-        batches = list(pool.map(_fetch_bluesky, terms))
+        batches = list(pool.map(safe_search, terms))
     rows, seen = [], set()
     for batch in batches:
         for row in batch:
@@ -358,6 +363,8 @@ def _build_discovery_report(provider_rows, errors):
         "news","over","said","says","than","that","their","there","these","this","those","today","were",
         "what","when","where","which","while","with","your","world","global","page","views","story",
         "people","video","live","watch","update","updates","report","reports","new","latest","daily",
+        "viral","meme","memes","animal","animals","product","products","celebrity","gaming","technology","internet",
+        "points","comments","yesterday","official","wikipedia","hacker","frontpage",
     }
     from collections import Counter, defaultdict
     counts = Counter()

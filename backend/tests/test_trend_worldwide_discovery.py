@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import patch
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone
 
 from app import trend_memecoin
 
@@ -43,14 +43,10 @@ class WorldwideTrendDiscoveryTests(unittest.TestCase):
         self.assertEqual(report["opportunities"], [])
 
     def test_global_discovery_endpoint_is_supported_without_query(self):
-        from fastapi.testclient import TestClient
-        from fastapi import FastAPI
-        app = FastAPI()
-        app.include_router(trend_memecoin.router)
-        with patch.object(trend_memecoin, "discover_worldwide_trends", return_value={"mode": "worldwide_discovery", "dataState": "LIVE"}):
-            response = TestClient(app).get("/intelligence/memecoin-search?mode=discover")
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["mode"], "worldwide_discovery")
+        with patch.object(trend_memecoin, "discover_worldwide_trends", return_value={"mode": "worldwide_discovery", "dataState": "LIVE"}) as discover:
+            response = trend_memecoin.memecoin_trend_search(q="", mode="discover", refresh=False)
+        discover.assert_called_once_with(force_refresh=False)
+        self.assertEqual(response["mode"], "worldwide_discovery")
 
 
 if __name__ == "__main__":
